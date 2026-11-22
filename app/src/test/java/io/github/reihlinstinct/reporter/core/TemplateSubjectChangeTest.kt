@@ -45,4 +45,18 @@ class TemplateSubjectChangeTest {
         assertTrue(second.text, second.text.contains("אדום-לבן"))
         assertFalse(second.state.frozen)
     }
+
+    @Test fun renamedCategoryCanStillAddVerifiedStateSentencesWhileFlaggedForReview() {
+        val renamed = sidewalk.copy(name = "שם קטגוריה סינתטי ששונה")
+        val verified = facts.copy(permit = PermitState.CHECKED_NONE)
+        val result = TemplateSession.apply(renamed, emptyList(), verified, "", TemplateSession.State())
+        val shared = DescriptionTemplates.render(BuiltInTemplates.byTag(BuiltInTemplates.GENERIC)!!, verified)
+            .filter { it.id in BuiltInTemplates.stateSentenceIds }
+        assertNotNull(result.needsReview)
+        assertTrue(shared.isNotEmpty())
+        assertEquals(shared, result.state.rendered)
+        assertEquals(DescriptionTemplates.join(shared), result.text)
+        assertFalse(result.text.contains("חונה על המדרכה"))
+    }
+
 }

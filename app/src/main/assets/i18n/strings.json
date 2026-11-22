@@ -2838,12 +2838,12 @@
       "fr": "Les coordonnées exactes, l'adresse saisie et les informations du déclarant ne sont pas envoyées."
     },
     "review.template.needs_review": {
-      "he": "שם הקטגוריה השתנה מאז הכנת התבנית. ההצעה לא הוחלה. אפשר לכתוב תיאור ידני.",
-      "en": "This category's name changed since the template was prepared. No suggestion was applied. Enter a description manually.",
-      "ar": "تغيّر اسم الفئة منذ إعداد القالب. لم يُطبّق الاقتراح. اكتب وصفًا يدويًا.",
-      "ru": "Название категории изменилось после подготовки шаблона. Подсказка не применена. Введите описание вручную.",
-      "am": "የምድቡ ስም ከአብነቱ ዝግጅት በኋላ ተለውጧል። አስተያየቱ አልተተገበረም። መግለጫውን በእጅ ይጻፉ።",
-      "fr": "Le nom de cette catégorie a changé depuis la préparation du modèle. Aucune suggestion n'a été appliquée. Saisissez une description manuellement."
+      "he": "שם הקטגוריה השתנה מאז הכנת התבנית. התיאור הייעודי לקטגוריה לא נוסף. יש לבדוק את התיאור לפני שליחה.",
+      "en": "This category's name changed since the template was prepared. Category-specific text was not added. Review the description before sending.",
+      "ar": "تغيّر اسم الفئة منذ إعداد القالب. لم يُضف النص الخاص بالفئة. راجع الوصف قبل الإرسال.",
+      "ru": "Название категории изменилось после подготовки шаблона. Текст для этой категории не добавлен. Проверьте описание перед отправкой.",
+      "am": "የምድቡ ስም ከአብነቱ ዝግጅት በኋላ ተለውጧል። ለምድቡ የተዘጋጀው ጽሑፍ አልተጨመረም። ከመላክዎ በፊት መግለጫውን ይመልከቱ።",
+      "fr": "Le nom de cette catégorie a changé depuis la préparation du modèle. Le texte propre à cette catégorie n'a pas été ajouté. Vérifiez la description avant l'envoi."
     }
   }
 }

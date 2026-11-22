@@ -7,11 +7,12 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.reihlinstinct.reporter.core.*
-import io.github.reihlinstinct.reporter.i18n.UiPrefsLanguageStore
+import io.github.reihlinstinct.reporter.i18n.AppCatalog
+import io.github.reihlinstinct.reporter.i18n.ProvideStrings
+import io.github.reihlinstinct.reporter.i18n.Strings
 import io.github.reihlinstinct.reporter.ui.ReviewScreen
 import io.github.reihlinstinct.reporter.ui.theme.AppTheme
 import org.junit.Assert.*
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -19,8 +20,13 @@ import java.io.File
 /** Synthetic inputs only. A source-name rename must remain visible without bypassing the guard. */
 class TemplateReviewNoticeTest {
     @get:Rule val compose = createComposeRule()
-    @Before fun language() {
-        UiPrefsLanguageStore.of(InstrumentationRegistry.getInstrumentation().targetContext).set("en")
+    private lateinit var labels: Strings
+    private fun show(content: @Composable () -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val catalog = AppCatalog.get(context)
+        val english = catalog.languages.single { it.nativeName == "English" }
+        labels = Strings(catalog, english.code)
+        compose.setContent { ProvideStrings(catalog, english) { AppTheme { content() } } }
     }
     private fun draft() = ReviewDraft(Evidence("template-synthetic", "a".repeat(64),
         "2026-01-01T12:00:00Z", 31.0, 35.0), "1234567", "רחוב בדיקה 1", "municipal:1145", "", emptySet())
@@ -34,33 +40,33 @@ class TemplateReviewNoticeTest {
     }
     @Test fun renamedCategoryExplainsWithholdingAndDoesNotInventText() {
         var saved: ReviewDraft? = null
-        compose.setContent { AppTheme { ReviewScreen(draft(), null, { saved = it }, {},
-            topicSnapshot = renamed(), topicsAvailable = true) } }
+        show { ReviewScreen(draft(), null, { saved = it }, {},
+            topicSnapshot = renamed(), topicsAvailable = true) }
         compose.onNodeWithTag("template-needs-review").performScrollTo().assertIsDisplayed()
-            .assertTextContains("No suggestion was applied.", substring = true)
+            .assertTextEquals(labels.t("review.template.needs_review"))
         screenshot("template-review-renamed-synthetic.png")
-        compose.onNodeWithText("Save draft").performScrollTo().performClick()
+        compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("", saved!!.exactHebrewText); assertEquals("municipal:1145", saved!!.subject) }
     }
     @Test fun originalMappedCategoryFillsUntouchedDescriptionWithoutWarning() {
         var saved: ReviewDraft? = null
-        compose.setContent { AppTheme { ReviewScreen(draft(), null, { saved = it }, {},
-            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        show { ReviewScreen(draft(), null, { saved = it }, {},
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) }
         compose.onNodeWithTag("template-needs-review").assertDoesNotExist()
-        compose.onNodeWithText("Save draft").performScrollTo().performClick()
+        compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle { assertTrue(saved!!.exactHebrewText.contains("1234567")); assertTrue(saved!!.exactHebrewText.contains("מדרכה")) }
         screenshot("template-review-mapped-synthetic.png")
     }
     @Test fun pickerSelectionActuallyAppliesTheMappedTemplate() {
         val topics = syntheticCityTopics()
         var saved: ReviewDraft? = null
-        compose.setContent { AppTheme { ReviewScreen(draft().copy(subject = ""), null, { saved = it }, {},
-            topicSnapshot = topics, topicsAvailable = true) } }
-        compose.onNodeWithText("Choose a city topic").performScrollTo().performClick()
+        show { ReviewScreen(draft().copy(subject = ""), null, { saved = it }, {},
+            topicSnapshot = topics, topicsAvailable = true) }
+        compose.onNodeWithText(labels.t("topics.choose")).performScrollTo().performClick()
         compose.onNodeWithTag("picker-search-input").performTextInput("1145")
         compose.onNodeWithText(topics.topics.first { it.code == "1145" }.name).performClick()
         compose.onNodeWithTag("template-needs-review").assertDoesNotExist()
-        compose.onNodeWithText("Save draft").performScrollTo().performClick()
+        compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals("municipal:1145", saved!!.subject)
             assertTrue(saved!!.exactHebrewText.contains("1234567"))
@@ -70,14 +76,14 @@ class TemplateReviewNoticeTest {
     @Test fun sourceRefreshClearsWarningWithoutOverwritingAnActualUserEdit() {
         var topics by mutableStateOf(renamed())
         var saved: ReviewDraft? = null
-        compose.setContent { AppTheme { ReviewScreen(draft(), null, { saved = it }, {},
-            topicSnapshot = topics, topicsAvailable = true) } }
+        show { ReviewScreen(draft(), null, { saved = it }, {},
+            topicSnapshot = topics, topicsAvailable = true) }
         compose.onNodeWithTag("template-needs-review").assertExists()
-        compose.onNodeWithText("Edit", useUnmergedTree = true).performScrollTo().performClick()
-        compose.onNodeWithText("The exact text to review").performScrollTo().performTextReplacement("תיאור ידני סינתטי")
+        compose.onNodeWithText(labels.t("review.edit.start"), useUnmergedTree = true).performScrollTo().performClick()
+        compose.onNodeWithText(labels.t("review.edit.text_field")).performScrollTo().performTextReplacement("תיאור ידני סינתטי")
         compose.runOnIdle { topics = syntheticCityTopics() }
         compose.onNodeWithTag("template-needs-review").assertDoesNotExist()
-        compose.onNodeWithText("Save draft").performScrollTo().performClick()
+        compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("תיאור ידני סינתטי", saved!!.exactHebrewText) }
     }
 }
