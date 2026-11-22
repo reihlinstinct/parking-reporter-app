@@ -27,11 +27,12 @@ object PlateEntry : VisualTransformation {
     /**
      * Manual entry per class. Police also allows hyphens between the digits (the mem is added by the app, never typed).
      * Regular, CD and CC use [accept]: digits only, letters reject the edit.
+     * Keep the whole normalized value, including overlength edits; readiness must reject them, not shorten them.
      */
     fun acceptFor(plateClass: PlateClass, previous: String, input: String): String =
         if (plateClass != PlateClass.POLICE) accept(previous, input)
         else if (input.all { it == '-' || it.isWhitespace() || Character.getType(it) == Character.DECIMAL_DIGIT_NUMBER.toInt() })
-            buildString { input.forEach { if (it == '-') append('-') else if (!it.isWhitespace()) append(digits(it.toString())) } }.take(12)
+            buildString { input.forEach { if (it == '-') append('-') else if (!it.isWhitespace()) append(digits(it.toString())) } }
         else previous
     private fun breaks(length: Int) = if (length > 7) listOf(3, 5) else listOf(2, 5)
     fun format(value: String): String = buildString {

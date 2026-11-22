@@ -42,13 +42,14 @@ object PlateDetect {
         if (!text.all { isDigit(it) || it.isWhitespace() || it == '-' }) return none
         val body = text.filter { !it.isWhitespace() }
         val digits = body.filter(::isDigit).map(::ascii).joinToString("")
-        if (cls != null) return if (mem) none else Result(digits.take(12), cls)
+        // Preserve the full normalized identity. Readiness rejects length; truncation could select another vehicle.
+        if (cls != null) return if (mem) none else Result(digits, cls)
         val groups = body.split('-')
         val hyphen = groups.size > 1
         val regularGrouping = digits.length in 7..8 && groups.map { it.length } == (if (digits.length == 7) listOf(2, 3, 2) else listOf(3, 2, 3))
         if (mem || (hyphen && !regularGrouping)) {
             val clean = groups.filter { it.isNotEmpty() }.joinToString("-") { g -> g.map(::ascii).joinToString("") }
-            return Result(clean.take(12).trimEnd('-'), PlateClass.POLICE)
+            return Result(clean, PlateClass.POLICE)
         }
         return Result(digits, PlateClass.REGULAR)
     }

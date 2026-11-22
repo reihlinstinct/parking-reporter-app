@@ -23,6 +23,22 @@ class PlateEntryTest {
         assertEquals("1234", PlateEntry.accept("1234", "12345x"))
         assertEquals("", PlateEntry.accept("1234", ""))
     }
+    @Test fun classSpecificEntryNeverShortensOrRetainsAPreviousReadyValue() {
+        for (cls in PlateClass.entries) {
+            val previous = if (cls == PlateClass.REGULAR) "12345678" else "123456789012"
+            val overlength = previous + "3"
+            val accepted = PlateEntry.acceptFor(cls, previous, overlength)
+            assertEquals(overlength, accepted)
+            assertFalse(PlateClasses.ready(accepted, cls))
+        }
+        val police = PlateEntry.acceptFor(PlateClass.POLICE, "12-34", "11 - 22 - 33 - 44 - 55 - 66 - 77")
+        assertEquals("11-22-33-44-55-66-77", police)
+        assertFalse(PlateClasses.ready(police, PlateClass.POLICE))
+        val unicode = PlateEntry.acceptFor(PlateClass.POLICE, "12-34", "۱۲۳۴۵۶۷۸۹۰۱۲۳")
+        assertEquals("1234567890123", unicode)
+        assertFalse(PlateClasses.ready(unicode, PlateClass.POLICE))
+    }
+
     @Test fun cursorMappingsRoundTripAtEveryLength() {
         for (length in 0..8) {
             val text = "12345678".take(length)

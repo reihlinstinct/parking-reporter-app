@@ -77,7 +77,7 @@ class PlateClassTest {
         assertEquals("12-34", PlateEntry.acceptFor(PlateClass.POLICE, "12-34", "12-34x"))
         assertEquals("1234", PlateEntry.acceptFor(PlateClass.DIPLOMATIC_CD, "", "12-34"))
         assertEquals("123", PlateEntry.acceptFor(PlateClass.REGULAR, "", "1-2-3"))
-        assertEquals(12, PlateEntry.acceptFor(PlateClass.POLICE, "", "1234567890123456").length)
+        assertEquals("1234567890123456", PlateEntry.acceptFor(PlateClass.POLICE, "", "1234567890123456"))
     }
     @Test fun ocrPrefillNeverOverridesANonRegularClass() {
         val police = draft("", PlateClass.POLICE)
