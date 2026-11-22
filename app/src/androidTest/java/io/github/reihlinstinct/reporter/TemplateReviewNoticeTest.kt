@@ -58,9 +58,15 @@ class TemplateReviewNoticeTest {
         screenshot("template-review-mapped-synthetic.png")
     }
     @Test fun pickerSelectionActuallyAppliesTheMappedTemplate() {
-        val topics = syntheticCityTopics()
+        // An empty category intentionally clears a stale plate through PlatePolicy.
+        // Start from a different vehicle category so choosing the mapped category
+        // tests the picker/template path without pretending a cleared plate returns.
+        val other = MunicipalSubject("999999", "Synthetic other vehicle category",
+            listOf("Synthetic", "Synthetic other vehicle category"), plateRequired = true)
+        val base = syntheticCityTopics()
+        val topics = base.copy(topics = base.topics + other)
         var saved: ReviewDraft? = null
-        show { ReviewScreen(draft().copy(subject = ""), null, { saved = it }, {},
+        show { ReviewScreen(draft().copy(subject = "municipal:999999"), null, { saved = it }, {},
             topicSnapshot = topics, topicsAvailable = true) }
         compose.onNodeWithText(labels.t("topics.choose")).performScrollTo().performClick()
         compose.onNodeWithTag("picker-search-input").performTextInput("1145")
