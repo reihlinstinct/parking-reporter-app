@@ -4,7 +4,7 @@ kotlin { jvmToolchain(17) }
 // A separate Gradle build: never configures :app, AGP, Compose, OCR or an SDK.
 // Compile the exact production sources, not a copied municipal client.
 val mainMunicipal = listOf("MunicipalClient", "MunicipalCaseReference", "MunicipalErrors", "MunicipalPayloads", "PythonJson", "ResponseDiagnostics", "StreetDirectory", "HouseNumber", "Itm")
-val mainCore = listOf("MunicipalSubjects", "CityTopicCache", "ReportCategory")
+val mainCore = listOf("MunicipalSubjects", "CityTopicCache", "ReportCategory", "PlateClass", "PlateDetect", "ReviewDraft", "ReportTime", "TopicSearch", "PlatePolicy", "SendGate")
 kotlin.sourceSets.main {
     kotlin.srcDir("../app/src/main/java")
     kotlin.srcDir("../app/src/test/java")
@@ -12,11 +12,17 @@ kotlin.sourceSets.main {
         kotlin.include("io/github/reihlinstinct/reporter/municipal/$it.kt")
     }
     mainCore.forEach { kotlin.include("io/github/reihlinstinct/reporter/core/$it.kt") }
+    kotlin.include("io/github/reihlinstinct/reporter/ledger/DraftCodec.kt")
 }
 kotlin.sourceSets.test {
     kotlin.srcDir("../app/src/test/java")
     listOf("BatchMunicipalBridgeTest", "SupervisedApiTrialBridgeTest", "TwoCarCiBridgeTest", "ApprovedCaseBatchBridgeTest", "ItmTest", "MunicipalPayloadsTest", "PythonJsonTest", "MunicipalClientContractTest").forEach {
         kotlin.include("io/github/reihlinstinct/reporter/municipal/$it.kt")
+    }
+}
+kotlin.sourceSets.test {
+    listOf("PlateDetectTest", "PlateIdentityTest", "SendGateTest").forEach {
+        kotlin.include("io/github/reihlinstinct/reporter/core/$it.kt")
     }
 }
 sourceSets.test { resources.srcDir("../app/src/test/resources") }
