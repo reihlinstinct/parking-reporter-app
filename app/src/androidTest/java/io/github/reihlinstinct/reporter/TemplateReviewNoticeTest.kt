@@ -68,7 +68,7 @@ class TemplateReviewNoticeTest {
         var saved: ReviewDraft? = null
         show { ReviewScreen(draft().copy(subject = "municipal:999999"), null, { saved = it }, {},
             topicSnapshot = topics, topicsAvailable = true) }
-        compose.onNodeWithText(labels.t("topics.choose")).performScrollTo().performClick()
+        compose.onNodeWithText(other.name).performScrollTo().performClick()
         compose.onNodeWithTag("picker-search-input").performTextInput("1145")
         compose.onNodeWithText(topics.topics.first { it.code == "1145" }.name).performClick()
         compose.onNodeWithTag("template-needs-review").assertDoesNotExist()
