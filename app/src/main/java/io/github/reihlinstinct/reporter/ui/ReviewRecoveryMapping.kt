@@ -14,6 +14,8 @@ internal object ReviewRecoveryMapping {
         val draft = initial.copy(plate = s.plate, plateClass = PlateClass.fromCode(s.plateClass),
             plateRequired = s.plateRequired, address = s.address, subject = s.subject,
             exactHebrewText = s.text, unresolved = s.unresolved, confirmedTime = s.confirmedTime,
+            // The saved stamp belongs to the saved text only: recovered user-typed text is unknown.
+            descriptionLanguage = initial.descriptionLanguage.takeIf { s.text == initial.exactHebrewText },
             confirmedLatitude = s.confirmedLatitude, confirmedLongitude = s.confirmedLongitude,
             pendingStreet = s.manualStreet, pendingHouse = s.manualHouse, pendingCross = s.manualCross)
         return ReviewRotationState.Held(initial, draft, s.latitudeRaw, s.longitudeRaw, s.manualStreet,

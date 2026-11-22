@@ -46,11 +46,12 @@ object TemplateSession {
             val tracked = state.rendered.filter { it.id in ids }
             val stateNext = BuiltInTemplates.byTag(BuiltInTemplates.GENERIC)
                 ?.let { DescriptionTemplates.render(it, facts) }.orEmpty().filter { it.id in ids }
+            // Blank text is never engine-owned: a stamping caller must not stamp an empty description.
             if (tracked.isEmpty() && stateNext.isEmpty()) return Result(currentText, state, review,
-                engineOwnedText = DescriptionTemplates.isUntouched(currentText, tracked))
+                engineOwnedText = currentText.isNotBlank() && DescriptionTemplates.isUntouched(currentText, tracked))
             val text = DescriptionTemplates.update(currentText, tracked, stateNext)
             return Result(text, state.copy(rendered = state.rendered.filter { it.id !in ids } + stateNext), review,
-                engineOwnedText = DescriptionTemplates.isUntouched(currentText, tracked))
+                engineOwnedText = text.isNotBlank() && DescriptionTemplates.isUntouched(currentText, tracked))
         }
         val next = DescriptionTemplates.render(template, facts)
         if (state.frozen && currentText.isNotBlank()) {
