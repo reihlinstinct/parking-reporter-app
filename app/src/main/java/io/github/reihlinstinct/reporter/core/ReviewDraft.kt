@@ -41,6 +41,15 @@ data class ReviewDraft(
     val pendingCross: String = "",
     /** Ordered secondary photos of the SAME report. Empty for every legacy single-photo draft. */
     val extraPhotos: List<ExtraPhoto> = emptyList(),
+    /**
+     * The language [exactHebrewText] is actually written in (a BCP-47 code such as "he").
+     * Stamped only when the whole text is engine-generated from the bundled templates; a
+     * meaningful manual edit clears it to unknown ([applyUserTextEdit]). Null for every older
+     * saved draft, which must never be reinterpreted using the current UI locale. Automatic
+     * detection/confirmation is separately qualified future work and is not implemented here.
+     * Provenance only: excluded from [digest], whose compatibility is unchanged.
+     */
+    val descriptionLanguage: String? = null,
 ) {
     init {
         // Refuses duplicate photo ids or original hashes across the primary and secondary photos.
@@ -93,5 +102,13 @@ data class ReviewDraft(
         copy(plateRequired = plateRequirement, plateClass = if (plateRequirement ?: TopicIdentity.needsPlate(subject)) plateClass else PlateClass.REGULAR, plate = if (!(plateRequirement ?: TopicIdentity.needsPlate(subject))) "" else plate, address = address, subject = subject, exactHebrewText = if (subject != this.subject && text == this.exactHebrewText) "" else text,
             confirmedLatitude = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) null else confirmedLatitude,
             confirmedLongitude = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) null else confirmedLongitude,
-            unresolved = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) unresolved + "location_needs_confirmation" else unresolved)
+            unresolved = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) unresolved + "location_needs_confirmation" else unresolved,
+            descriptionLanguage = if (subject != this.subject && text == this.exactHebrewText) null else descriptionLanguage)
+
+    /**
+     * A meaningful manual edit of the description: the user took over the text, so its language
+     * is unknown until detection/confirmation ships. A no-op edit retains the stamp.
+     */
+    fun applyUserTextEdit(text: String): ReviewDraft =
+        if (text == exactHebrewText) this else copy(exactHebrewText = text, descriptionLanguage = null)
 }

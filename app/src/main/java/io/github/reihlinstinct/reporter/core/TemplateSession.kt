@@ -21,7 +21,11 @@ object TemplateSession {
     /** [frozen]: the user changed the text before the category changed, so this category's template is not applied. Then [rendered] holds only the state sentences still tracked. */
     data class State(val tag: String? = null, val rendered: List<RenderedSentence> = emptyList(), val frozen: Boolean = false)
 
-    data class Result(val text: String, val state: State, val needsReview: TemplateResolution.NeedsReview? = null)
+    data class Result(val text: String, val state: State, val needsReview: TemplateResolution.NeedsReview? = null,
+        /** True only when the whole text came from the bundled (Hebrew) templates: blank input or exactly the
+         * previous render, never retained or user-written words. The session can keep the user's text, so
+         * text != old is not proof. Lets the caller stamp the text's language. */
+        val engineOwnedText: Boolean = false)
 
     fun apply(
         topic: MunicipalSubject?,
@@ -42,9 +46,11 @@ object TemplateSession {
             val tracked = state.rendered.filter { it.id in ids }
             val stateNext = BuiltInTemplates.byTag(BuiltInTemplates.GENERIC)
                 ?.let { DescriptionTemplates.render(it, facts) }.orEmpty().filter { it.id in ids }
-            if (tracked.isEmpty() && stateNext.isEmpty()) return Result(currentText, state, review)
+            if (tracked.isEmpty() && stateNext.isEmpty()) return Result(currentText, state, review,
+                engineOwnedText = DescriptionTemplates.isUntouched(currentText, tracked))
             val text = DescriptionTemplates.update(currentText, tracked, stateNext)
-            return Result(text, state.copy(rendered = state.rendered.filter { it.id !in ids } + stateNext), review)
+            return Result(text, state.copy(rendered = state.rendered.filter { it.id !in ids } + stateNext), review,
+                engineOwnedText = DescriptionTemplates.isUntouched(currentText, tracked))
         }
         val next = DescriptionTemplates.render(template, facts)
         if (state.frozen && currentText.isNotBlank()) {
@@ -52,16 +58,19 @@ object TemplateSession {
             // own, so a fact that is no longer true never stays and a verified one can still appear.
             val ids = BuiltInTemplates.stateSentenceIds
             val nextState = next.filter { it.id in ids }
-            val text = DescriptionTemplates.update(currentText, state.rendered.filter { it.id in ids }, nextState)
-            return Result(text, State(template.tag, nextState, frozen = true))
+            val tracked = state.rendered.filter { it.id in ids }
+            val text = DescriptionTemplates.update(currentText, tracked, nextState)
+            return Result(text, State(template.tag, nextState, frozen = true),
+                engineOwnedText = DescriptionTemplates.isUntouched(currentText, tracked))
         }
         if (template.tag != state.tag) {
             return if (DescriptionTemplates.isUntouched(currentText, state.rendered)) {
-                Result(DescriptionTemplates.join(next), State(template.tag, next))
+                Result(DescriptionTemplates.join(next), State(template.tag, next), engineOwnedText = true)
             } else {
                 Result(currentText, State(template.tag, state.rendered.filter { it.id in BuiltInTemplates.stateSentenceIds }, frozen = true))
             }
         }
-        return Result(DescriptionTemplates.update(currentText, state.rendered, next), State(template.tag, next))
+        return Result(DescriptionTemplates.update(currentText, state.rendered, next), State(template.tag, next),
+            engineOwnedText = DescriptionTemplates.isUntouched(currentText, state.rendered))
     }
 }
