@@ -3,7 +3,7 @@
 <rect width="900" height="650" rx="12" fill="#ffffff"/>
 <g font-family="Arial, sans-serif">
 <text x="28" y="38" font-size="24" fill="#251f21" font-weight="600">Repository dashboard / ANDROID</text>
-<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main a966aaf841 | Snapshot 2026-11-22 13:52:10Z</text>
+<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main a966aaf841 | Snapshot 2026-11-22 14:16:07Z</text>
 <path d="M28 82H872" stroke="#eae9ea"/>
 <text x="28" y="112" font-size="18" fill="#251f21" font-weight="600">Source size</text>
 <text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">9,437 production code lines</text>
@@ -25,13 +25,13 @@
 <text x="260" y="422" font-size="13" fill="#585254" font-weight="400">One measured baseline. Trend grows with future daily snapshots.</text>
 <path d="M28 442H872" stroke="#eae9ea"/>
 <text x="28" y="472" font-size="18" fill="#251f21" font-weight="600">Line coverage</text>
-<text x="28" y="506" font-size="26" fill="#251f21" font-weight="600">55.63%</text>
-<text x="148" y="506" font-size="14" fill="#585254" font-weight="400">3,710 / 6,669 executable instrumented lines</text>
+<text x="28" y="506" font-size="26" fill="#251f21" font-weight="600">55.8%</text>
+<text x="148" y="506" font-size="14" fill="#585254" font-weight="400">3,735 / 6,694 executable instrumented lines</text>
 <rect x="28" y="520" width="390" height="8" rx="4" fill="#eae9ea"/>
-<rect x="28" y="520" width="217.0" height="8" rx="4" fill="#73a89a"/>
+<rect x="28" y="520" width="217.6" height="8" rx="4" fill="#73a89a"/>
 <text x="28" y="550" font-size="13" fill="#585254" font-weight="400">Debug JVM app classes only (not combined coverage).</text>
 <text x="28" y="570" font-size="13" fill="#585254" font-weight="400">Excludes api-bridge and emulator / E2E tests.</text>
-<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-11-22 at 6d8772a6f5</text>
+<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-11-22 at a966aaf841</text>
 <text x="28" y="610" font-size="13" fill="#585254" font-weight="400">Not remeasured for every newer main commit.</text>
 <text x="560" y="472" font-size="18" fill="#251f21" font-weight="600">Issues / excludes pull requests</text>
 <text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">91 open</text>
