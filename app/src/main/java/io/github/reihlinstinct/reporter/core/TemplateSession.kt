@@ -61,8 +61,10 @@ object TemplateSession {
             val nextState = next.filter { it.id in ids }
             val tracked = state.rendered.filter { it.id in ids }
             val text = DescriptionTemplates.update(currentText, tracked, nextState)
+            // The update can blank the text when the last tracked fact stops being true;
+            // blank text is never engine-owned, so a stamping caller cannot stamp nothing.
             return Result(text, State(template.tag, nextState, frozen = true),
-                engineOwnedText = DescriptionTemplates.isUntouched(currentText, tracked))
+                engineOwnedText = text.isNotBlank() && DescriptionTemplates.isUntouched(currentText, tracked))
         }
         if (template.tag != state.tag) {
             return if (DescriptionTemplates.isUntouched(currentText, state.rendered)) {

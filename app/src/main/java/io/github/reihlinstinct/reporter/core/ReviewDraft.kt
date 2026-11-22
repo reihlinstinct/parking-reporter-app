@@ -105,7 +105,7 @@ data class ReviewDraft(
             unresolved = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) unresolved + "location_needs_confirmation" else unresolved,
             // Safe by default: any effective text change - a manual edit through this path or the
             // subject-change clearing - clears the stamp. A re-stamp is the stamping caller's job.
-            descriptionLanguage = if ((subject != this.subject && text == this.exactHebrewText) || text != this.exactHebrewText) null else descriptionLanguage)
+            descriptionLanguage = if (subject != this.subject || text != this.exactHebrewText) null else descriptionLanguage)
 
     /**
      * A meaningful manual edit of the description: the user took over the text, so its language

@@ -144,6 +144,20 @@ class DescriptionLanguageTest {
         assertFalse(r.engineOwnedText)
     }
 
+    /** Frozen path: when the user's remaining text is exactly the tracked state sentences and
+     * the fact stops being true, the update blanks the text — which must not be engine-owned. */
+    @Test fun frozenTextBlankedByAFactChangeIsNotEngineOwned() {
+        val verified = facts.copy(permit = PermitState.CHECKED_NONE)
+        val first = TemplateSession.apply(sidewalk, emptyList(), verified, "", TemplateSession.State())
+        val stateSentences = first.state.rendered.filter { it.id in BuiltInTemplates.stateSentenceIds }
+        assertTrue(stateSentences.isNotEmpty())
+        val frozen = first.state.copy(frozen = true)
+        val second = TemplateSession.apply(sidewalk, emptyList(), facts,
+            DescriptionTemplates.join(stateSentences), frozen)
+        assertEquals("", second.text)
+        assertFalse(second.engineOwnedText)
+    }
+
     @Test fun rotationHoldAndTakeRetainsTheStamp() {
         val d = draft("חונה על המדרכה", hebrew)
         ReviewRotationState.hold(ReviewRotationState.Held(initial = d, draft = d,
