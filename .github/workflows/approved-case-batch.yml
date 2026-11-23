@@ -1,7 +1,20 @@
-name: Approved multi-case batch, one main-only run (default off)
+name: Approved multi-case batch, current or pinned qualified source
 'on':
   workflow_dispatch:
     inputs:
+      source_policy:
+        description: Current main or explicitly pinned qualified batch source
+        type: choice
+        options: [current-main, pinned-qualified]
+        default: current-main
+      source_sha:
+        description: Exact qualified source SHA, required only for pinned-qualified
+        required: false
+        type: string
+      source_pin:
+        description: Immutable annotated batch-known-good-executable-v1 tag object SHA
+        required: false
+        type: string
       confirm:
         description: FILE_APPROVED_BATCH_ONCE (legacy 1145 cases) or FILE_APPROVED_REPORT_BATCH_ONCE (general reports)
         required: true
@@ -36,7 +49,7 @@ jobs:
   batch-source:
     name: batch-source
     if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.ref == 'refs/heads/main'
+      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && (github.ref == 'refs/heads/main' || (inputs.source_policy == 'pinned-qualified' && startsWith(github.ref, 'refs/heads/submission/batch-')))
       && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -44,7 +57,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         persist-credentials: false
-    - name: Verify new owner dispatch, exact green main and immutable batch pins before execution secrets
+    - name: Verify new owner dispatch, exact qualified source and immutable batch pins before execution secrets
       env:
         GITHUB_TOKEN: ${{ github.token }}
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
@@ -52,6 +65,9 @@ jobs:
         BATCH_APPROVED_OUTER_SHA256: ${{ inputs.outer_sha256 }}
         SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
         TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
+        BATCH_SOURCE_POLICY: ${{ inputs.source_policy }}
+        BATCH_SOURCE_SHA: ${{ inputs.source_sha }}
+        BATCH_SOURCE_PIN: ${{ inputs.source_pin }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
       run: python3 scripts/approved_batch_worker.py --source-only
@@ -111,6 +127,9 @@ jobs:
         REPORTER_PHONE: ${{ secrets.REPORTER_PHONE }}
         REPORTER_ID_NUMBER: ${{ secrets.REPORTER_ID_NUMBER }}
         REPORTER_EMAIL: ${{ secrets.REPORTER_EMAIL }}
+        BATCH_SOURCE_POLICY: ${{ inputs.source_policy }}
+        BATCH_SOURCE_SHA: ${{ inputs.source_sha }}
+        BATCH_SOURCE_PIN: ${{ inputs.source_pin }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
       run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py

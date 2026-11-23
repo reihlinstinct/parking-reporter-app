@@ -1,6 +1,6 @@
-"""Main-only one-run encrypted batch worker. Default-off workflow activation.
+"""One-run encrypted batch worker with qualified-source continuity. Default-off workflow activation.
 
-No report-content command execution, retry, resume, source branch or filing PR.
+No report-content command execution, retry, resume or filing PR.
 """
 import base64
 from datetime import datetime, timezone
@@ -27,8 +27,16 @@ def pin_inputs(env, now=None):
     now = now or datetime.now(timezone.utc)
     need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
          'batch repository refused')
-    need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1' and
-         env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
+    policy = env.get('BATCH_SOURCE_POLICY', 'current-main')
+    need(policy in {'current-main', 'pinned-qualified'}, 'batch source policy refused')
+    need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1',
+         'new batch dispatch required')
+    if policy == 'current-main':
+        need(env.get('GITHUB_REF') == 'refs/heads/main' and not env.get('BATCH_SOURCE_SHA') and
+             not env.get('BATCH_SOURCE_PIN'), 'new main-only batch dispatch required')
+    else:
+        need(env.get('GITHUB_REF') == 'refs/heads/submission/batch-' + env.get('BATCH_APPROVED_OUTER_SHA256', '')[:24],
+             'batch package branch identity refused')
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
     need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE'} and
@@ -51,6 +59,9 @@ def source_guard(env, read=github_read, wait=0, sleep=None):
 
 def _source_guard_once(env, read):
     pin_inputs(env)
+    if env.get('BATCH_SOURCE_POLICY') == 'pinned-qualified':
+        from qualified_batch_source import verify
+        return verify(env, read)
     need(read('/git/ref/heads/main', env)['object']['sha'] == env['GITHUB_SHA'],
          'batch source is not exact current main')
     checks = read('/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100', env)

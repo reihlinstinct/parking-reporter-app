@@ -181,3 +181,8 @@ History metadata refusals emit only fixed reason tokens (`BYTE_LIMIT`,
 `ENTRY_LIMIT`, `TRUNCATED`, `INVALID_SHAPE`, `EMPTY_TREE`, `INVALID_JSON`)
 before the generic no-replay stop. No path, identifier or raw exception is
 printed. Archive inventory and cleanup regressions run in repository CI.
+
+
+### 23 November continuity update (#818)
+
+The environment finding above is historical, not current activation state. A read-only inspection on 23 November found both `main` and `submission/*` policies. The qualified-source extension uses `submission/batch-<outer digest prefix>` within that existing scope, never widens policy, and requires the exact annotated tag object, trusted exact-head independent review and complete green technical checks. See [the operational contract](../SUBMISSION_BRANCH.md#qualified-batch-source-continuity). No code publication alone creates the qualified operational source pair.

@@ -80,12 +80,12 @@ attachment burns its intent before AddFile, and a refusal or uncertain result
 stops with no retry, replay or second case. The older modes are unchanged.
 Untouched originals may be JPEG (`originals/photo-N.jpg`) or PNG (`originals/photo-N.png`): the extension must match the file signature, the bytes are hashed and archived as they are (never decoded or converted, so the claim identity is the user's own file), and the 25 MiB original bound applies. The outgoing photos stay strict sanitized JPEGs. Other original formats are refused.
 Progress and the receipt are written to one primary claim (the leading original); the other originals get a create-only pointer reservation and one final write, so persistence grows linearly with photo count. If a later reservation refuses (a photo already held), earlier reservations from that run stay and block their photos. Recognise them by a `reserved` pointer record naming a primary original with no case; reconcile by hand against the primary and the city, never by rerunning. A `secondaryFinalizationFailed` result means the case is complete and the primary is authoritative.
-Several approved cases are still dispatched one at a time, each with its own
-case identity and receipt.
+Several approved cases use the general batch route by default, each with its own
+case identity and receipt. The single route is only a bounded recovery option.
 
 ## General approved-report batch (`FILE_APPROVED_REPORT_BATCH_ONCE`)
 
-The existing main-only batch workflow also accepts `FILE_APPROVED_REPORT_BATCH_ONCE` for 1..20
+The existing batch workflow accepts `FILE_APPROVED_REPORT_BATCH_ONCE` for 1..20
 general approved reports in one run: each case has any known numeric category (data, no allowlist or
 catalogue fetch), one or more photos, a blank house number with an approved location description
 if needed, and raw JPEG or PNG originals as in the single route. The old `FILE_APPROVED_BATCH_ONCE`
@@ -100,8 +100,8 @@ cases are preflighted with one login, EVERY original of EVERY case is reserved (
 pointer claims per case), and only then are cases filed one after another. Any refusal or uncertainty
 stops the whole batch with no retry, resume, skip or replacement case: later cases are never
 contacted, completed receipts are written to the encrypted result, and the uncertain case stays held
-in its primary claim for manual reconciliation (see the orphan reservation note above). Because the
-workflow is main-only, merging to main while a batch runs invalidates its source guard.
+in its primary claim for manual reconciliation (see the orphan reservation note above). Under current-main policy, merging to main while a batch runs invalidates its source guard.
+The pinned-qualified policy below avoids that moving-main dependency.
 
 Build the package with `python3 scripts/build_report_batch_package.py SPEC.json OUT.zip` (offline, no
 credentials). The spec lists, per case, the approved report fields, the untouched original files
@@ -203,3 +203,11 @@ The only state that is re-read is "no check failed, required checks present, som
 running". The entrypoints re-run the whole guard (main, branch, pins, expiry, checks) every 10 seconds
 for at most `SOURCE_PENDING_WAIT_SECONDS` (default 90, capped at 300, `0` disables). A failed check, a
 missing check, a moved main or an expired approval refuses at once. The later pre-write guard never waits.
+
+## Qualified batch-source continuity
+
+Multi-case filing is the default. `source_policy=current-main` preserves the original exact-green-main dispatch. For continuity, `pinned-qualified` requires `source_sha` equal to the execution SHA and `source_pin` naming an immutable annotated Git tag object with tag name `batch-known-good-executable-v1` and that exact commit target. A mutable tag-name ref is never read. The worker requires a complete trusted `Independent review gate` success status and the same complete required technical check inventory on that exact commit, before secrets and again at admission boundaries. No arbitrary stale commit, red check, missing review, rerun or policy downgrade is admitted.
+
+The dispatch ref must be `submission/batch-` plus the first 24 hexadecimal characters of the encrypted package digest, pointing to the exact source commit. This uses the existing `submission/*` environment scope without any policy widening. It is distinct from single-report branches, whose suffix is only an original digest. Only manual owner dispatch is accepted. Package ref/path/digest, six-hour expiry, writer fence, route activation variable, VPN and all original reservations remain required. The package cannot select executable code. One shared writer and per-case receipts remain unchanged.
+
+After this change independently passes exact-head review and required CI/native qualification, retain that exact commit through an annotated tag object. Record the full object SHA and commit SHA privately as the operational pair and verify the live source guard before use. Never create an apparent qualification by dispatching live dummy cases. Until that pair exists, publication of this code is progress, not a working fallback. Keep the last qualified operational source until a replacement independently qualifies. Do not replay completed or uncertain cases to test the lane.
