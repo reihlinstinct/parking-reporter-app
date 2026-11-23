@@ -83,7 +83,7 @@
       "am": "እንደገና ይሞክሩ",
       "fr": "Réessayer"
     },
-    "common.error.generic": {
+    "shell.status.error_generic": {
       "he": "משהו השתבש. נסו שוב.",
       "en": "Something went wrong. Please try again.",
       "ar": "حدث خطأ ما. حاول مرة أخرى.",
@@ -2989,7 +2989,7 @@
       "am": "ብዙ ፎቶዎችን አራግፍ (ብዙ ሪፖርቶች)",
       "fr": "Téléverser plusieurs photos (plusieurs rapports)"
     },
-    "batch.continue": {
+    "shell.batch.continue": {
       "he": "המשך דיווח מרובה",
       "en": "Continue multiple reports",
       "ar": "متابعة البلاغات المتعددة",
@@ -3013,7 +3013,7 @@
       "am": "እያንዳንዱ ፎቶ የራሱ የሆነ የከተማ ሪፖርት ነው",
       "fr": "Chaque photo est un rapport municipal distinct"
     },
-    "batch.import_location.title": {
+    "shell.batch_import_location.title": {
       "he": "נמצא מיקום בתמונות",
       "en": "Location found in the photos",
       "ar": "تم العثور على موقع في الصور",
@@ -3021,7 +3021,7 @@
       "am": "በፎቶዎች ውስጥ አካባቢ ተገኝቷል",
       "fr": "Localisation trouvée dans les photos"
     },
-    "batch.import_location.message": {
+    "shell.batch_import_location.message": {
       "he": "להשתמש במיקום שבתמונות עבור הדיווחים?",
       "en": "Use the photos' location for the reports?",
       "ar": "هل تريد استخدام موقع الصور للبلاغات؟",
@@ -3029,7 +3029,7 @@
       "am": "የፎቶዎቹን አካባቢ ለሪፖርቶች መጠቀም?",
       "fr": "Utiliser la localisation des photos pour les rapports ?"
     },
-    "batch.import.partial": {
+    "shell.status.import_partial": {
       "he": "חלק מהתמונות לא נוספו (כפילות או שגיאת קריאה)",
       "en": "Some photos were not added (duplicate or read error)",
       "ar": "لم تُضف بعض الصور (تكرار أو خطأ قراءة)",
@@ -3077,7 +3077,7 @@
       "am": "{count} ሪፖርቶችን ወደ ከተማው ላክ",
       "fr": "Envoyer {count} rapports à la municipalité"
     },
-    "batch.send_unavailable": {
+    "shell.batch.send_unavailable": {
       "he": "שליחה מרובה תיפתח לאחר חיבור מאובטח ליומן המשותף",
       "en": "Batch sending opens after the shared journal connection is reviewed",
       "ar": "سيُفتح الإرسال المتعدد بعد مراجعة الاتصال الآمن بالسجل المشترك",
@@ -3085,7 +3085,7 @@
       "am": "ብዙ መላክ ከጋራ መዝገቡ ግንኙነት ግምገמה በኋላ ይከፈታል",
       "fr": "L'envoi groupé s'ouvrira après la revue de la connexion au journal partagé"
     },
-    "batch.not_all_ready": {
+    "shell.batch.not_all_ready": {
       "he": "כדי לשלוח, השלם את כל הדיווחים קודם",
       "en": "Complete every report before sending",
       "ar": "أكمل كل البلاغات قبل الإرسال",
@@ -3093,7 +3093,7 @@
       "am": "ከመላክ በፊት ሁሉንም ሪፖርቶች አጠናቅቅ",
       "fr": "Complétez tous les rapports avant l'envoi"
     },
-    "batch.summary": {
+    "shell.batch.summary": {
       "he": "נשלחו {sent} מתוך {total} דיווחים",
       "en": "{sent} of {total} reports sent",
       "ar": "أُرسل {sent} من أصل {total} بلاغات",
@@ -3117,7 +3117,7 @@
       "am": "ሪፖርት {id} ክፈት",
       "fr": "Ouvrir le rapport {id}"
     },
-    "batch.unlock.title": {
+    "shell.unlock.batch_title": {
       "he": "שליחת דיווחים לעירייה",
       "en": "Send reports to the municipality",
       "ar": "إرسال بلاغات إلى البلدية",
@@ -3125,7 +3125,7 @@
       "am": "ሪፖርቶችን ወደ ከተማው መላክ",
       "fr": "Envoi de rapports à la municipalité"
     },
-    "batch.unlock.subtitle": {
+    "shell.unlock.batch_subtitle": {
       "he": "אשר כדי לשלוח את כל הדיווחים המוכנים, אחד אחרי השני",
       "en": "Approve to send all ready reports, one after another",
       "ar": "وافق لإرسال كل البلاغات الجاهزة، واحداً تلو الآخر",

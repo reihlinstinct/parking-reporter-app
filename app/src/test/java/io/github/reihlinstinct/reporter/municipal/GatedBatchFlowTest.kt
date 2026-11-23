@@ -70,8 +70,10 @@ class GatedBatchFlowTest {
         assertEquals(
             listOf("create:r1:0:false", "attach:r1:0:true", "create:r2:0:false", "attach:r2:0:true"),
             journal.intents)
-        // Each report attached to the case its own gate created, in run order.
-        assertEquals(listOf("contact", "create:1", "attach:case-1", "create:2", "attach:case-2"), city.writes)
+        // Each report attached to the case its own gate created, in run order. The
+        // coordinator resolves the contact per report by existing design; the gate
+        // authorizes the create/attach writes only.
+        assertEquals(listOf("contact", "create:1", "attach:case-1", "contact", "create:2", "attach:case-2"), city.writes)
         @Suppress("UNCHECKED_CAST")
         val case2 = stores[1].state!!["case"] as Map<String, Any?>
         assertEquals("case-2", case2["CaseIdInCRM"])

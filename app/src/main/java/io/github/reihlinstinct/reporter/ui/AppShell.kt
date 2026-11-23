@@ -613,7 +613,7 @@ fun AppShell(
             activeBatchId = journal.batchId
             batchUi = journal
             reload()
-            if (failed > 0) status = strings.t("batch.import.partial")
+            if (failed > 0) status = strings.t("shell.status.import_partial")
             page = "batch"
         }
     }
@@ -721,9 +721,9 @@ fun AppShell(
         val journal = batchUi ?: return
         if (batchRunning) return
         val authorizerFactory = batchAuthorizerFactory
-        if (authorizerFactory == null) { status = strings.t("batch.send_unavailable"); return }
+        if (authorizerFactory == null) { status = strings.t("shell.batch.send_unavailable"); return }
         if (!hasDeviceCredential()) { status = strings.t("shell.submit.no_device_lock"); return }
-        authenticate(strings.t("batch.unlock.title"), strings.t("batch.unlock.subtitle")) {
+        authenticate(strings.t("shell.unlock.batch_title"), strings.t("shell.unlock.batch_subtitle")) {
             io.github.reihlinstinct.reporter.security.ReviewRecoveryOwner.controller?.terminal()
             batchRunning = true
             scope.launch(Dispatchers.Main) {
@@ -741,10 +741,10 @@ fun AppShell(
                     }
                     batchUi = result.journal
                     topicSnapshot = topicRepository.snapshot()
-                    status = strings.t("batch.summary", mapOf("sent" to result.sent, "total" to result.total))
+                    status = strings.t("shell.batch.summary", mapOf("sent" to result.sent, "total" to result.total))
                 } catch (e: Exception) {
                     Log.w("AppShell", "batch run failed", e)
-                    status = strings.t("common.error.generic")
+                    status = strings.t("shell.status.error_generic")
                 } finally {
                     batchRunning = false
                     refreshBatch()
@@ -942,14 +942,14 @@ fun AppShell(
                 records = records,
                 running = batchRunning,
                 sendDisabledNote = when {
-                    batchAuthorizerFactory == null -> strings.t("batch.send_unavailable")
-                    !allReady -> strings.t("batch.not_all_ready")
+                    batchAuthorizerFactory == null -> strings.t("shell.batch.send_unavailable")
+                    !allReady -> strings.t("shell.batch.not_all_ready")
                     else -> null
                 },
                 summary = when (journal.status) {
                     io.github.reihlinstinct.reporter.municipal.BatchJournal.COMPLETE,
                     io.github.reihlinstinct.reporter.municipal.BatchJournal.STOPPED ->
-                        strings.t("batch.summary", mapOf(
+                        strings.t("shell.batch.summary", mapOf(
                             "sent" to journal.reports.count { it.status == io.github.reihlinstinct.reporter.municipal.BatchReportReceipt.SENT },
                             "total" to journal.reports.size))
                     else -> null
@@ -1172,7 +1172,7 @@ fun AppShell(
             }
             if (activeBatchId != null) {
                 OutlinedButton(onClick = { refreshBatch(); page = "batch" }, modifier = Modifier.fillMaxWidth()) {
-                    Text(strings.t("batch.continue"))
+                    Text(strings.t("shell.batch.continue"))
                 }
             }
             // Keep the two primary actions discoverable before long explanatory copy at 200%.
@@ -1193,11 +1193,11 @@ fun AppShell(
         AlertDialog(
             onDismissRequest = {
                 pendingBatchImport = null
-                scope.launch(Dispatchers.IO) { staged.forEach { (file, _) -> GalleryImport.deleteOrphaned(file) } }
+                scope.launch(Dispatchers.Main) { withContext(Dispatchers.IO) { staged.forEach { (file, _) -> GalleryImport.deleteOrphaned(file) } } }
                 status = strings.t("shell.status.import_cancelled")
             },
-            title = { Text(strings.t("batch.import_location.title")) },
-            text = { Text(strings.t("batch.import_location.message")) },
+            title = { Text(strings.t("shell.batch_import_location.title")) },
+            text = { Text(strings.t("shell.batch_import_location.message")) },
             confirmButton = {
                 TextButton(onClick = { pendingBatchImport = null; commitBatchImport(staged, usePhotoLocation = true) }) { Text(strings.t("shell.import_location.use")) }
             },

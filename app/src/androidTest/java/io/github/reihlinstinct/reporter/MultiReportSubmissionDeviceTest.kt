@@ -9,9 +9,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.reihlinstinct.reporter.ledger.ReportDatabase
@@ -36,7 +36,6 @@ import mockwebserver3.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -199,9 +198,15 @@ class MultiReportSubmissionDeviceTest {
                 completeOneReport(ownedIds[0], "12345678", "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי ראשון")
                 completeOneReport(ownedIds[1], "22345678", "רכב 22345678 חונה על המדרכה בתרחיש בדיקה סינתטי שני")
                 compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                // The catalog bidi-isolates interpolated digits, so wait for the
+                // summary by tag and compare its text with the marks stripped.
                 compose.waitUntil(30_000) {
-                    compose.onAllNodesWithText("נשלחו 2 מתוך 2", substring = true).fetchSemanticsNodes().isNotEmpty()
+                    compose.onAllNodesWithTag("batch-summary").fetchSemanticsNodes().isNotEmpty()
                 }
+                val summaryText = compose.onNodeWithTag("batch-summary")
+                    .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+                    .filterNot { it in "\u2066\u2067\u2068\u2069" }
+                assertEquals("נשלחו 2 מתוך 2 דיווחים", summaryText)
                 FlowDriver(compose).screenshot("batch-sent-synthetic.png")
                 // 4 calls per report, sequentially, in journal order.
                 assertEquals(8, server.requestCount)
@@ -278,9 +283,12 @@ class MultiReportSubmissionDeviceTest {
                 val state = FileSubmissionStateStore.forReport(
                     File(context.noBackupFilesDir, "submissions"), ownedIds[1]).read()
                 assertEquals("creating", state?.get("status"))
-                // A re-tap is an explicit new run: the uncertain report is
-                // never retried and nothing more reaches the stub.
-                compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                // An uncertain report is never retried: with nothing replayable
+                // left, the send-all control is not rendered at all, and the stub
+                // sees no further traffic.
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithTag("batch-send-all").fetchSemanticsNodes().isEmpty()
+                }
                 Thread.sleep(2_000)
                 assertEquals(7, server.requestCount)
             } finally {
@@ -299,8 +307,7 @@ class MultiReportSubmissionDeviceTest {
             completeOneReport(ownedIds[0], "12345678", "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי ראשון")
             completeOneReport(ownedIds[1], "22345678", "רכב 22345678 חונה על המדרכה בתרחיש בדיקה סינתטי שני")
             compose.onNodeWithText("שליחה מרובה תיפתח לאחר חיבור מאובטח ליומן המשותף").assertExists()
-            assertTrue(compose.onAllNodes(hasText("שלח 2 דיווחים לעירייה") and hasClickAction() and isEnabled())
-                .fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithTag("batch-send-all").assertIsNotEnabled()
             FlowDriver(compose).screenshot("batch-send-disabled-synthetic.png")
         } finally {
             cleanOwnedState()

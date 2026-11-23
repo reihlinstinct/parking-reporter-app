@@ -25,7 +25,7 @@ internal fun batchReceiptText(strings: Strings, receipt: BatchReportReceipt, rea
     BatchReportReceipt.UNCERTAIN -> strings.t("batch.row.uncertain")
     BatchReportReceipt.BLOCKED -> {
         val reason = receipt.reason?.let { runCatching { SubmissionCoordinator.Reason.valueOf(it) }.getOrNull() }
-        if (reason == null) strings.t("common.error.generic")
+        if (reason == null) strings.t("shell.status.error_generic")
         else municipalOutcomeText(strings, SubmissionCoordinator.Outcome.Blocked(reason, receipt.detail ?: ""))
     }
     else -> strings.t(if (ready) "batch.row.ready" else "batch.row.draft")
