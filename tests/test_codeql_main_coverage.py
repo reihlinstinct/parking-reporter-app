@@ -20,7 +20,7 @@ class CodeqlCoverageTest(unittest.TestCase):
     def test_concurrency_keeps_active_analysis_and_permissions_narrow(self):
         self.assertEqual({'contents': 'read'}, self.workflow['permissions'])
         self.assertEqual({
-            'group': 'codeql-${{ github.workflow }}-${{ github.ref }}',
+            'group': 'codeql-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}',
             'cancel-in-progress': False,
         }, self.workflow['concurrency'])
         self.assertEqual({'analyze'}, set(self.workflow['jobs']))

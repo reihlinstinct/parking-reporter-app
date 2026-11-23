@@ -15,10 +15,12 @@ on:
 permissions:
   contents: read
 
-# Never cancel analysis already qualifying a head. GitHub may replace an older
-# pending run when main advances; the current-main filing guard still fails closed.
+# Keep every merged commit eligible for analysis, including rapid main pushes.
+# SHA-scoped groups cannot replace a different commit pending in the queue.
+# CodeQL is not a mandatory missing-row source check: once rows exist, existing
+# source guards refuse their pending/failed states; absent rows are not required.
 concurrency:
-  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  group: codeql-${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
