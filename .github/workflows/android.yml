@@ -1,8 +1,8 @@
-name: Diagnostic646 original prefix API36
+name: Diagnostic646 original prefix100 API36
 on:
   workflow_dispatch:
   push:
-    branches: [diagnostic/646-original-bad7db]
+    branches: [diagnostic/646-original-100]
 permissions:
   contents: read
 concurrency:
@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   emulator-matrix:
-    name: emulator (${{ matrix.api }})
+    name: emulator (${{ matrix.api }}, chunk${{ matrix.chunk }})
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -22,6 +22,7 @@ jobs:
         # Weekly probes cover 29/33/34/35/36/37.0. API 26 is deliberately
         # uncovered after its CI image failures; minSdk remains 26.
         api: ["36"]
+        chunk: ["1", "2", "3"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -70,7 +71,7 @@ jobs:
             # The emulator action runs every script line in its own sh:
             # no variables, background jobs or shell options survive across
             # lines. The instrumented exit code therefore goes to a file.
-            bash scripts/diagnostic646.sh
+            DIAGNOSTIC_CHUNK=${{ matrix.chunk }} bash scripts/diagnostic646.sh
             # Dump the device log so app-side Log lines and compose tree dumps
             # from failing tests are readable without rerunning locally.
             adb logcat -d -v threadtime > app/build/reports/androidTests/logcat.txt || true
@@ -81,6 +82,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: emulator-test-results-api${{ matrix.api }}
+          name: emulator-test-results-api${{ matrix.api }}-chunk${{ matrix.chunk }}
           path: app/build/reports/androidTests/
           retention-days: 14
