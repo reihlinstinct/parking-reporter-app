@@ -1,0 +1,20 @@
+[extend]
+useDefault = true
+
+# Only this known synthetic value in its exact test file, not other rules/values.
+[[allowlists]]
+description = "Synthetic HTTP-rejection fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^app/src/test/java/io/github/reihlinstinct/reporter/registry/VehicleRegistryClientTest\.kt$''', '''^app/src/test/java/il/sidewalks/reporter/registry/VehicleRegistryClientTest\.kt$''']
+regexTarget = "secret"
+regexes = ['''^synthetic-api-key-7f3a$''']
+
+# The detector mistakes this explanatory codec comment for a key assignment.
+[[allowlists]]
+description = "Positional codec schema comment, not a credential"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^app/src/test/java/io/github/reihlinstinct/reporter/security/ReviewRecoveryCodecTest\.kt$''']
+regexTarget = "line"
+regexes = ['''^\s*// Positional schema has no keys or extension map: duplicate/unknown fields can only be extra bytes\.\s*$''']

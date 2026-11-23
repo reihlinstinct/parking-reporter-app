@@ -48,7 +48,7 @@ flowchart TB
     state --> client --> city
 ```
 
-The drawing groups responsibilities, not every function call. `AppShell` owns capture/review navigation, Room reads/writes and the callback that constructs `SubmissionCoordinator`. `ReviewDraft` is a data model, not a persistence service. Street-directory resolution is local; only the separate optional geocoder suggestion path contacts its provider.
+The drawing groups responsibilities, not every function call. `AppShell` owns capture/review navigation, Room reads/writes and the callback that constructs `SubmissionCoordinator`. `ReviewDraft` is a data model, not a persistence service. Additional camera/gallery photos are bound to the current draft, previewed in review and stored with revision-checked ownership in Room. `submitReport` refuses any nonempty secondary-photo set before network activity; this local multi-photo path does not establish multi-photo municipal delivery. See [native multi-photo scope](docs/NATIVE_MULTI_PHOTO.md). Street-directory resolution is local; only the separate optional geocoder suggestion path contacts its provider.
 
 - **Evidence and review:** originals stay separate from the previewed outgoing derivative. Corrections do not overwrite original metadata. Sending requires valid fields and a matching original hash and outgoing preview. Editing invalidates the reviewed content digest.
 - **Storage:** `AppShell` opens `ReportDatabase` directly. Report content in this active Room ledger is not application-layer encrypted. Android sandbox/device encryption still apply. `SecureSettings` encryption does not encrypt the ledger. Original photos and submission-state files are separate stores; do not infer whole-app encryption from settings encryption.
@@ -101,7 +101,13 @@ flowchart TB
     live --> records["Encrypted evidence/run records<br/>uncertain outcomes require reconciliation"]
 ```
 
-Ordinary CI does not stage a live case. The manual `city-readonly-checks.yml` and `live-emulator-e2e.yml` have different effects and gates; they are not interchangeable. See [live E2E](docs/LIVE_E2E.md) for the current opt-in chain and retention limits. This diagram does not dispatch either workflow, claim a recent passing run, or establish physical-device validation.
+Ordinary CI does not stage a live case. Manual `workflow_dispatch` workflows differ in effect and gates and are not interchangeable. `city-readonly-checks.yml` reads data; `live-emulator-e2e.yml` has its own [live E2E](docs/LIVE_E2E.md) opt-in chain. Encrypted-package submission routes are separate:
+
+- `submission-branch.yml` accepts one approved case from a `submission/` branch. Its source guard checks the owner account, first run attempt, exact current-main (or explicitly approved, review-gated) source, green source checks, an unexpired approval of at most six hours, and well-formed input hash pins before execution secrets. The pins are matched against package bytes after staging in the secret-bearing job.
+- `approved-case-batch.yml` accepts one or more approved cases in one main-only run. It is skipped unless `APPROVED_BATCH_ROUTE_ENABLED` equals `APPROVED_BATCH_V1`; its dispatch guard checks the owner account, first attempt, exact green main, expiry and a well-formed encrypted input hash pin. That pin is matched against package bytes after staging in the secret-bearing job. The variable's current value is not asserted here.
+- `supervised-api-trial.yml` and `two-car-ci.yml` are older fixed-incident routes, not general submission entry points. They use pinned activation data and expiry checks. Their dispatch boundaries differ from the two general routes and should not be treated as equivalent owner/source guards.
+
+These submission workflows share the `live-emulator-e2e` concurrency group. `live-batch-hybrid.yml` is hard-disabled (`if: false`) and files nothing. See [submission branch](docs/SUBMISSION_BRANCH.md) and [live batch input](docs/LIVE_BATCH_INPUT.md). This description does not dispatch a workflow, grant filing authority, claim a recent passing run, or establish physical-device validation.
 
 ## Platform roadmap
 

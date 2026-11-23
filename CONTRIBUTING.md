@@ -98,3 +98,23 @@ Lessons from past independent reviews. Run through this list before asking for a
 ## Coverage floor
 
 The unit-test job fails when JaCoCo line coverage drops below the floor set in `.github/workflows/android.yml` (`--min-line-coverage`, currently 50). It is a ratchet: it only moves up, in steps, by a pull request that also shows the measured value. The number counts unit tests only and leaves out generated code (R, BuildConfig, Room `*_Impl`, Compose `ComposableSingletons`, the KSP appfunctions registry); hand-written code is never excluded. The owner chose this approach on 2026-11-16 (issue #44).
+
+### Runtime credentials and failure output
+
+Never put a credential in a subprocess argument, a Git remote URL, an exception
+message, or a generated report. A failed subprocess can print its complete
+argument list. Use a private credential file plus an askpass/credential helper,
+or an API Authorization header. Disable shell tracing and Git HTTP tracing
+where credentials are in use. Do not include credential files in artifacts.
+
+For bounded authenticated Git reads, `scripts/safe_git_read.py` supplies a
+private askpass helper, permits only fixed-owner HTTPS remotes and read commands,
+and discards child output on failure. It is not a general publishing interface.
+Existing ad hoc publishing tools must adopt equivalent protections; adding this
+helper does not prove those tools have migrated.
+
+Run `python3 scripts/test_runtime_secret_boundaries.py` before changing a
+credential-bearing boundary. The tests assemble synthetic sentinels, inject
+failures, and check the complete rendered exception output. Never use a real
+credential in a regression test. Code/history scanning and error-path tests
+cover different failure modes; neither proves that a credential never leaked.

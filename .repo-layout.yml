@@ -22,7 +22,9 @@
       ".gitignore",
       "LICENSE",
       "gradlew",
-      "deps-inventory.json"
+      "deps-inventory.json",
+      ".gitleaks.toml",
+      ".gitleaksignore"
     ],
     "deny": [
       "*.py"
