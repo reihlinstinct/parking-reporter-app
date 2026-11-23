@@ -69,9 +69,11 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
         withContext(Dispatchers.Main) {
             val scorer = sidewalkScorer
             if (scorer != null && image != null) {
-                sidewalkScore = try { scorer(image.asAndroidBitmap()) }
+                trace646("scorer.beforeReturnAndSetter")
+                sidewalkScore = try { scorer(image.asAndroidBitmap()).also { trace646("scorer.return") } }
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) { null }
+                trace646("scorer.afterSetter")
             }
         }
     }

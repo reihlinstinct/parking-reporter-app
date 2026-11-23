@@ -60,6 +60,7 @@ class CameraAppendE2eTest {
         val cameraManager = requireNotNull(context.getSystemService(CameraManager::class.java)) {
             "CameraManager service unavailable; environment is broken, not camera-less"
         }
+        io.github.reihlinstinct.reporter.ui.trace646("fixture.cameraProbe")
         val cameraIds = cameraManager.cameraIdList.toList()
         assumeTrue("Emulator has no camera device (android.yml configures no virtual camera); append not exercised",
             cameraIds.isNotEmpty())
@@ -71,6 +72,7 @@ class CameraAppendE2eTest {
         try {
             assumeTrue("Test photo already has a report; leave it untouched", runBlocking { db.reports().findPhoto(primaryHash) } == null)
             val signal = mutableStateOf(EntrySignal(1, EntryIntents.Request.SharedPhoto(sharedUri.toString())))
+            io.github.reihlinstinct.reporter.ui.trace646("fixture.beforeSetContent")
             compose.setContent {
                 // Completed-onboarding settings: null settings land on the first-run screen,
                 // which defers the shared-photo entry and the review never appears (run 45030012055).
@@ -84,14 +86,17 @@ class CameraAppendE2eTest {
             }
             // The retained primary fixture has EXIF GPS. Follow the real import-consent
             // path before waiting for Review; otherwise pendingImport deliberately holds it.
+            io.github.reihlinstinct.reporter.ui.trace646("fixture.waitConsent")
             compose.waitUntil(30_000) {
                 compose.onAllNodesWithText("נמצא מיקום בתמונה").fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodesWithText("תמונות בפנייה 1/5").fetchSemanticsNodes().isNotEmpty()
             }
             if (compose.onAllNodesWithText("נמצא מיקום בתמונה").fetchSemanticsNodes().isNotEmpty()) {
+                io.github.reihlinstinct.reporter.ui.trace646("fixture.consentWithoutLocation")
                 compose.onNodeWithText("ללא מיקום").performClick()
             }
             compose.waitUntil(30_000) { compose.onAllNodesWithText("תמונות בפנייה 1/5").fetchSemanticsNodes().isNotEmpty() }
+            io.github.reihlinstinct.reporter.ui.trace646("fixture.beforeCameraEntry")
             compose.onNodeWithText("צלם תמונה נוספת").performScrollTo().performClick()
             // Either the real camera preview becomes ready (shutter enabled) or the emulator has no camera.
             compose.waitUntil(30_000) {
@@ -103,8 +108,10 @@ class CameraAppendE2eTest {
             compose.waitUntil(30_000) {
                 runCatching { compose.onNodeWithText("צלם").assertIsEnabledCompat() }.isSuccess
             }
+            io.github.reihlinstinct.reporter.ui.trace646("fixture.beforeShutter")
             compose.onNodeWithText("צלם").performClick()
             compose.waitUntil(30_000) { compose.onAllNodesWithText("תמונות בפנייה 2/5").fetchSemanticsNodes().isNotEmpty() }
+            io.github.reihlinstinct.reporter.ui.trace646("fixture.beforeLedger")
             val record = requireNotNull(runBlocking { db.reports().findPhoto(primaryHash) })
             val claims = runBlocking { db.reports().claimsFor(record.stableId) }
             assertEquals(1, claims.size)
@@ -112,6 +119,7 @@ class CameraAppendE2eTest {
             assertTrue(File(context.noBackupFilesDir, claims[0].originalRelativePath).isFile)
             assertEquals(null, record.reviewedDigest)
         } finally {
+            io.github.reihlinstinct.reporter.ui.trace646("fixture.finally")
             val record = runBlocking { db.reports().findPhoto(primaryHash) }
             if (record != null) {
                 val claims = runBlocking { db.reports().claimsFor(record.stableId) }
