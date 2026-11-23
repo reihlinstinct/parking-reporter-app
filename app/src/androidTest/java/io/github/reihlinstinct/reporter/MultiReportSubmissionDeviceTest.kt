@@ -240,6 +240,18 @@ class MultiReportSubmissionDeviceTest {
                     assertEquals("synthetic-case-2000-000000${index + 1}", case["CaseIdInCRM"])
                     assertEquals("2000-000000${index + 1}", historyIdentifier(state))
                 }
+                // Persisted history, visible to the user: the reports tab lists both
+                // sent reports with the case numbers the stub returned. The hold
+                // keeps the screen on the recording; the screenshot goes to the bundle.
+                compose.onNodeWithText("הדיווחים שלי").performClick()
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithTag("history-identifier").fetchSemanticsNodes().size == 2
+                }
+                val shown = compose.onAllNodesWithTag("history-identifier").fetchSemanticsNodes()
+                    .map { it.config[SemanticsProperties.Text].joinToString("") { t -> t.text } }
+                assertEquals(listOf("2000-0000001", "2000-0000002"), shown.sorted())
+                FlowDriver(compose).screenshot("batch-history-synthetic.png")
+                Thread.sleep(4_000)
             } finally {
                 cleanOwnedState()
             }
