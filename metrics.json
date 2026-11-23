@@ -2,27 +2,27 @@
   "schema": 1,
   "repository": "reihlinstinct/parking-reporter-app",
   "platform": "android",
-  "revision": "86c0e7cfbacce82d36d820c7e4435e385cc35b27",
-  "updated_at": "2026-11-23T07:28:30Z",
+  "revision": "689c65ee43664d8d50d6ec5676192849c15d54df",
+  "updated_at": "2026-11-23T10:16:35Z",
   "source": {
-    "application": 9828,
-    "tests": 19191
+    "application": 9930,
+    "tests": 19736
   },
   "source_scope": "cloc 2.08: app/src/main Kotlin/Java; tests app/src/test + androidTest; tracked code only; excludes comments/blank/data/debug/tools/config/docs",
   "issues": {
-    "open": 101,
+    "open": 109,
     "closed": 256
   },
   "coverage": {
-    "covered": 3808,
-    "missed": 3146,
-    "total": 6954,
-    "percent": 54.76,
-    "revision": "86c0e7cfbacce82d36d820c7e4435e385cc35b27",
-    "measured_at": "2026-11-23T07:16:43Z",
-    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/45129196452",
-    "artifact_id": 14797072071,
-    "digest": "sha256:3996cb1afad5d62a94757b10c7b6e2b89abe04b0815a8da21ba0ecd4d8a2775d",
+    "covered": 3874,
+    "missed": 3154,
+    "total": 7028,
+    "percent": 55.12,
+    "revision": "689c65ee43664d8d50d6ec5676192849c15d54df",
+    "measured_at": "2026-11-23T10:07:01Z",
+    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/45152195900",
+    "artifact_id": 14806687721,
+    "digest": "sha256:22fd0e3264fe2b8e0a7a0472504bb3a1d67ed4de61df3554229faca8ac6d4077",
     "scope": "Debug JVM app classes only; excludes api-bridge and emulator/E2E"
   },
   "history": [
@@ -36,10 +36,10 @@
     },
     {
       "date": "2026-11-23",
-      "revision": "86c0e7cfbacce82d36d820c7e4435e385cc35b27",
-      "application": 9828,
-      "tests": 19191,
-      "issues_open": 101,
+      "revision": "689c65ee43664d8d50d6ec5676192849c15d54df",
+      "application": 9930,
+      "tests": 19736,
+      "issues_open": 109,
       "issues_closed": 256
     }
   ]
