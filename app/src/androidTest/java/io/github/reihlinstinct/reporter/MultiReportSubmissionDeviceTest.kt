@@ -1,0 +1,309 @@
+package io.github.reihlinstinct.reporter
+
+import android.net.Uri
+import io.github.reihlinstinct.reporter.ui.theme.AppTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.isEnabled
+import androidx.room.Room
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.reihlinstinct.reporter.ledger.ReportDatabase
+import io.github.reihlinstinct.reporter.municipal.BatchJournal
+import io.github.reihlinstinct.reporter.municipal.BatchJournalStore
+import io.github.reihlinstinct.reporter.municipal.BatchReportReceipt
+import io.github.reihlinstinct.reporter.municipal.BatchWriteAuthorizer
+import io.github.reihlinstinct.reporter.municipal.FileSubmissionStateStore
+import io.github.reihlinstinct.reporter.municipal.MunicipalClient
+import io.github.reihlinstinct.reporter.municipal.OkHttpMunicipalClient
+import io.github.reihlinstinct.reporter.municipal.StreetDirectory
+import io.github.reihlinstinct.reporter.municipal.historyIdentifier
+import io.github.reihlinstinct.reporter.security.ReporterSettings
+import io.github.reihlinstinct.reporter.ui.AppShell
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * Native multi-report submission, end to end on the real AppShell: multi-share
+ * entry, batch intake (one consent dialog for the selection), per-report
+ * review through the same FlowDriver the single-report E2E uses, then one
+ * send-all action running the reports sequentially behind the batch write
+ * gate with an in-memory shared-journal fake.
+ *
+ * Stub-only: loopback MockWebServer, synthetic settings and photos. The
+ * production transport is deliberately absent (docs/NATIVE_MULTI_REPORT.md);
+ * the disabled-gate case is asserted here instead.
+ */
+class MultiReportSubmissionDeviceTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Before fun pinHebrewUiLanguage() {
+        seedSyntheticCityTopics()
+        InstrumentationRegistry.getInstrumentation().targetContext.let {
+            io.github.reihlinstinct.reporter.i18n.UiPrefsLanguageStore.of(it).set(
+                io.github.reihlinstinct.reporter.i18n.AppCatalog.defaultCode(it))
+        }
+    }
+
+    private val uri1 = Uri.parse("content://il.sidewalks.reporter.testshare/with-metadata.jpg")
+    private val uri2 = Uri.parse("content://il.sidewalks.reporter.testshare/with-metadata-2.jpg")
+    private var ownedIds = mutableListOf<String>()
+
+    private fun hashOf(uri: Uri): String {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+        return MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Track only the rows this test's two synthetic photos created. */
+    private fun claimSyntheticPhotos() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.databaseBuilder(context, ReportDatabase::class.java, "report-ledger.db").build()
+        try {
+            for (uri in listOf(uri1, uri2)) {
+                val hash = hashOf(uri)
+                org.junit.Assume.assumeTrue("Test photo already has a report; leave it untouched",
+                    runBlocking { db.reports().findPhoto(hash) } == null)
+            }
+        } finally { db.close() }
+    }
+
+    private fun rememberOwnedRows() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.databaseBuilder(context, ReportDatabase::class.java, "report-ledger.db").build()
+        try {
+            for (uri in listOf(uri1, uri2)) {
+                runBlocking { db.reports().findPhoto(hashOf(uri)) }?.let { ownedIds += it.stableId }
+            }
+        } finally { db.close() }
+    }
+
+    /** Remove only the rows, files, journals and submission records this test created. */
+    private fun cleanOwnedState() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.databaseBuilder(context, ReportDatabase::class.java, "report-ledger.db").build()
+        try {
+            for (id in ownedIds) {
+                val record = runBlocking { db.reports().find(id) } ?: continue
+                db.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM reports WHERE stableId = ? AND originalSha256 = ?",
+                    arrayOf(record.stableId, record.originalSha256))
+                File(context.noBackupFilesDir, record.originalRelativePath).delete()
+                File(context.noBackupFilesDir, "submissions/$id.json").delete()
+            }
+            File(context.noBackupFilesDir, "batches").listFiles()?.forEach { it.delete() }
+        } finally {
+            db.close()
+            ownedIds = mutableListOf()
+        }
+    }
+
+    private fun syntheticStreetDirectory(): StreetDirectory = StreetDirectory.load(
+        """{"version":1,"streets":[{"StreetCode":"900001","StreetName":"רחוב בדיקה"}],"addresses":[[31.77,35.2137,"1","רחוב בדיקה"]]}""")
+
+    private fun settings() = ReporterSettings(
+        firstName = "ישראל", lastName = "ישראלי", phone = "+972501234567",
+        idNumber = "000000018", email = "synthetic@example.com",
+        municipalSubscriptionKey = "synthetic-key",
+        municipalUsername = "synthetic-user",
+        municipalPassword = "synthetic-pass")
+
+    private fun launchBatch(settings: ReporterSettings,
+                            factory: ((ReporterSettings) -> MunicipalClient)?,
+                            authorizerFactory: ((String) -> BatchWriteAuthorizer)?) {
+        val signal = mutableStateOf(EntrySignal(1,
+            EntryIntents.Request.SharedPhotos(listOf(uri1.toString(), uri2.toString()))))
+        compose.setContent {
+            AppTheme {
+                AppShell(authenticate = { _, _, action -> action() }, requestCamera = { it() },
+                    readSettings = { settings }, saveSettings = {}, entry = signal,
+                    municipalClientFactory = factory,
+                    streetDirectoryLoader = { syntheticStreetDirectory() },
+                    batchAuthorizerFactory = authorizerFactory)
+            }
+        }
+    }
+
+    /** From the batch screen: one consent dialog, then both reports as rows. */
+    private fun awaitBatchScreen() {
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("נמצא מיקום בתמונות").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (compose.onAllNodesWithText("נמצא מיקום בתמונות").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithText("השתמש במיקום").performClick()
+        }
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun completeOneReport(stableId: String, plate: String, text: String) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText(stableId.take(8), substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(stableId.take(8), substring = true).performScrollTo().performClick()
+        FlowDriver(compose).driveToSaved(FlowFields(
+            text = text, plate = plate, address = "רחוב בדיקה 1",
+            capturedAtIso = "2026-01-01T12:00:00+02:00", latitude = "31.77", longitude = "35.2137",
+            categoryLabel = "חניה על המדרכה"))
+        compose.onNodeWithText("חזור").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun enqueueOk(server: MockWebServer, caseNumber: String) {
+        server.enqueue(MockResponse.Builder().body("""{"Success":true,"Token":"synthetic-token"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"Success":true,"ContactIdInCRM":"synthetic-contact-id"}""").build())
+        server.enqueue(MockResponse.Builder().body(
+            """{"Success":true,"CaseIdInCRM":"synthetic-case-$caseNumber","WebCaseIdInCRM":"synthetic-web-$caseNumber","CaseNumberInCRM":"$caseNumber"}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"Success":true}""").build())
+    }
+
+    @Test fun twoReportsSendSequentiallyWithPerReportReceiptsAndHistory() {
+        claimSyntheticPhotos()
+        val intents = CopyOnWriteArrayList<String>()
+        MockWebServer().apply { start() }.use { server ->
+            enqueueOk(server, "2000-0000001")
+            enqueueOk(server, "2000-0000002")
+            try {
+                launchBatch(settings(), { s ->
+                    OkHttpMunicipalClient.forTesting(server.url("/"),
+                        s.municipalSubscriptionKey, s.municipalUsername, s.municipalPassword)
+                }) { reportId -> BatchWriteAuthorizer { op, id, seq, sha ->
+                    assertEquals(reportId, id); intents += "$op:$id:$seq"; true
+                } }
+                awaitBatchScreen()
+                rememberOwnedRows()
+                assertEquals(2, ownedIds.size)
+                FlowDriver(compose).screenshot("batch-intake-synthetic.png")
+                completeOneReport(ownedIds[0], "12345678", "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי ראשון")
+                completeOneReport(ownedIds[1], "22345678", "רכב 22345678 חונה על המדרכה בתרחיש בדיקה סינתטי שני")
+                compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                compose.waitUntil(30_000) {
+                    compose.onAllNodesWithText("נשלחו 2 מתוך 2", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                FlowDriver(compose).screenshot("batch-sent-synthetic.png")
+                // 4 calls per report, sequentially, in journal order.
+                assertEquals(8, server.requestCount)
+                val targets = (1..8).map {
+                    requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)).target
+                }
+                assertEquals(listOf("/Login", "/createupdatecontact", "/CreateCase", "/AddFileToCase",
+                    "/Login", "/createupdatecontact", "/CreateCase", "/AddFileToCase"), targets)
+                // The gate authorized each write of each report before transport.
+                assertEquals(ownedIds.flatMap { id -> listOf("create:$id:0", "attach:$id:0") },
+                    intents.toList())
+                // Durable per-report receipts: journal complete with both case numbers.
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                val journals = File(context.noBackupFilesDir, "batches").listFiles()!!
+                assertEquals(1, journals.size)
+                val journal = BatchJournalStore.forBatch(
+                    File(context.noBackupFilesDir, "batches"),
+                    journals.single().name.removeSuffix(".json")).load()!!
+                assertEquals(BatchJournal.COMPLETE, journal.status)
+                assertEquals(listOf(BatchReportReceipt.SENT, BatchReportReceipt.SENT),
+                    journal.reports.map { it.status })
+                assertEquals(listOf("2000-0000001", "2000-0000002"),
+                    journal.reports.map { it.caseNumber })
+                // Per-report authoritative state files carry the real returned case IDs.
+                ownedIds.forEachIndexed { index, id ->
+                    val state = FileSubmissionStateStore.forReport(
+                        File(context.noBackupFilesDir, "submissions"), id).read()
+                    assertEquals("complete", state?.get("status"))
+                    @Suppress("UNCHECKED_CAST")
+                    val case = state?.get("case") as Map<String, Any?>
+                    assertEquals("synthetic-case-2000-000000${index + 1}", case["CaseIdInCRM"])
+                    assertEquals("2000-000000${index + 1}", historyIdentifier(state))
+                }
+            } finally {
+                cleanOwnedState()
+            }
+        }
+    }
+
+    @Test fun uncertainSecondReportStopsBatchAndIsNeverRetried() {
+        claimSyntheticPhotos()
+        MockWebServer().apply { start() }.use { server ->
+            enqueueOk(server, "2000-0000001")
+            server.enqueue(MockResponse.Builder().body("""{"Success":true,"Token":"synthetic-token"}""").build())
+            server.enqueue(MockResponse.Builder().body("""{"Success":true,"ContactIdInCRM":"synthetic-contact-id"}""").build())
+            // The CreateCase answer is a municipal failure: the result is
+            // uncertain, the batch must stop, and a re-tap must not replay it.
+            server.enqueue(MockResponse.Builder().code(500).body("""{"Success":false}""").build())
+            try {
+                launchBatch(settings(), { s ->
+                    OkHttpMunicipalClient.forTesting(server.url("/"),
+                        s.municipalSubscriptionKey, s.municipalUsername, s.municipalPassword)
+                }) { reportId -> BatchWriteAuthorizer { _, _, _, _ -> true } }
+                awaitBatchScreen()
+                rememberOwnedRows()
+                completeOneReport(ownedIds[0], "12345678", "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי ראשון")
+                completeOneReport(ownedIds[1], "22345678", "רכב 22345678 חונה על המדרכה בתרחיש בדיקה סינתטי שני")
+                compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                compose.waitUntil(30_000) {
+                    compose.onAllNodesWithText("אינה ודאית", substring = true).fetchSemanticsNodes().isNotEmpty()
+                }
+                FlowDriver(compose).screenshot("batch-stopped-synthetic.png")
+                // report1 fully filed; report2 stopped after its uncertain create.
+                assertEquals(7, server.requestCount)
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                val journalFile = File(context.noBackupFilesDir, "batches").listFiles()!!.single()
+                val journal = BatchJournalStore.forBatch(
+                    File(context.noBackupFilesDir, "batches"),
+                    journalFile.name.removeSuffix(".json")).load()!!
+                assertEquals(BatchJournal.STOPPED, journal.status)
+                assertEquals(BatchReportReceipt.SENT, journal.reports[0].status)
+                assertEquals(BatchReportReceipt.UNCERTAIN, journal.reports[1].status)
+                // The uncertain report's own state file proves where it stopped.
+                val state = FileSubmissionStateStore.forReport(
+                    File(context.noBackupFilesDir, "submissions"), ownedIds[1]).read()
+                assertEquals("creating", state?.get("status"))
+                // A re-tap is an explicit new run: the uncertain report is
+                // never retried and nothing more reaches the stub.
+                compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                Thread.sleep(2_000)
+                assertEquals(7, server.requestCount)
+            } finally {
+                cleanOwnedState()
+            }
+        }
+    }
+
+    /** Production wiring passes no authorizer: send-all stays visibly disabled. */
+    @Test fun sendAllDisabledWithoutSharedJournalTransport() {
+        claimSyntheticPhotos()
+        try {
+            launchBatch(settings(), null, null)
+            awaitBatchScreen()
+            rememberOwnedRows()
+            completeOneReport(ownedIds[0], "12345678", "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי ראשון")
+            completeOneReport(ownedIds[1], "22345678", "רכב 22345678 חונה על המדרכה בתרחיש בדיקה סינתטי שני")
+            compose.onNodeWithText("שליחה מרובה תיפתח לאחר חיבור מאובטח ליומן המשותף").assertExists()
+            assertTrue(compose.onAllNodes(hasText("שלח 2 דיווחים לעירייה") and hasClickAction() and isEnabled())
+                .fetchSemanticsNodes().isEmpty())
+            FlowDriver(compose).screenshot("batch-send-disabled-synthetic.png")
+        } finally {
+            cleanOwnedState()
+        }
+    }
+}

@@ -55,6 +55,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Cap on reports in one multi-report batch: a local intake limit, not a city-API claim. */
+private const val BATCH_MAX_REPORTS = 10
+
 @Composable
 fun AppShell(
     authenticate: (title: String, subtitle: String, action: () -> Unit) -> Unit,
@@ -78,6 +81,12 @@ fun AppShell(
     // including its file pin; a stub test never overwrites installed data.
     streetDirectoryLoader: (() -> StreetDirectory)? = null,
     registryLookup: RegistryLookup? = null,
+    // Multi-report batch send gate (native batch flow): the authorizer of the
+    // shared remote batch journal. Production passes NOTHING: the remote
+    // transport is not wired or reviewed yet, so the batch send-all action
+    // stays disabled with a visible note. The synthetic device E2E passes an
+    // in-memory journal; see docs/NATIVE_MULTI_REPORT.md.
+    batchAuthorizerFactory: ((reportId: String) -> io.github.reihlinstinct.reporter.municipal.BatchWriteAuthorizer)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -108,6 +117,25 @@ fun AppShell(
     // Server receipt line for the success screen (case number in every build, extra references in debug).
     var submittedReceipt by remember { mutableStateOf<String?>(null) }
     var sentDetail by remember { mutableStateOf<SentReportDetail?>(null) }
+    // Multi-report batch state: the journal file under noBackupFilesDir/batches/
+    // is the source of truth; batchUi is its loaded copy for the batch screen.
+    var activeBatchId by rememberSaveable { mutableStateOf<String?>(null) }
+    var batchUi by remember { mutableStateOf<io.github.reihlinstinct.reporter.municipal.BatchJournal?>(null) }
+    var batchRunning by remember { mutableStateOf(false) }
+    var pendingBatchImport by remember { mutableStateOf<List<Pair<File, io.github.reihlinstinct.reporter.core.Evidence>>?>(null) }
+    // Where Review's back arrow returns: a record opened from the batch screen
+    // returns to it; every other opener keeps the existing home default.
+    var reviewReturn by remember { mutableStateOf("home") }
+    val batchesDir = remember { File(context.noBackupFilesDir, "batches") }
+    fun refreshBatch() {
+        val id = activeBatchId ?: return
+        scope.launch(Dispatchers.Main) {
+            batchUi = withContext(Dispatchers.IO) {
+                runCatching { io.github.reihlinstinct.reporter.municipal.BatchJournalStore.forBatch(batchesDir, id).load() }.getOrNull()
+            }
+        }
+    }
+    LaunchedEffect(activeBatchId) { refreshBatch() }
     var draft by remember { mutableStateOf<ReviewDraft?>(rotated?.draft) }
     var original by remember { mutableStateOf<File?>(rotated?.original) }
     var revision by remember { mutableLongStateOf(rotated?.revision ?: 0L) }
@@ -409,7 +437,7 @@ fun AppShell(
             }
         }
     }
-    fun openRecord(record: ReportRecord) {
+    fun openRecord(record: ReportRecord, from: String = "home") {
         try {
             val decoded = io.github.reihlinstinct.reporter.ledger.DraftCodec.decode(record.draftJson)
             val file = File(context.noBackupFilesDir, record.originalRelativePath)
@@ -420,7 +448,7 @@ fun AppShell(
             // check passes. The old order set draft first, so a failed check
             // paired the tapped record's draft with the PREVIOUS record's
             // original photo and revision - and Continue could send that mix.
-            draft = decoded; original = file; revision = record.revision; page = "review"
+            draft = decoded; original = file; revision = record.revision; reviewReturn = from; page = "review"
         } catch (_: Exception) { status = strings.t("shell.status.evidence_restore_failed") }
     }
     // The system photo picker needs no permissions (no camera, no location).
@@ -551,6 +579,180 @@ fun AppShell(
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) importShared(uri)
     }
+    fun commitBatchImport(staged: List<Pair<File, io.github.reihlinstinct.reporter.core.Evidence>>, usePhotoLocation: Boolean) {
+        scope.launch(Dispatchers.Main) {
+            var failed = 0
+            val ids = mutableListOf<String>()
+            withContext(Dispatchers.IO) {
+                for ((file, read) in staged) {
+                    val evidence = if (!usePhotoLocation && (read.latitude != null || read.longitude != null)) {
+                        read.copy(latitude = null, longitude = null)
+                    } else read
+                    try {
+                        val missing = initialReviewWarnings(evidence)
+                        database.reports().reserveChecked(ReportRecord(evidence.stableId, evidence.originalSha256,
+                            "originals/${file.name}", 0,
+                            io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(ReviewDraft(evidence, "", "", "", "", missing)), null))
+                        ids += evidence.stableId
+                    } catch (e: Exception) {
+                        // Reserve failed (for example a duplicate original): delete the
+                        // unreferenced copy rather than leave an EXIF-carrying orphan.
+                        Log.w("AppShell", "batch reserve failed", e)
+                        GalleryImport.deleteOrphaned(file)
+                        failed += 1
+                    }
+                }
+            }
+            if (ids.isEmpty()) {
+                status = strings.t("shell.status.evidence_duplicate_or_unsaved")
+                return@launch
+            }
+            val journal = withContext(Dispatchers.IO) {
+                io.github.reihlinstinct.reporter.municipal.BatchJournalStore.create(batchesDir, ids)
+            }
+            activeBatchId = journal.batchId
+            batchUi = journal
+            reload()
+            if (failed > 0) status = strings.t("batch.import.partial")
+            page = "batch"
+        }
+    }
+    /**
+     * Batch intake: every selected photo becomes its own report (its own
+     * municipal case later), copied and read exactly like the single-share
+     * path. Photos carrying GPS raise ONE consent dialog for the whole
+     * selection, never one per photo. A photo that fails to copy or reserve
+     * is dropped with its copy deleted and reported once at the end; it never
+     * blocks the rest of the selection.
+     */
+    fun importBatchShared(uris: List<Uri>) {
+        scope.launch(Dispatchers.Main) {
+            val staged = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    try {
+                        val file = GalleryImport.copyToOriginals({ context.contentResolver.openInputStream(uri) },
+                            File(context.noBackupFilesDir, "originals"))
+                        file to EvidenceReader().read(file)
+                    } catch (e: Exception) {
+                        Log.w("AppShell", "batch image import failed", e)
+                        null
+                    }
+                }
+            }
+            when {
+                staged.isEmpty() -> status = strings.t("shell.status.image_read_failed")
+                staged.any { it.second.latitude != null } -> pendingBatchImport = staged
+                else -> commitBatchImport(staged, usePhotoLocation = false)
+            }
+        }
+    }
+    // Multi-report intake: one selection becomes one batch, one draft per photo.
+    val pickBatch = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(BATCH_MAX_REPORTS)) { uris ->
+        if (uris.isNotEmpty()) importBatchShared(uris)
+    }
+    /**
+     * Sends one ledger report through the unchanged single-report path, with
+     * the municipal client wrapped in the batch write gate: every create and
+     * attach first needs the shared-journal authorizer for THIS report. All
+     * outcomes map to the coordinator's typed Outcome; nothing throws past
+     * the same catch-all the single send uses.
+     */
+    fun submitOneFromLedger(stableId: String,
+                            authorizerFactory: (String) -> io.github.reihlinstinct.reporter.municipal.BatchWriteAuthorizer):
+            SubmissionCoordinator.Outcome {
+        try {
+            val record = runCatching { kotlinx.coroutines.runBlocking { database.reports().find(stableId) } }.getOrNull()
+                ?: return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.INPUT_INVALID, "report missing")
+            val shown = io.github.reihlinstinct.reporter.ledger.DraftCodec.decode(record.draftJson)
+            // Never batch-send a report whose reviewed photo set has secondary
+            // photos: the multi-photo send is not wired (issue 751), exactly
+            // like the single send path.
+            if (shown.extraPhotos.isNotEmpty()) {
+                return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.INPUT_INVALID, "multi-photo report")
+            }
+            if (!SendGate.readyToSend(shown) || !io.github.reihlinstinct.reporter.core.PlatePolicy.descriptionContainsPlate(shown)) {
+                return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.NOT_READY, "draft not ready")
+            }
+            val file = File(context.noBackupFilesDir, record.originalRelativePath)
+            if (!file.isFile) {
+                return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.INPUT_INVALID, "missing original")
+            }
+            val outgoing = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(file)
+            if (outgoing.originalHash != shown.evidence.originalSha256) {
+                return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.INPUT_INVALID, "outgoing image not ready")
+            }
+            val settings = readSettings()
+                ?: return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.MISSING_CREDENTIALS, "settings unreadable")
+            val directory = streetDirectoryLoader?.invoke()
+                ?: loadStreetDirectory(SubmissionCoordinator.splitAddress(shown.address)?.first
+                    ?: return SubmissionCoordinator.Outcome.Blocked(
+                        SubmissionCoordinator.Reason.ADDRESS_UNRESOLVED, "the confirmed address has no house number"))
+            return SubmissionCoordinator(
+                { s ->
+                    val real = municipalClientFactory?.invoke(s) ?: OkHttpMunicipalClient(
+                        subscriptionKey = s.municipalSubscriptionKey,
+                        username = s.municipalUsername,
+                        password = s.municipalPassword,
+                        diagnostic = { diagnostic -> io.github.reihlinstinct.reporter.security.EncryptedResponseLog(context)
+                            .append(stableId, diagnostic) })
+                    io.github.reihlinstinct.reporter.municipal.GatedMunicipalClient(real, stableId, authorizerFactory(stableId))
+                },
+                directory,
+                { id -> FileSubmissionStateStore.forReport(File(context.noBackupFilesDir, "submissions"), id) },
+                activeTopicCodes = { topicRepository.topics().map { it.code }.toSet() },
+                afterSuccessfulSubmission = { client, token -> topicRepository.afterSuccess(client, token) },
+            ).submit(shown, settings, file, SubmissionCoordinator.OutgoingPhoto(outgoing.jpeg, outgoing.originalHash))
+        } catch (e: io.github.reihlinstinct.reporter.municipal.AddressLookupMismatchException) {
+            return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.LOOKUP_MISMATCH, "lookup is outdated or modified")
+        } catch (e: MunicipalInputException) {
+            return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.LOOKUP_NOT_INSTALLED, e.message ?: "lookup not installed")
+        } catch (e: Exception) {
+            Log.w("AppShell", "batch submission crashed: " + e.javaClass.simpleName)
+            return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.LOCAL_FAILURE, e.javaClass.simpleName)
+        }
+    }
+    /**
+     * Send-all: one user action, one device unlock for the whole batch, then
+     * the sequential fail-closed runner. Disabled without the shared-journal
+     * authorizer (production) - the note says why instead of silently
+     * swallowing the tap.
+     */
+    fun submitBatch() {
+        val journal = batchUi ?: return
+        if (batchRunning) return
+        val authorizerFactory = batchAuthorizerFactory
+        if (authorizerFactory == null) { status = strings.t("batch.send_unavailable"); return }
+        if (!hasDeviceCredential()) { status = strings.t("shell.submit.no_device_lock"); return }
+        authenticate(strings.t("batch.unlock.title"), strings.t("batch.unlock.subtitle")) {
+            io.github.reihlinstinct.reporter.security.ReviewRecoveryOwner.controller?.terminal()
+            batchRunning = true
+            scope.launch(Dispatchers.Main) {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        io.github.reihlinstinct.reporter.municipal.BatchSubmitter(
+                            io.github.reihlinstinct.reporter.municipal.BatchJournalStore.forBatch(batchesDir, journal.batchId),
+                            submitOne = { stableId -> submitOneFromLedger(stableId, authorizerFactory) },
+                        ).run(onUpdate = {
+                            // Composition-state writes go through the main
+                            // dispatcher (issue #380); refreshBatch schedules
+                            // its own Main launch, safe to call from IO here.
+                            refreshBatch()
+                        })
+                    }
+                    batchUi = result.journal
+                    topicSnapshot = topicRepository.snapshot()
+                    status = strings.t("batch.summary", mapOf("sent" to result.sent, "total" to result.total))
+                } catch (e: Exception) {
+                    Log.w("AppShell", "batch run failed", e)
+                    status = strings.t("common.error.generic")
+                } finally {
+                    batchRunning = false
+                    refreshBatch()
+                    reload()
+                }
+            }
+        }
+    }
     // Deep link / Quick Settings tile / share-sheet entry (issue #149 phase 1).
     // A first launch that lands on the welcome screen (#187) defers the entry
     // until Start is tapped: the import/camera flow then begins from home,
@@ -561,6 +763,7 @@ fun AppShell(
             // An entry arriving over the settings screen drops the decrypted
             // profile from memory before any navigation.
             is EntryIntents.Request.SharedPhoto -> { profile = null; pendingCategory = null; importShared(Uri.parse(request.uriString)) }
+            is EntryIntents.Request.SharedPhotos -> { profile = null; pendingCategory = null; importBatchShared(request.uriStrings.map(Uri::parse)) }
             EntryIntents.Request.NewReport -> { profile = null; pendingCategory = null; requestCamera { page = "camera" } }
             is EntryIntents.Request.NewReportInCategory -> {
                 profile = null
@@ -729,6 +932,33 @@ fun AppShell(
                 })
         }
         "sentDetail" -> sentDetail?.let { SentReportDetailScreen(it, onBack = { page = "reports" }) }
+        "batch" -> batchUi?.let { journal ->
+            val allReady = journal.reports.all { receipt ->
+                receipt.status == io.github.reihlinstinct.reporter.municipal.BatchReportReceipt.SENT ||
+                    records.firstOrNull { it.stableId == receipt.stableId }?.reviewedDigest != null
+            }
+            BatchScreen(
+                journal = journal,
+                records = records,
+                running = batchRunning,
+                sendDisabledNote = when {
+                    batchAuthorizerFactory == null -> strings.t("batch.send_unavailable")
+                    !allReady -> strings.t("batch.not_all_ready")
+                    else -> null
+                },
+                summary = when (journal.status) {
+                    io.github.reihlinstinct.reporter.municipal.BatchJournal.COMPLETE,
+                    io.github.reihlinstinct.reporter.municipal.BatchJournal.STOPPED ->
+                        strings.t("batch.summary", mapOf(
+                            "sent" to journal.reports.count { it.status == io.github.reihlinstinct.reporter.municipal.BatchReportReceipt.SENT },
+                            "total" to journal.reports.size))
+                    else -> null
+                },
+                onOpen = { stableId -> records.firstOrNull { it.stableId == stableId }?.let { openRecord(it, from = "batch") } },
+                onSendAll = ::submitBatch,
+                onBack = { page = "home" },
+            )
+        }
         "submitted" -> SubmittedScreen(submittedReceipt, onDone = { submittedReceipt = null; page = "reports" })
         "review" -> draft?.let { value ->
             val preview by produceState<Pair<io.github.reihlinstinct.reporter.evidence.OutgoingImage, androidx.compose.ui.graphics.ImageBitmap>?>(null, original) {
@@ -844,7 +1074,7 @@ fun AppShell(
                 crossingLookup = if (addressReady) { a, b ->
                     (readyDirectory ?: onlineAddresses.loadForStreets(listOf(a, b))).findIntersectionAddress(a, b)
                 } else null,
-                onBack = { page = "home" },
+                onBack = { val target = reviewReturn; reviewReturn = "home"; page = target },
                 onSubmit = { shown -> submitReport(shown, outgoing.takeIf { image != null }) },
                 submitting = submitting, submissionNote = submissionNote, missingCredentialKeys = missingCredentials, noDeviceCredential = noDeviceCredential,
                 topicSnapshot = topicSnapshot, topicsAvailable = topicsConnection,
@@ -932,6 +1162,19 @@ fun AppShell(
                     Text(strings.t("shell.home.upload_photo"), modifier = Modifier.weight(1f))
                 }
             }
+            // Multi-report intake: several photos at once, one report each.
+            OutlinedButton(onClick = {
+                pickBatch.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Icon(PhotoFolderIcon, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(strings.t("shell.home.upload_photos"), modifier = Modifier.weight(1f))
+            }
+            if (activeBatchId != null) {
+                OutlinedButton(onClick = { refreshBatch(); page = "batch" }, modifier = Modifier.fillMaxWidth()) {
+                    Text(strings.t("batch.continue"))
+                }
+            }
             // Keep the two primary actions discoverable before long explanatory copy at 200%.
             Text(strings.t("shell.home.on_device_note"))
             Text(strings.t("shell.home.test_build_note"), style = MaterialTheme.typography.bodySmall)
@@ -945,6 +1188,23 @@ fun AppShell(
         }
     }
     }
+    }
+    pendingBatchImport?.let { staged ->
+        AlertDialog(
+            onDismissRequest = {
+                pendingBatchImport = null
+                scope.launch(Dispatchers.IO) { staged.forEach { (file, _) -> GalleryImport.deleteOrphaned(file) } }
+                status = strings.t("shell.status.import_cancelled")
+            },
+            title = { Text(strings.t("batch.import_location.title")) },
+            text = { Text(strings.t("batch.import_location.message")) },
+            confirmButton = {
+                TextButton(onClick = { pendingBatchImport = null; commitBatchImport(staged, usePhotoLocation = true) }) { Text(strings.t("shell.import_location.use")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBatchImport = null; commitBatchImport(staged, usePhotoLocation = false) }) { Text(strings.t("shell.import_location.skip")) }
+            },
+        )
     }
     pendingImport?.let { file ->
         AlertDialog(
