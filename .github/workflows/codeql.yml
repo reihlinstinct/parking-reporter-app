@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# Never cancel analysis already qualifying a head. GitHub may replace an older
+# pending run when main advances; the current-main filing guard still fails closed.
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
