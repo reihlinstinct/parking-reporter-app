@@ -1,0 +1,1229 @@
+{
+  "schema_version": 1,
+  "status": "proposed contract for review, not app behavior or semantic qualification",
+  "strings": "All text is a synthetic sentinel, language labels are supplied test metadata, not detected language.",
+  "cases": [
+    {
+      "id": "display_result_never_replaces_authoring_text",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "ar",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": "SYNTHETIC RESULT A",
+          "authoring_text": "SYNTHETIC ORIGINAL A",
+          "outgoing_text": null
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        }
+      ]
+    },
+    {
+      "id": "edit_rejects_late_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC MANUAL B",
+            "actual_language": null
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null,
+          "authoring_text": "SYNTHETIC MANUAL B"
+        }
+      ]
+    },
+    {
+      "id": "aba_edit_revision_rejects_old_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC B"
+          }
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC ORIGINAL A"
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        }
+      ]
+    },
+    {
+      "id": "target_switch_rejects_late_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "ui_language": "fr"
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        }
+      ]
+    },
+    {
+      "id": "facts_change_rejects_late_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "facts_revision": 2
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        }
+      ]
+    },
+    {
+      "id": "template_change_rejects_late_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "template_revision": "synthetic-template-v2"
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        }
+      ]
+    },
+    {
+      "id": "same_code_different_path_invalidates",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "category_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "category": {
+              "code": "9001",
+              "name": "SYNTHETIC LEAF",
+              "path": [
+                "OTHER SYNTHETIC ROOT",
+                "SYNTHETIC LEAF"
+              ]
+            }
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        }
+      ]
+    },
+    {
+      "id": "exact_raw_spacing_change_invalidates",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "category_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "category": {
+              "code": "9001",
+              "name": "SYNTHETIC  LEAF",
+              "path": [
+                "SYNTHETIC ROOT",
+                "SYNTHETIC  LEAF"
+              ]
+            }
+          }
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        }
+      ]
+    },
+    {
+      "id": "new_request_supersedes_old",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "request",
+          "request_id": "req-2",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null
+        },
+        {
+          "op": "complete",
+          "request_id": "req-2",
+          "result": "success",
+          "text": "SYNTHETIC RESULT B",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": "SYNTHETIC RESULT B"
+        }
+      ]
+    },
+    {
+      "id": "wrong_target_language_refused",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "fr",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null,
+          "status": "invalid_result"
+        }
+      ]
+    },
+    {
+      "id": "wrong_engine_version_refused",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "en",
+          "engine_version": "synthetic-engine-v2"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null,
+          "status": "invalid_result"
+        }
+      ]
+    },
+    {
+      "id": "empty_success_refused",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "",
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null,
+          "status": "invalid_result"
+        }
+      ]
+    },
+    {
+      "id": "unavailable_preserves_original",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "he",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "unavailable",
+          "text": null,
+          "language": "en",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "expect",
+          "accepted_text": null,
+          "status": "unavailable",
+          "authoring_text": "SYNTHETIC ORIGINAL A"
+        }
+      ]
+    },
+    {
+      "id": "unknown_language_never_inherits_ui",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": null,
+        "ui_language": "he",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_unknown_language",
+          "outgoing_text": null
+        }
+      ]
+    },
+    {
+      "id": "mixed_language_requires_resolution",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "mixed",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_unknown_language"
+        }
+      ]
+    },
+    {
+      "id": "hebrew_send_preserved_byte_exact",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC  A\nB",
+        "actual_language": "he",
+        "ui_language": "ru",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "eligible_passthrough",
+          "outgoing_text": "SYNTHETIC  A\nB"
+        }
+      ]
+    },
+    {
+      "id": "english_send_preserved_byte_exact",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC  A\nB",
+        "actual_language": "en",
+        "ui_language": "he",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "eligible_passthrough",
+          "outgoing_text": "SYNTHETIC  A\nB"
+        }
+      ]
+    },
+    {
+      "id": "ar_send_requires_exact_current_hebrew_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "ar",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        },
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC HEBREW OUTPUT",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "eligible_transformed",
+          "outgoing_text": "SYNTHETIC HEBREW OUTPUT"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC EDITED INPUT",
+            "actual_language": "ar"
+          }
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result",
+          "outgoing_text": null
+        }
+      ]
+    },
+    {
+      "id": "ru_send_requires_exact_current_hebrew_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "ru",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        },
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC HEBREW OUTPUT",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "eligible_transformed",
+          "outgoing_text": "SYNTHETIC HEBREW OUTPUT"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC EDITED INPUT",
+            "actual_language": "ru"
+          }
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result",
+          "outgoing_text": null
+        }
+      ]
+    },
+    {
+      "id": "am_send_requires_exact_current_hebrew_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "am",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        },
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC HEBREW OUTPUT",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "eligible_transformed",
+          "outgoing_text": "SYNTHETIC HEBREW OUTPUT"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC EDITED INPUT",
+            "actual_language": "am"
+          }
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result",
+          "outgoing_text": null
+        }
+      ]
+    },
+    {
+      "id": "fr_send_requires_exact_current_hebrew_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "fr",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        },
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC HEBREW OUTPUT",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "eligible_transformed",
+          "outgoing_text": "SYNTHETIC HEBREW OUTPUT"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "text": "SYNTHETIC EDITED INPUT",
+            "actual_language": "fr"
+          }
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result",
+          "outgoing_text": null
+        }
+      ]
+    },
+    {
+      "id": "display_cache_cannot_authorize_submission",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "fr",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "description_display",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        }
+      ]
+    },
+    {
+      "id": "unqualified_result_cannot_authorize_submission",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "ru",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1",
+          "qualified": false
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_unqualified_result"
+        }
+      ]
+    },
+    {
+      "id": "duplicate_completion_cannot_replace_accepted_result",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "am",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC FIRST",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC SECOND",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "outgoing_text": "SYNTHETIC FIRST",
+          "send": "eligible_transformed"
+        }
+      ]
+    },
+    {
+      "id": "engine_change_before_send_invalidates",
+      "initial": {
+        "report_id": "synthetic-report-1",
+        "revision": 1,
+        "text": "SYNTHETIC ORIGINAL A",
+        "actual_language": "ar",
+        "ui_language": "en",
+        "category": {
+          "code": "9001",
+          "name": "SYNTHETIC LEAF",
+          "path": [
+            "SYNTHETIC ROOT",
+            "SYNTHETIC LEAF"
+          ]
+        },
+        "facts_revision": 1,
+        "template_revision": "synthetic-template-v1"
+      },
+      "events": [
+        {
+          "op": "request",
+          "request_id": "req-1",
+          "purpose": "submission",
+          "target_language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "complete",
+          "request_id": "req-1",
+          "result": "success",
+          "text": "SYNTHETIC RESULT A",
+          "language": "he",
+          "engine_version": "synthetic-engine-v1"
+        },
+        {
+          "op": "change",
+          "changes": {
+            "engine_version": "synthetic-engine-v2"
+          }
+        },
+        {
+          "op": "attempt_send"
+        },
+        {
+          "op": "expect",
+          "send": "blocked_no_submission_result"
+        }
+      ]
+    }
+  ],
+  "language_policy": {
+    "passthrough": [
+      "he",
+      "en"
+    ],
+    "reverse_sources": [
+      "ar",
+      "ru",
+      "am",
+      "fr"
+    ],
+    "submission_target": "he"
+  }
+}

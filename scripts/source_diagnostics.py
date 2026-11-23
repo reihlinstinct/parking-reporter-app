@@ -56,10 +56,19 @@ def _pending(message, unfinished):
 
 def reason(error):
     """One fixed log line fragment for a refusal. Class name only for anything unexpected."""
-    token = getattr(error, 'token', None)
-    if token:
+    # Only our two concrete refusal classes can carry structured diagnostic attributes.
+    # Even those attributes are validated at the output boundary, not trusted merely
+    # because an exception happened to expose a truthy token/detail property.
+    if type(error) in (SourcePending, SourceRefusal):
+        token = getattr(error, 'token', None)
         detail = getattr(error, 'detail', '')
-        return f'reason={token}' + (f' {detail}' if detail else '')
+        valid = type(token) is str and token in {'CHECKS_PENDING', 'CHECKS_FAILED'}
+        shape = r'pending=[0-9]{1,3} names=(.*)' if token == 'CHECKS_PENDING' else r'failed=[0-9]{1,3} pending=[0-9]{1,3} names=(.*)'
+        match = re.fullmatch(shape, detail) if type(detail) is str and len(detail) <= 700 else None
+        names = match.group(1).split(',') if match else []
+        if valid and 1 <= len(names) <= 10 and all(NAME.fullmatch(name) for name in names):
+            return f'reason={token} {detail}'
+        return 'reason=INVALID_DIAGNOSTIC'
     message = str(error)
     if isinstance(error, InvalidBatch) and TOKEN.fullmatch(message):
         return 'reason=' + re.sub(r'[^A-Z0-9]+', '_', message.upper()).strip('_')

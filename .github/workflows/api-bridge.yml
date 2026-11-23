@@ -27,6 +27,7 @@ on:
       - 'scripts/approved_batch*'
       - 'scripts/test_approved_batch*'
       - 'scripts/approved_report_batch.py'
+      - 'scripts/shared_original_claim.py'
       - 'scripts/test_approved_report_batch.py'
       - 'scripts/build_report_batch_package.py'
       - 'scripts/test_build_report_batch_package.py'
