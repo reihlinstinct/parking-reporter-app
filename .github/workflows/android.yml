@@ -1,8 +1,8 @@
-name: Diagnostic646 original prefix100 API36
+name: Diagnostic646 original prefix final1 API36
 on:
   workflow_dispatch:
   push:
-    branches: [diagnostic/646-original-100]
+    branches: [diagnostic/646-original-final1]
 permissions:
   contents: read
 concurrency:
@@ -22,7 +22,7 @@ jobs:
         # Weekly probes cover 29/33/34/35/36/37.0. API 26 is deliberately
         # uncovered after its CI image failures; minSdk remains 26.
         api: ["36"]
-        chunk: ["1", "2", "3"]
+        chunk: ["4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

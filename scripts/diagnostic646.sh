@@ -1,7 +1,7 @@
 #!/bin/bash
 set -u
 root=app/build/reports/androidTests
-for n in $(seq 1 30); do
+for n in 1; do
   d=$root/attempt-$n
   mkdir -p "$d"
   adb shell am force-stop il.sidewalks.reporter
