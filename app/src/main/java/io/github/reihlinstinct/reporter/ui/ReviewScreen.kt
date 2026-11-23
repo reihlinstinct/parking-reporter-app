@@ -68,9 +68,11 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     LaunchedEffect(initial.evidence.stableId, image) {
         val scorer = sidewalkScorer
         if (scorer != null && image != null) {
-            sidewalkScore = try { scorer(image.asAndroidBitmap()) }
+            trace646("scorer.beforeReturnAndSetter")
+            sidewalkScore = try { scorer(image.asAndroidBitmap()).also { trace646("scorer.return") } }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { null }
+            trace646("scorer.afterSetter")
         }
     }
     // Issue #210: the engine is a Settings-only preference (default Google ML Kit); the review screen has no selector.

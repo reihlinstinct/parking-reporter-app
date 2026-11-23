@@ -82,7 +82,7 @@ fun AppShell(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val database = remember { ReportDatabase.open(context) }
-    DisposableEffect(Unit) { onDispose { database.close() } }
+    DisposableEffect(Unit) { trace646("shell.start"); onDispose { trace646("shell.dispose"); database.close() } }
     // Issue #115: the UI language comes from "ui-prefs" (no authentication) and switches
     // text and layout direction live through ProvideStrings below.
     val networkOnline = rememberNetworkOnline()
@@ -732,29 +732,35 @@ fun AppShell(
         "submitted" -> SubmittedScreen(submittedReceipt, onDone = { submittedReceipt = null; page = "reports" })
         "review" -> draft?.let { value ->
             val preview by produceState<Pair<io.github.reihlinstinct.reporter.evidence.OutgoingImage, androidx.compose.ui.graphics.ImageBitmap>?>(null, original) {
+                trace646("primary.beforeReturnAndSetter")
                 this.value = withContext(Dispatchers.IO) {
+                    trace646("primary.io.enter")
                     try {
                         original?.let { file ->
                             val outgoing = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(file)
                             BitmapFactory.decodeByteArray(outgoing.jpeg, 0, outgoing.jpeg.size)
                                 ?.asImageBitmap()?.let { outgoing to it }
                         }
-                    } catch (_: Exception) { null }
-                }
+                    } catch (_: Exception) { null }.also { trace646("primary.io.result") }
+                }.also { trace646("primary.beforeSetter") }
+                trace646("primary.afterSetter")
             }
             // The outgoing derivative of EVERY added photo, made by the same OutgoingEvidence as the primary preview.
             // A photo whose derivative fails stays listed as unavailable (null); it is never dropped.
             val shownExtras = value.extraPhotos
             val extraPreviews by produceState<Map<String, Pair<androidx.compose.ui.graphics.ImageBitmap, String>?>>(emptyMap(), shownExtras.map { it.evidence.stableId }) {
+                trace646("extra.beforeReturnAndSetter")
                 this.value = withContext(Dispatchers.IO) {
+                    trace646("extra.io.enter")
                     shownExtras.associate { photo ->
                         photo.evidence.stableId to try {
                             val out = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(File(context.noBackupFilesDir, photo.relativePath))
                             if (out.originalHash != photo.evidence.originalSha256) null
                             else BitmapFactory.decodeByteArray(out.jpeg, 0, out.jpeg.size)?.asImageBitmap()?.let { it to out.hash }
                         } catch (_: Exception) { null }
-                    }
-                }
+                    }.also { trace646("extra.io.result") }
+                }.also { trace646("extra.beforeSetter") }
+                trace646("extra.afterSetter")
             }
             val outgoing = preview?.first
             // The reviewed outgoing set exists only when the primary and EVERY added photo have an outgoing image;
@@ -813,13 +819,16 @@ fun AppShell(
             var addressLoading by remember { mutableStateOf(true) }
             var addressIndexReady by remember { mutableStateOf(false) }
             LaunchedEffect(value.evidence.stableId) {
+                trace646("address.effect.enter")
                 addressLoading = true
                 addressIndexReady = withContext(Dispatchers.IO) {
+                    trace646("address.io.enter")
                     runCatching {
                         if (streetDirectoryLoader != null) streetsDirectory = streetDirectoryLoader.invoke()
                         else onlineAddresses.prepare()
-                    }.isSuccess
-                }
+                    }.isSuccess.also { trace646("address.io.result") }
+                }.also { trace646("address.beforeReadySetter") }
+                trace646("address.afterReadySetter")
                 addressLoading = false
             }
             val readyDirectory = streetsDirectory.takeUnless { addressLoading }
