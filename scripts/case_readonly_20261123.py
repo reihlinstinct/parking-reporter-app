@@ -1,4 +1,4 @@
-"""One bounded read of this reporter's Nov22 cases. No municipal write API."""
+"""One bounded read of this reporter's Nov23 cases. No municipal write API."""
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 import json
@@ -48,7 +48,7 @@ def assert_read_day(now=None):
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ReadFailure('DAY_SCOPE', 'aware time required')
-    if now.astimezone(ZoneInfo('Asia/Jerusalem')).date() != date(2026, 11, 22):
+    if now.astimezone(ZoneInfo('Asia/Jerusalem')).date() != date(2026, 11, 23):
         raise ReadFailure('DAY_SCOPE', 'fixed-day read authority expired')
 
 def on_authorized_day(record):
@@ -62,10 +62,10 @@ def on_authorized_day(record):
     try:
         stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
         if stamp.tzinfo is None:
-            if stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date() != date(2026,11,22):
+            if stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date() != date(2026,11,23):
                 return False
             stamp = stamp.replace(tzinfo=ZoneInfo('Asia/Jerusalem'))
-        return stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() == date(2026, 11, 22)
+        return stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() == date(2026, 11, 23)
     except (ValueError, OverflowError):
         return False
 
@@ -96,7 +96,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('LOGIN_RESULT', 'login refused')
     if not isinstance(token,str) or not token or len(token)>4096:
         raise ReadFailure('LOGIN_TOKEN', 'login refused')
-    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from=2026-11-22&caseType=2'
+    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from=2026-11-23&caseType=2'
     request = urllib.request.Request(endpoint, method='GET', headers=headers)
     # Recheck after Login as well: even that request may cross midnight.
     assert_read_day(clock())
@@ -124,7 +124,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
     day_records = [record for record in incidents if on_authorized_day(record)]
-    return {'date':'2026-11-22', 'day_records':day_records,
+    return {'date':'2026-11-23', 'day_records':day_records,
             'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}
 
 def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-readonly')):

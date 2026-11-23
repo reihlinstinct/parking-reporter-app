@@ -1,7 +1,7 @@
 """Require the exact reviewed branch bytes, no municipal calls."""
 import os
 import re
-from case_readonly_20261122 import assert_read_day
+from case_readonly_20261123 import assert_read_day
 from submission_branch import github_read
 
 def verify(env, read=github_read, now=None):
