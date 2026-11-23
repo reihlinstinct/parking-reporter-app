@@ -57,10 +57,55 @@ public class TestShareProvider extends ContentProvider {
         return file;
     }
 
+    /** Per-run fixture family: /u/<run-id>/<name>.jpg. A fresh run id means fresh bytes, so a
+     *  leftover row or claim from another run can never match this run's photos (no skip paths). */
+    private static boolean isUniquePath(String path) {
+        return path != null && path.startsWith("/u/") && path.endsWith(".jpg");
+    }
+
+    /** Content derived from the WHOLE path string, painted across EVERY pixel: distinct paths yield different input patterns. Tests assert actual JPEG hashes
+     *  differ rather than assuming quantization preserves every input distinction. */
+    private synchronized File uniqueJpeg(String path) throws Exception {
+        byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(path.getBytes("UTF-8"));
+        StringBuilder hex = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            hex.append(String.format("%02x", digest[i]));
+        }
+        String name = "testshare-unique-" + hex + ".jpg";
+        File file = new File(getContext().getCacheDir(), name);
+        if (!file.isFile()) {
+            File tmp = new File(getContext().getCacheDir(), name + ".tmp");
+            Bitmap bmp = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < 32; y++) {
+                for (int x = 0; x < 48; x++) {
+                    int i = (x + y * 48) % digest.length;
+                    int rgb = ((digest[i] & 0xFF) << 16)
+                            | ((digest[(i + 11) % digest.length] & 0xFF) << 8)
+                            | (digest[(i + 23) % digest.length] & 0xFF);
+                    bmp.setPixel(x, y, 0xFF000000 | rgb);
+                }
+            }
+            FileOutputStream out = new FileOutputStream(tmp);
+            try {
+                bmp.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            } finally {
+                out.close();
+            }
+            if (!tmp.renameTo(file)) {
+                throw new IllegalStateException("could not stage synthetic JPEG");
+            }
+        }
+        return file;
+    }
+
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         try {
-            return ParcelFileDescriptor.open(jpeg("/with-metadata.jpg".equals(uri.getPath())), ParcelFileDescriptor.MODE_READ_ONLY);
+            String path = uri.getPath();
+            File file = path != null && isUniquePath(path)
+                    ? uniqueJpeg(path)
+                    : jpeg("/with-metadata.jpg".equals(path));
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (Exception e) {
             FileNotFoundException failure = new FileNotFoundException(String.valueOf(e.getMessage()));
             failure.initCause(e);
@@ -84,8 +129,28 @@ public class TestShareProvider extends ContentProvider {
     }
 
     @Override
-    public int delete(Uri uri, String selection, String[] selectionArgs) {
-        return 0;
+    public synchronized int delete(Uri uri, String selection, String[] selectionArgs) {
+        String path = uri.getPath();
+        if (!isUniquePath(path) || selection != null || selectionArgs != null) return 0;
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(path.getBytes("UTF-8"));
+            StringBuilder hex = new StringBuilder();
+            for (int i = 0; i < 8; i++) hex.append(String.format("%02x", digest[i]));
+            String name = "testshare-unique-" + hex + ".jpg";
+            int count = 0;
+            for (String suffix : new String[] { "", ".tmp" }) {
+                File owned = new File(getContext().getCacheDir(), name + suffix);
+                if (owned.exists()) {
+                    if (!owned.delete()) throw new IllegalStateException("owned fixture cleanup failed");
+                    count++;
+                }
+            }
+            return count;
+        } catch (RuntimeException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new IllegalStateException("owned fixture cleanup failed", failure);
+        }
     }
 
     @Override

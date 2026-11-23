@@ -78,6 +78,12 @@ fun AppShell(
     // including its file pin; a stub test never overwrites installed data.
     streetDirectoryLoader: (() -> StreetDirectory)? = null,
     registryLookup: RegistryLookup? = null,
+    // Test-only seams (AppShellMultiPhotoDeviceTest): production launches the
+    // system photo picker and the real CameraX screen. A device test delivers
+    // the picker result through the same recipient-bound result path and drives
+    // a synthetic capture surface; null keeps the real implementations.
+    pickAdditionalPhotos: (((List<Uri>) -> Unit) -> Unit)? = null,
+    captureScreen: (@Composable ((File) -> Unit, () -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,7 +133,9 @@ fun AppShell(
     }
     var records by remember { mutableStateOf<List<ReportRecord>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
-    suspend fun reload() { records = withContext(Dispatchers.IO) { database.reports().all() } }
+    suspend fun reload() = withContext(Dispatchers.Main) {
+        records = withContext(Dispatchers.IO) { database.reports().all() }
+    }
     LaunchedEffect(Unit) {
         reload()
         // A copy whose import never finished (rotation or process kill while
@@ -543,11 +551,14 @@ fun AppShell(
             } finally { saving = false }
         }
     }
-    val pickMore = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(
-        io.github.reihlinstinct.reporter.core.DraftPhotoSet.MAX_PHOTOS)) { uris ->
+    // One result path for the system picker and the test seam: the recipient
+    // bound at the tap is consumed here, never inside the picker launch.
+    val onPickedPhotos: (List<Uri>) -> Unit = { uris ->
         val recipient = pendingPhotoRecipient; pendingPhotoRecipient = null
         if (uris.isNotEmpty()) addPhotos(uris, recipientId = recipient)
     }
+    val pickMore = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(
+        io.github.reihlinstinct.reporter.core.DraftPhotoSet.MAX_PHOTOS), onPickedPhotos)
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) importShared(uri)
     }
@@ -693,24 +704,33 @@ fun AppShell(
     ) { innerPadding ->
     Box(Modifier.padding(innerPadding)) {
     when (page) {
-        "camera" -> CaptureScreen(onCaptured = { file ->
-            if (appendCamera) {
-                appendCamera = false; page = "review"
-                val recipient = pendingPhotoRecipient; pendingPhotoRecipient = null
-                addPhotos(listOf(Uri.fromFile(file)), capturedTemp = file, recipientId = recipient)
+        "camera" -> {
+            // The append/permission wiring stays in this shell either way; only the
+            // capture surface is replaceable (the real CameraX screen by default).
+            val onCaptured: (File) -> Unit = { file ->
+                if (appendCamera) {
+                    appendCamera = false; page = "review"
+                    val recipient = pendingPhotoRecipient; pendingPhotoRecipient = null
+                    addPhotos(listOf(Uri.fromFile(file)), capturedTemp = file, recipientId = recipient)
+                }
+                else { val hint = pendingCategory; pendingCategory = null; startReview(file, categoryHint = hint) }
             }
-            else { val hint = pendingCategory; pendingCategory = null; startReview(file, categoryHint = hint) }
-        }, onCancel = { pendingCategory = null; pendingPhotoRecipient = null; page = if (appendCamera && draft != null) "review" else "home"; appendCamera = false })
+            val onCancel = { pendingCategory = null; pendingPhotoRecipient = null; page = if (appendCamera && draft != null) "review" else "home"; appendCamera = false }
+            if (captureScreen == null) CaptureScreen(onCaptured, onCancel)
+            else captureScreen(onCaptured, onCancel)
+        }
         "reports" -> {
             // Sent reports show the identifier saved with the submission (case number, else WebCaseIdInCRM).
             var sent by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
             LaunchedEffect(records) {
-                sent = withContext(Dispatchers.IO) {
-                    records.mapNotNull { record ->
-                        try {
-                            FileSubmissionStateStore.forReport(File(context.noBackupFilesDir, "submissions"), record.stableId).read()
-                                ?.let { historyIdentifier(it) }?.let { record.stableId to it }
-                        } catch (_: Exception) { null }
+                withContext(Dispatchers.Main) {
+                    sent = withContext(Dispatchers.IO) {
+                        records.mapNotNull { record ->
+                            try {
+                                FileSubmissionStateStore.forReport(File(context.noBackupFilesDir, "submissions"), record.stableId).read()
+                                    ?.let { historyIdentifier(it) }?.let { record.stableId to it }
+                            } catch (_: Exception) { null }
+                        }
                     }
                 }
             }
@@ -731,28 +751,36 @@ fun AppShell(
         "sentDetail" -> sentDetail?.let { SentReportDetailScreen(it, onBack = { page = "reports" }) }
         "submitted" -> SubmittedScreen(submittedReceipt, onDone = { submittedReceipt = null; page = "reports" })
         "review" -> draft?.let { value ->
+            // Issue #646: pin the producer across IO return, as in #382. A Main-only
+            // setter after an unpinned return is too late for test-clock notifications.
             val preview by produceState<Pair<io.github.reihlinstinct.reporter.evidence.OutgoingImage, androidx.compose.ui.graphics.ImageBitmap>?>(null, original) {
-                this.value = withContext(Dispatchers.IO) {
-                    try {
-                        original?.let { file ->
-                            val outgoing = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(file)
-                            BitmapFactory.decodeByteArray(outgoing.jpeg, 0, outgoing.jpeg.size)
-                                ?.asImageBitmap()?.let { outgoing to it }
-                        }
-                    } catch (_: Exception) { null }
+                val producer = this
+                withContext(Dispatchers.Main) {
+                    producer.value = withContext(Dispatchers.IO) {
+                        try {
+                            original?.let { file ->
+                                val outgoing = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(file)
+                                BitmapFactory.decodeByteArray(outgoing.jpeg, 0, outgoing.jpeg.size)
+                                    ?.asImageBitmap()?.let { outgoing to it }
+                            }
+                        } catch (_: Exception) { null }
+                    }
                 }
             }
             // The outgoing derivative of EVERY added photo, made by the same OutgoingEvidence as the primary preview.
             // A photo whose derivative fails stays listed as unavailable (null); it is never dropped.
             val shownExtras = value.extraPhotos
             val extraPreviews by produceState<Map<String, Pair<androidx.compose.ui.graphics.ImageBitmap, String>?>>(emptyMap(), shownExtras.map { it.evidence.stableId }) {
-                this.value = withContext(Dispatchers.IO) {
-                    shownExtras.associate { photo ->
-                        photo.evidence.stableId to try {
-                            val out = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(File(context.noBackupFilesDir, photo.relativePath))
-                            if (out.originalHash != photo.evidence.originalSha256) null
-                            else BitmapFactory.decodeByteArray(out.jpeg, 0, out.jpeg.size)?.asImageBitmap()?.let { it to out.hash }
-                        } catch (_: Exception) { null }
+                val producer = this
+                withContext(Dispatchers.Main) {
+                    producer.value = withContext(Dispatchers.IO) {
+                        shownExtras.associate { photo ->
+                            photo.evidence.stableId to try {
+                                val out = io.github.reihlinstinct.reporter.evidence.OutgoingEvidence.prepare(File(context.noBackupFilesDir, photo.relativePath))
+                                if (out.originalHash != photo.evidence.originalSha256) null
+                                else BitmapFactory.decodeByteArray(out.jpeg, 0, out.jpeg.size)?.asImageBitmap()?.let { it to out.hash }
+                            } catch (_: Exception) { null }
+                        }
                     }
                 }
             }
@@ -813,14 +841,19 @@ fun AppShell(
             var addressLoading by remember { mutableStateOf(true) }
             var addressIndexReady by remember { mutableStateOf(false) }
             LaunchedEffect(value.evidence.stableId) {
-                addressLoading = true
-                addressIndexReady = withContext(Dispatchers.IO) {
-                    runCatching {
-                        if (streetDirectoryLoader != null) streetsDirectory = streetDirectoryLoader.invoke()
-                        else onlineAddresses.prepare()
-                    }.isSuccess
+                withContext(Dispatchers.Main) {
+                    addressLoading = true
+                    // The loader returns data only; even injected-directory publication stays on Main.
+                    val loaded = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (streetDirectoryLoader != null) streetDirectoryLoader.invoke()
+                            else { onlineAddresses.prepare(); null }
+                        }
+                    }
+                    loaded.getOrNull()?.let { streetsDirectory = it }
+                    addressIndexReady = loaded.isSuccess
+                    addressLoading = false
                 }
-                addressLoading = false
             }
             val readyDirectory = streetsDirectory.takeUnless { addressLoading }
             val addressReady = !addressLoading && addressIndexReady
@@ -854,7 +887,8 @@ fun AppShell(
                 photoStrip = draft?.let { shownDraft -> {
                     PhotoStrip(shownDraft, saving, extraPreviews.mapValues { it.value?.first }, reviewedSet != null, onAdd = {
                         pendingPhotoRecipient = draft?.evidence?.stableId
-                        pickMore.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        if (pickAdditionalPhotos != null) pickAdditionalPhotos(onPickedPhotos)
+                        else pickMore.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }, onRemove = ::removePhoto, onCamera = {
                         // Bind at the person's tap, BEFORE requestCamera's asynchronous
                         // permission continuation: the open record can change while the
