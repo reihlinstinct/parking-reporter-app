@@ -1,6 +1,8 @@
 name: Diagnostic646 original prefix API36
 on:
   workflow_dispatch:
+  push:
+    branches: [diagnostic/646-original-bad7db]
 permissions:
   contents: read
 concurrency:
@@ -68,12 +70,7 @@ jobs:
             # The emulator action runs every script line in its own sh:
             # no variables, background jobs or shell options survive across
             # lines. The instrumented exit code therefore goes to a file.
-            adb shell screenrecord --time-limit 180 /sdcard/test-run.mp4 > /dev/null 2>&1 &
-            adb shell am instrument -w -r -e class io.github.reihlinstinct.reporter.AddressSettingsTest,io.github.reihlinstinct.reporter.AndroidDesignTest,io.github.reihlinstinct.reporter.ApprovedCopySettingsTest,io.github.reihlinstinct.reporter.AssistantCategoryBinderTest,io.github.reihlinstinct.reporter.AssistantEntrySettingsTest,io.github.reihlinstinct.reporter.AssistantEntryTest,io.github.reihlinstinct.reporter.CameraAppendE2eTest il.sidewalks.reporter.test/androidx.test.runner.AndroidJUnitRunner > app/build/reports/androidTests/instrumentation.txt 2>&1; echo $? > app/build/reports/androidTests/instrumentation.rc; cat app/build/reports/androidTests/instrumentation.txt
-            adb shell pkill -INT screenrecord || true
-            sleep 2
-            adb pull /sdcard/test-run.mp4 app/build/reports/androidTests/test-run.mp4 || true
-            adb shell rm /sdcard/test-run.mp4 || true
+            bash scripts/diagnostic646.sh
             # Dump the device log so app-side Log lines and compose tree dumps
             # from failing tests are readable without rerunning locally.
             adb logcat -d -v threadtime > app/build/reports/androidTests/logcat.txt || true
@@ -81,9 +78,6 @@ jobs:
             adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE > app/build/reports/androidTests/native-tombstones.txt || true
             adb shell dumpsys meminfo il.sidewalks.reporter > app/build/reports/androidTests/memory-after-tests.txt || true
             adb shell getprop > app/build/reports/androidTests/emulator-properties.txt || true
-            python3 scripts/test_summary.py --title 'Instrumented tests (emulator, API ${{ matrix.api }})' --instrumentation app/build/reports/androidTests/instrumentation.txt --check; echo $? > app/build/reports/androidTests/summary.rc
-            test "$(cat app/build/reports/androidTests/instrumentation.rc)" = "0"
-            test "$(cat app/build/reports/androidTests/summary.rc)" = "0"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
