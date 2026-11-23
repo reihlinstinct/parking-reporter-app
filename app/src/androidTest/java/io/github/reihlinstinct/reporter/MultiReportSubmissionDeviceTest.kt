@@ -241,8 +241,14 @@ class MultiReportSubmissionDeviceTest {
                     assertEquals("2000-000000${index + 1}", historyIdentifier(state))
                 }
                 // Persisted history, visible to the user: the reports tab lists both
-                // sent reports with the case numbers the stub returned. The hold
-                // keeps the screen on the recording; the screenshot goes to the bundle.
+                // sent reports with the case numbers the stub returned. The batch
+                // screen has no bottom bar (it renders only on home/settings/reports),
+                // so leave the batch first, then open the reports tab - the path a
+                // user takes. The hold keeps the screen on the recording.
+                compose.onNodeWithText("חזרה").performScrollTo().performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("הדיווחים שלי").fetchSemanticsNodes().isNotEmpty()
+                }
                 compose.onNodeWithText("הדיווחים שלי").performClick()
                 compose.waitUntil(15_000) {
                     compose.onAllNodesWithTag("history-identifier").fetchSemanticsNodes().size == 2
