@@ -20,6 +20,8 @@ class EvidenceArchiveTest(unittest.TestCase):
             (stage/'reports/synthetic/photos/approved.jpg').write_bytes(b'synthetic-photo')
             for name in ('history-check.json.enc', 'result.json.enc', 'bridge-private.stderr'):
                 (stage/name).write_text('needed synthetic evidence')
+            if mode == 'vpn-config': (stage/'ipsec.secrets').write_text('synthetic-private-config')
+            if mode == 'credential-content': (stage/'response.json').write_text('synthetic-current-vpn-secret')
             plain = base/'evidence.tgz'; cipher = base/'evidence.tgz.enc'
             # A stale prior artifact must not escape a later failed attempt.
             cipher.write_bytes(b'stale ciphertext')
@@ -39,7 +41,7 @@ else:shutil.copyfile(src,dst)
                 tar = tools/'tar';tar.write_text('#!/bin/sh\ntouch "$2"\nexit 1\n');tar.chmod(0o700)
             script = (ROOT/'scripts/archive_approved_batch_evidence.sh').read_text()
             script = script.replace('/tmp/approved-case-batch-evidence.tgz',str(plain)).replace('/tmp/approved-case-batch',str(stage))
-            result = subprocess.run(['bash','-c',script],env=dict(os.environ,PATH=str(tools)+':'+os.environ['PATH'],SYNTHETIC_MODE=mode,TRIAL_DATA_KEY='synthetic'),capture_output=True)
+            result = subprocess.run(['bash','-c',script],env=dict(os.environ,PATH=str(tools)+':'+os.environ['PATH'],SYNTHETIC_MODE=mode,TRIAL_DATA_KEY='fixture-crypto-key-not-in-evidence',VPN_L2TP_PASSWORD='synthetic-current-vpn-secret'),capture_output=True)
             self.assertFalse(plain.exists(),result.stderr)
             self.assertEqual(mode=='success',result.returncode==0,result.stderr)
             if mode!='success':self.assertFalse(cipher.exists());return
@@ -52,6 +54,10 @@ else:shutil.copyfile(src,dst)
     def test_plaintext_partial_cipher_and_stale_cipher_removed_on_each_failure(self):
         for mode in ('tar-fails','encrypt-fails','empty-ciphertext'):
             with self.subTest(mode=mode):self.run_archive(mode)
+    def test_credential_and_vpn_config_refusal_removes_stale_cipher(self):
+        for mode in ('vpn-config', 'credential-content'):
+            with self.subTest(mode=mode): self.run_archive(mode)
+
     def test_workflow_calls_production_script_and_only_uploads_ciphertext(self):
         text=(ROOT/'.github/workflows/approved-case-batch.yml').read_text()
         self.assertIn('run: bash scripts/archive_approved_batch_evidence.sh',text)

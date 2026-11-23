@@ -12,6 +12,8 @@ cleanup() {
 trap cleanup EXIT
 rm -f "$cipher"
 if [ -d "$root" ]; then
+  # Do not merely encrypt an accidental credential/config inclusion. Refuse it.
+  python3 scripts/guard_evidence_credentials.py "$root"
   tar czf "$plain" --exclude='./history.git' --exclude='./input.zip*' -C "$root" .
   openssl enc -aes-256-cbc -pbkdf2 -md sha256 -iter 200000 -salt -in "$plain" -out "$cipher" -pass env:TRIAL_DATA_KEY
   test -s "$cipher"

@@ -45,6 +45,20 @@ class VpnSubmitTest(unittest.TestCase):
                 self.assertTrue(host.exists())
                 self.assertFalse(root.exists())
 
+    def test_setup_failure_and_diagnostic_text_never_escape(self):
+        import contextlib, io, tempfile
+        credential = 'synthetic-vpn-private-pass'
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'charon-private.log').write_text(credential + ' authentication failed')
+            with patch.object(vpn, 'ROOT', root), patch.object(vpn, 'up', side_effect=RuntimeError(credential)), patch.object(vpn, 'down') as down, contextlib.redirect_stdout(output):
+                with self.assertRaises(vpn.TunnelError): vpn.connect_bounded({}, 1)
+                down.assert_called_once()
+        self.assertTrue(credential not in output.getvalue(), 'Secret in VPN failure log')
+        self.assertIn('authentication_failed', output.getvalue())
+        self.assertEqual('unexpected_error', vpn.safe_failure(RuntimeError(credential)))
+
     def test_private_destinations_rejected_before_tunnel_start(self):
         with patch.object(vpn, 'run') as run:
             vpn.isolate_private_networks()
