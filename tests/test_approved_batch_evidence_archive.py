@@ -22,6 +22,23 @@ class EvidenceArchiveTest(unittest.TestCase):
                 (stage/name).write_text('needed synthetic evidence')
             if mode == 'vpn-config': (stage/'ipsec.secrets').write_text('synthetic-private-config')
             if mode == 'credential-content': (stage/'response.json').write_text('synthetic-current-vpn-secret')
+            # GNU tar excludes these names only at the root, not recursively.
+            for name in ('nested/history.git/ordinary', 'nested/input.zip.enc',
+                         'nested/input.zip/ordinary', 'nested/input.zip.leftover'):
+                target = stage / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'ordinary nested evidence')
+            if mode.startswith('nested:'):
+                target = stage / mode.split(':', 1)[1]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b'github' + b'_pat_' + b'SYNTHETIC_ONLY_' + b'x' * 68)
+            if mode == 'nested-vpn':
+                (stage/'nested/history.git/cleanup-key').write_bytes(b'synthetic')
+            if mode == 'special': os.mkfifo(stage/'pipe')
+            if mode == 'symlink': (stage/'link').symlink_to(stage/'result.json.enc')
+            if mode == 'missing-root':
+                import shutil
+                shutil.rmtree(stage)
             plain = base/'evidence.tgz'; cipher = base/'evidence.tgz.enc'
             # A stale prior artifact must not escape a later failed attempt.
             cipher.write_bytes(b'stale ciphertext')
@@ -43,10 +60,12 @@ else:shutil.copyfile(src,dst)
             script = script.replace('/tmp/approved-case-batch-evidence.tgz',str(plain)).replace('/tmp/approved-case-batch',str(stage))
             result = subprocess.run(['bash','-c',script],env=dict(os.environ,PATH=str(tools)+':'+os.environ['PATH'],SYNTHETIC_MODE=mode,TRIAL_DATA_KEY='fixture-crypto-key-not-in-evidence',VPN_L2TP_PASSWORD='synthetic-current-vpn-secret'),capture_output=True)
             self.assertFalse(plain.exists(),result.stderr)
-            self.assertEqual(mode=='success',result.returncode==0,result.stderr)
+            self.assertEqual(mode in ('success', 'missing-root'),result.returncode==0,result.stderr)
             if mode!='success':self.assertFalse(cipher.exists());return
             with tarfile.open(fileobj=io.BytesIO(cipher.read_bytes()),mode='r:gz') as archive:
                 names=set(archive.getnames())
+            self.assertTrue({'./nested/history.git/ordinary', './nested/input.zip.enc',
+                             './nested/input.zip/ordinary', './nested/input.zip.leftover'} <= names)
             self.assertTrue({'./history-check.json.enc','./result.json.enc','./bridge-private.stderr','./reports/synthetic/photos/approved.jpg'} <= names)
             self.assertFalse(any(n.startswith('./history.git') or n.startswith('./input.zip') for n in names),names)
 
@@ -57,6 +76,39 @@ else:shutil.copyfile(src,dst)
     def test_credential_and_vpn_config_refusal_removes_stale_cipher(self):
         for mode in ('vpn-config', 'credential-content'):
             with self.subTest(mode=mode): self.run_archive(mode)
+
+    def test_nested_sentinels_and_vpn_config_refuse_stale_cipher(self):
+        for mode in ('nested:nested/history.git/response', 'nested:nested/input.zip.enc',
+                     'nested:nested/input.zip/response', 'nested:nested/input.zip.leftover',
+                     'nested-vpn', 'special', 'symlink', 'missing-root'):
+            with self.subTest(mode=mode): self.run_archive(mode)
+
+    def test_workflow_literal_block_runs_both_commands_and_propagates_failures(self):
+        lines=(ROOT/'.github/workflows/repository-checks.yml').read_text().splitlines()
+        start=next(i for i, line in enumerate(lines) if line.strip() ==
+                   '- name: Approved batch archive inventory and failure cleanup (synthetic only)')
+        # A plain/folded YAML scalar joins the commands into one shell command.
+        self.assertEqual(lines[start+1], '        run: |')
+        body=[]
+        for line in lines[start+2:]:
+            if not line.startswith('          '): break
+            body.append(line[10:])
+        expected=[['-m', 'unittest', 'discover', '-s', 'tests', '-p', name, '-v']
+                  for name in ('test_approved_batch_evidence_archive.py',
+                               'test_evidence_credential_guard.py')]
+        with tempfile.TemporaryDirectory() as directory:
+            base=Path(directory)
+            python=base/'python3'
+            python.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n'
+                              'case "$*" in *"$FAIL_PATTERN"*) exit 23;; esac\n')
+            python.chmod(0o700)
+            for failed, count in (('no-match', 2), (expected[0][-2], 1), (expected[1][-2], 2)):
+                calls=base/'calls'; calls.unlink(missing_ok=True)
+                result=subprocess.run(['bash', '-e', '-c', '\n'.join(body)],
+                    env=dict(os.environ, PATH=str(base)+':'+os.environ['PATH'],
+                             CALLS=str(calls), FAIL_PATTERN=failed), capture_output=True)
+                self.assertEqual(calls.read_text().splitlines(), [' '.join(x) for x in expected[:count]])
+                self.assertEqual(result.returncode, 0 if failed == 'no-match' else 23)
 
     def test_workflow_calls_production_script_and_only_uploads_ciphertext(self):
         text=(ROOT/'.github/workflows/approved-case-batch.yml').read_text()
