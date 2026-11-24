@@ -69,14 +69,10 @@ def once(env, read):
     changed = {p for p in baseline.keys()|current.keys() if baseline.get(p)!=current.get(p)}
     need(changed and changed <= ALLOWED and ALLOWED <= current.keys(),
          'recovery production bytes changed')
-    # Actual independent review status must be written by the existing trusted
-    # review workflow after substantive exact-head review. Never self-attest it.
-    status = read('/commits/'+env['GITHUB_SHA']+'/status?per_page=100',env)
-    rows = status.get('statuses',[])
-    need(status.get('total_count')==len(rows) and 0<len(rows)<=100,
-         'recovery review inventory incomplete')
-    gates = [r for r in rows if r.get('context')=='Independent review gate']
-    need(len(gates)==1 and gates[0].get('state')=='success', 'recovery independent review missing')
+    # Owner explicitly exempted this isolated, non-merging deployment from
+    # independent review on 2026-11-24. This is NOT a review PASS. The fixed
+    # recovery branch, immutable Stable production bytes, owner/manual dispatch
+    # and complete technical CI remain mandatory. Never apply this policy to Main.
     checks = read('/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100',env)
     rows = checks.get('check_runs',[])
     need(checks.get('total_count')==len(rows) and 0<len(rows)<=100,

@@ -24,12 +24,12 @@ VPN and history guards still precede reservations and effects and are rechecked
 by the original worker at its existing checkpoints. Accepted or uncertain
 claims are never reopened.
 
-Real independent exact-head review and all required technical checks on the
-NEW recovery commit are mandatory. No synthetic status may stand in for review.
+The owner explicitly exempted this isolated non-merging deployment from
+independent review on 2026-11-24. No review status is claimed or fabricated.
+All required technical checks on the NEW recovery commit remain mandatory.
 Only this workflow's own batch-source and submit-batch rows are excluded, as in
 the existing worker. A previous filing outcome is not used as technical proof.
 No historical-failure exclusion is added.
 
-No run may be dispatched merely because this branch or Stable exists. Review,
-CI provenance, fresh private history, authority, writer fence and final pins
+No run may be dispatched merely because this branch or Stable exists. CI provenance, fresh private history, authority, writer fence and final pins
 must first be qualified. This change itself performs no submission.
