@@ -78,6 +78,38 @@ class PhotoClaimLedgerTest {
         dao.addPhotos("r1", 2, listOf(claim("r1", 'b')), "{}", null)
         assertThrows(Exception::class.java) { runBlocking { dao.removePhoto("r2", 0, h('b'), "{}", null) } }
     }
+    @Test fun explicitReusableDraftPreservesAllEvidenceAliases(): Unit = runBlocking {
+        dao.reserveChecked(report("r1", 'a'))
+        dao.reserveReusableDraft(report("r2", 'a'))
+        assertEquals(listOf("r1", "r2"), dao.primaryAliases(h('a')).map { it.stableId })
+        assertThrows(Exception::class.java) { runBlocking { dao.reserveChecked(report("r3", 'a')) } }
+        assertEquals(2, dao.all().size)
+    }
+    @Test fun version2MigrationPreservesPrimarySecondaryDraftAndReceiptAdjacentData() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("aliases-v2-upgrade.db")
+        val raw = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("aliases-v2-upgrade.db"), null)
+        raw.execSQL("CREATE TABLE `reports` (`stableId` TEXT NOT NULL, `originalSha256` TEXT NOT NULL, `originalRelativePath` TEXT NOT NULL, `revision` INTEGER NOT NULL, `draftJson` TEXT NOT NULL, `reviewedDigest` TEXT, PRIMARY KEY(`stableId`))")
+        raw.execSQL("CREATE UNIQUE INDEX `index_reports_originalSha256` ON `reports` (`originalSha256`)")
+        raw.execSQL("CREATE TABLE `photo_claims` (`originalSha256` TEXT NOT NULL, `stableId` TEXT NOT NULL, `photoId` TEXT NOT NULL, `originalRelativePath` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`originalSha256`))")
+        raw.execSQL("CREATE INDEX `index_photo_claims_stableId` ON `photo_claims` (`stableId`)")
+        raw.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+        raw.execSQL("INSERT INTO room_master_table VALUES(42, 'd423e7e5d0d7732b10d305deccf02ad8')")
+        raw.execSQL("INSERT INTO reports VALUES('legacy','${h('a')}','originals/legacy.jpg',7,'exact-old-draft','reviewed-digest')")
+        raw.execSQL("INSERT INTO photo_claims VALUES('${h('b')}','legacy','photo-b','originals/b.jpg',1)")
+        raw.version = 2; raw.close()
+        val upgraded = ReportDatabase.open(context, "aliases-v2-upgrade.db")
+        try {
+            runBlocking {
+                assertEquals(ReportRecord("legacy", h('a'), "originals/legacy.jpg", 7,
+                    "exact-old-draft", "reviewed-digest"), upgraded.reports().find("legacy"))
+                assertEquals(listOf(claim("legacy", 'b')), upgraded.reports().secondaryAliases(h('b')))
+                upgraded.reports().reserveReusableDraft(report("new", 'a'))
+                assertEquals(2, upgraded.reports().primaryAliases(h('a')).size)
+                assertEquals(7L, upgraded.reports().find("legacy")!!.revision)
+            }
+        } finally { upgraded.close(); context.deleteDatabase("aliases-v2-upgrade.db") }
+    }
     @Test fun version1DatabaseUpgradesAndKeepsLegacyRows() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("claims-upgrade.db")
