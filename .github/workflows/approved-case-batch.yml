@@ -2,6 +2,12 @@ name: Approved multi-case batch, one main-only run (default off)
 'on':
   workflow_dispatch:
     inputs:
+      source_policy:
+        description: current or explicit stable-recovery-v1
+        required: false
+        default: current
+        type: choice
+        options: [current, stable-recovery-v1]
       confirm:
         description: FILE_APPROVED_BATCH_ONCE (legacy 1145 cases) or FILE_APPROVED_REPORT_BATCH_ONCE (general reports)
         required: true
@@ -36,7 +42,7 @@ jobs:
   batch-source:
     name: batch-source
     if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.ref == 'refs/heads/main'
+      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && ((github.ref == 'refs/heads/main' && (inputs.source_policy == 'current' || inputs.source_policy == '')) || (github.ref == 'refs/heads/recovery/stable-approved-parking' && inputs.source_policy == 'stable-recovery-v1'))
       && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -46,6 +52,7 @@ jobs:
         persist-credentials: false
     - name: Verify new owner dispatch, exact green main and immutable batch pins before execution secrets
       env:
+        BATCH_SOURCE_POLICY: ${{ inputs.source_policy }}
         GITHUB_TOKEN: ${{ github.token }}
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
@@ -54,7 +61,12 @@ jobs:
         TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
-      run: python3 scripts/approved_batch_worker.py --source-only
+      run: |
+        if [ "$BATCH_SOURCE_POLICY" = stable-recovery-v1 ]; then
+          python3 scripts/stable_batch_recovery.py --source-only
+        else
+          python3 scripts/approved_batch_worker.py --source-only
+        fi
   submit-batch:
     name: submit-batch
     needs: batch-source
@@ -94,6 +106,7 @@ jobs:
         up-bounded
     - name: File the approved encrypted batch sequentially, with all originals reserved first
       env:
+        BATCH_SOURCE_POLICY: ${{ inputs.source_policy }}
         GITHUB_TOKEN: ${{ github.token }}
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
@@ -113,7 +126,12 @@ jobs:
         REPORTER_EMAIL: ${{ secrets.REPORTER_EMAIL }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
-      run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py
+      run: |
+        if [ "$BATCH_SOURCE_POLICY" = stable-recovery-v1 ]; then
+          /tmp/api-trial-venv/bin/python scripts/stable_batch_recovery.py
+        else
+          /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py
+        fi
     - name: Encrypt all private diagnostics even on refusal or uncertainty
       if: always()
       env:
