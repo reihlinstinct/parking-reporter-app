@@ -31,7 +31,7 @@ def pin_inputs(env, now=None):
          env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
-    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE'} and
+    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE', 'CONTINUE_PROVEN_PRECREATE_ISSUE_ONCE'} and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'batch approval or fence refused')
     need(re.fullmatch('[0-9a-f]{40}', env.get('GITHUB_SHA', '')), 'batch source SHA refused')
     expiry = datetime.fromisoformat(env.get('SUBMISSION_EXPIRES_AT', ''))
@@ -59,6 +59,13 @@ def _source_guard_once(env, read):
     rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch'}]
     need(REQUIRED_CHECKS <= {r.get('name') for r in rows}, 'batch technical checks missing')
     diagnostics.check_green(rows, 'batch main technical CI not green')
+    if env.get('BATCH_CONFIRM') == 'CONTINUE_PROVEN_PRECREATE_ISSUE_ONCE':
+        status=read('/commits/'+env['GITHUB_SHA']+'/status?per_page=100',env)
+        legacy=status.get('statuses',[])
+        need(status.get('total_count')==len(legacy) and bool(legacy) and
+             status.get('state')=='success' and
+             all(x.get('state')=='success' for x in legacy),
+             'continuation legacy review status not green')
 
 
 def admission_guard(source, routes):
@@ -155,7 +162,7 @@ def history_snapshot(root, env, heads, photo_oids):
     for snapshot in snapshots:
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             scope = path.startswith(SCOPES)
-            claim = path.startswith(('api-trials/','api-issues/')) and path.endswith('.aesgcm')
+            claim = path.startswith(('api-trials/','api-issues/','api-continuations/')) and path.endswith('.aesgcm')
             document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
             photo = scope and path.lower().endswith(PHOTOS) and oid in wanted
             if not (claim or document or photo): continue
@@ -177,7 +184,7 @@ def history_snapshot(root, env, heads, photo_oids):
     from issue_history_snapshot import contains
     from pathlib import PurePosixPath
     from live_batch_input import no_duplicates
-    if env.get('BATCH_CONFIRM') != 'FILE_APPROVED_ISSUE_BATCH_ONCE' or not photo_oids: return snapshots
+    if env.get('BATCH_CONFIRM') not in {'FILE_APPROVED_ISSUE_BATCH_ONCE','CONTINUE_PROVEN_PRECREATE_ISSUE_ONCE'} or not photo_oids: return snapshots
     folders = set()
     for index, snapshot in enumerate(snapshots):
         for path, (_, _, oid, _) in snapshot.entries.items():
@@ -273,12 +280,15 @@ def main():
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE'
+        continuation = env.get('BATCH_CONFIRM') == 'CONTINUE_PROVEN_PRECREATE_ISSUE_ONCE'
+        issue = continuation or env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE'
         general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
         if issue:
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
-            manifests,outgoing,trials,photo_oids,issue_approvals=validate_issue_package(root/'input.zip')
+            package=validate_issue_package(root/'input.zip',continuation=continuation)
+            manifests,outgoing,trials,photo_oids,issue_approvals=package[:5]
+            continuation_approval=package[5] if continuation else None
             stage_issue_photos(root,manifests,outgoing)
         elif general:
             # General route: any known numeric category, one or more photos per case.
@@ -325,7 +335,17 @@ def main():
                 from ci_issue_batch import execute as execute_issues
                 done=[]
                 try:
-                    result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
+                    if continuation:
+                        from ci_issue_continuation import run as execute_continuation
+                        receipt=execute_continuation(manifests,issue_approvals,continuation_approval,
+                            snapshots=snapshots,photo_oids=photo_oids,key_id='ci-issue-v1',
+                            seed=issue_seed,password=password,token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],
+                            api=adapter,guard=guard,current_trees=lambda:private_trees(env),
+                            run_id=env['GITHUB_RUN_ID'],env=env)
+                        done.append(receipt)
+                        result={'outcome':'complete'}
+                    else:
+                        result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
                         photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
                         token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
                         current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done)

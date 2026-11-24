@@ -19,6 +19,8 @@ class EntryTests(unittest.TestCase):
   self.exercise('issue-only')
  def test_archive_extra_authenticated_photo_fetched_before_scanning(self):
   self.exercise('extra-photo')
+ def test_actual_worker_explicit_continuation_single_once(self):
+  self.exercise('continuation')
  def exercise(self,mode):
   old_umask=os.umask(0o077)
   self.addCleanup(os.umask,old_umask)
@@ -27,10 +29,12 @@ class EntryTests(unittest.TestCase):
    m,pin,files=case(1,'1280',1);old=copy.deepcopy(m);old['report'].update(subjectCode='1145',plate='1234567')
    sha=pin['originalSha256'];out=pin['outgoingSha256'];pw=b'synthetic-password';seed=identity_key(pw)
    record=dict(schemaVersion=1,noReplay=True,manifest=old,state='creating')
-   if mode=='issue-only':
+   if mode in {'issue-only','continuation'}:
     binding=bind(m,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-prior')
     prior=dict(schemaVersion=3,noReplay=True,issue=dict(binding,keyId='ci-issue-v1',stableIssueId='synthetic-prior'),
                record=dict(schemaVersion=1,noReplay=True,manifest=m,state='creating'))
+    if mode=='continuation':
+     prior['record'].update(runId='100',photos=[dict(sha256=out,state='pending')])
     (repo/'api-issues').mkdir();(repo/'api-issues'/(binding['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(prior,pw))
    else:
     if mode=='extra-photo':
@@ -46,13 +50,24 @@ class EntryTests(unittest.TestCase):
    (repo/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
    subprocess.run(['git','-C',str(repo),'add','.'],check=True);subprocess.run(['git','-C',str(repo),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','synthetic'],check=True)
    snap=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
+   ledger=copy.copy(snap)
+   if mode=='continuation':ledger.entries={k:v for k,v in snap.entries.items()if not k.startswith('api-issues/')}
+   snapshots=[snap,ledger]
    oids={hashlib.sha256(data).hexdigest():hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest() for name,data in files.items() if name.startswith(('originals/','photos/'))}
    manifests=[m,copy.deepcopy(m)];manifests[1]['report']['reportId']='synthetic-second'
+   if mode=='continuation':manifests=[m]
    approvals=[];pins=[];entries={}
    for i,manifest in enumerate(manifests):
     a=bind(manifest,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id=f'synthetic-{i}')
-    state=scan([snap,snap],sha,out,a['issueIdentity'],pw,key_id='ci-issue-v1',seed=seed,photo_oids=oids)
-    self.assertTrue(state['reused']);self.assertFalse(state['sameIssueHeld'])
+    if mode=='continuation':a=binding
+    state=scan(snapshots,sha,out,a['issueIdentity'],pw,key_id='ci-issue-v1',seed=seed,photo_oids=oids)
+    self.assertTrue(state['reused'])
+    if mode=='continuation':
+     approvals.append(dict(kind='nonvehicle',stableIssueId='synthetic-prior',admission=a))
+     raw=json.dumps(manifest).encode();pins.append(dict(pin,trialSha256=hashlib.sha256(raw).hexdigest()))
+     for name,data in dict(files,**{'trial.json':raw}).items():entries[f'cases/{i:03d}/{name}']=data
+     continue
+    self.assertFalse(state['sameIssueHeld'])
     from report_issue_identity import admit
     choice=admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=None)
     self.assertFalse(choice['mayReserve'])
@@ -63,6 +78,8 @@ class EntryTests(unittest.TestCase):
     raw=json.dumps(manifest).encode();pins.append(dict(pin,trialSha256=hashlib.sha256(raw).hexdigest()))
     for name,data in dict(files,**{'trial.json':raw}).items():entries[f'cases/{i:03d}/{name}']=data
    entries['manifest.json']=json.dumps(dict(schemaVersion=3,cases=pins,issueApprovals=approvals)).encode()
+   if mode=='continuation':
+    h=json.loads(entries['manifest.json']);h['continuation']=dict(proof=dict(issueIdentity=binding['issueIdentity']),historyAcknowledgment=warning(sha,binding['issueIdentity'],binding['manifestSha256'],state['snapshot']));entries['manifest.json']=json.dumps(h).encode()
    package=root/'input.zip'
    with zipfile.ZipFile(package,'w') as z:
     for name,data in entries.items():z.writestr(name,data)
@@ -107,11 +124,17 @@ class EntryTests(unittest.TestCase):
     with patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()):
      return real_history(*args)
    env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
+   if mode=='continuation':env['BATCH_CONFIRM']='CONTINUE_PROVEN_PRECREATE_ISSUE_ONCE'
+   def continue_once(manifests,approvals,continuation,**kwargs):
+    self.assertEqual(1,len(manifests));self.assertEqual('100',prior['record']['runId'])
+    self.assertEqual(binding['issueIdentity'],continuation['proof']['issueIdentity'])
+    kwargs['api'].preflight([manifests[0]['report']]);case=kwargs['api'].create(manifests[0]['report']);kwargs['api'].attach(case,manifests[0]['report'],manifests[0]['report']['photos'][0])
+    return dict(state='complete')
+   with patch('ci_issue_continuation.run',side_effect=continue_once),patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
     self.assertEqual(0,worker.main())
    from approved_batch_history import decrypt_claim
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
-   self.assertEqual(2,len(result['reports']));self.assertTrue(all(r['state']=='complete' for r in result['reports']))
-   self.assertEqual(['preflight','create','attach','create','attach','close'],events)
+   self.assertEqual(1 if mode=='continuation' else 2,len(result['reports']));self.assertTrue(all(r['state']=='complete' for r in result['reports']))
+   self.assertEqual(['preflight','create','attach','close'] if mode=='continuation' else ['preflight','create','attach','create','attach','close'],events)
 
 if __name__=='__main__':unittest.main()

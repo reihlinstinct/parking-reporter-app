@@ -3,7 +3,7 @@ name: Approved multi-case batch, one main-only run (default off)
   workflow_dispatch:
     inputs:
       confirm:
-        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, or FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals)
+        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, FILE_APPROVED_ISSUE_BATCH_ONCE, or CONTINUE_PROVEN_PRECREATE_ISSUE_ONCE (explicit proof)
         required: true
         type: string
       private_ref:
@@ -29,6 +29,8 @@ name: Approved multi-case batch, one main-only run (default off)
 permissions:
   contents: read
   checks: read
+  actions: read
+  statuses: read
 concurrency:
   group: live-emulator-e2e
   cancel-in-progress: false

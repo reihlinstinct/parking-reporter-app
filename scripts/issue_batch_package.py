@@ -13,19 +13,21 @@ from approved_report_batch import MAX_BATCH,MAX_JSON,LIMIT,CASE_NAME,HEX,check_a
 from live_batch_input import need,no_duplicates
 
 
-def validate(path):
+def validate(path, *, continuation=False):
     path=Path(path);need(0<path.stat().st_size<=MAX_BATCH,'issue package size refused')
     with zipfile.ZipFile(path) as archive:
         indexes=check_archive(archive,MAX_BATCH)
         need('manifest.json' in indexes and indexes['manifest.json'].file_size<=MAX_JSON,'issue package manifest unavailable')
         head=json.loads(archive.read('manifest.json'),object_pairs_hook=no_duplicates,
                         parse_constant=lambda _:(_ for _ in ()).throw(ValueError('invalid issue JSON')))
-        need(isinstance(head,dict) and set(head)=={'schemaVersion','cases','issueApprovals'} and
+        need(isinstance(head,dict) and set(head)==({'schemaVersion','cases','issueApprovals','continuation'} if continuation else
+                                     {'schemaVersion','cases','issueApprovals'}) and
              type(head['schemaVersion']) is int and head['schemaVersion']==3 and
              isinstance(head['cases'],list) and 1<=len(head['cases'])<=LIMIT and
              isinstance(head['issueApprovals'],list) and len(head['issueApprovals'])==len(head['cases']),
              'explicit issue package schema required')
         count=len(head['cases'])
+        need(not continuation or count==1, 'single continuation required')
         for name in indexes:
             need(name=='manifest.json' or (CASE_NAME.match(name) and int(CASE_NAME.match(name).group(1))<count),
                  'unexpected issue package content')
@@ -46,7 +48,8 @@ def validate(path):
             need(isinstance(identity,str) and HEX.fullmatch(identity) and identity not in seen,
                  'duplicate or invalid issue identity')
             seen.add(identity);manifests.append(manifest);outgoing.append(photos)
-    return manifests,outgoing,history_trials(manifests),object_ids,head['issueApprovals']
+    result=(manifests,outgoing,history_trials(manifests),object_ids,head['issueApprovals'])
+    return (*result,head['continuation']) if continuation else result
 
 
 def stage_photos(root,manifests,outgoing):

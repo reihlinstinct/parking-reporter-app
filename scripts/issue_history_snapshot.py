@@ -37,6 +37,7 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
         for path,(mode,kind,oid,size) in sorted(snapshot.entries.items()):
             scope=path.startswith(SCOPES)
             claim=path.startswith('api-trials/') and path.endswith('.aesgcm')
+            continuation=path.startswith('api-continuations/') and path.endswith('.aesgcm')
             issue=path.startswith('api-issues/') and path.endswith('.aesgcm')
             document=path.endswith('.json') and (scope or '/' not in path) and path!='addresses.json'
             # New identity journals need a dedicated authenticated reader before activation.
@@ -49,13 +50,19 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                      'historical photo object mismatch')
                 # Require its folder's canonical pair, even if the JSON omitted the hash.
                 relevant.append((index,path,None));rows.append([index,path,oid]);continue
-            if not(claim or issue or document): continue
+            if not(claim or issue or continuation or document): continue
             need(mode in ('100644','100755') and kind=='blob' and 0<=size<=1024*1024,'history object refused')
             total+=size;need(total<=MAX_TOTAL,'history capacity refused')
             raw=snapshot.read(path,1024*1024)
-            decoded=decrypt_claim(raw,password) if claim or issue else raw
+            decoded=decrypt_claim(raw,password) if claim or issue or continuation else raw
             value=json.loads(decoded,object_pairs_hook=no_duplicates,
                              parse_constant=lambda _:(_ for _ in ()).throw(ValueError('invalid history')))
+            if continuation:
+                need(isinstance(value,dict) and value.get('noReplay') is True and
+                     value.get('schemaVersion')==1 and value.get('state') in {'reserved','complete'},
+                     'continuation journal unavailable')
+                need(not contains(value,{current_identity}), 'same issue continuation held')
+                rows.append([index,path,oid]);continue
             hit=contains(value,wanted) or (claim and PurePosixPath(path).stem in wanted)
             rows.append([index,path,oid])
             if issue:
