@@ -15,7 +15,7 @@ import source_diagnostics as diagnostics
 
 STABLE_SOURCE = '2b4814a6f640266dc84e0032744ab778e52aebcc'
 STABLE_TAG_OBJECT = '3f06abc47e6d4e90090911a3ce2fe6a2c3e50118'
-RECOVERY_BRANCH = 'recovery/stable-approved-parking'
+RECOVERY_BRANCH = 'submission/stable-approved-parking'
 ALLOWED = {'.github/workflows/approved-case-batch.yml',
            'scripts/stable_batch_recovery.py', 'scripts/test_stable_batch_recovery.py',
            'docs/STABLE_BATCH_RECOVERY.md'}
