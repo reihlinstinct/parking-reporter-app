@@ -41,8 +41,15 @@ data class ReviewDraft(
     val pendingCross: String = "",
     /** Ordered secondary photos of the SAME report. Empty for every legacy single-photo draft. */
     val extraPhotos: List<ExtraPhoto> = emptyList(),
+    /** Internal nonparking issue identity, never a municipal plate. Null in all legacy drafts
+     * until a separately validated migration resolves it. New-issue UI persists it explicitly. */
+    val nonparkingIssueId: String? = null,
+    /** Exact reviewed reuse Warning. It is evidence of the person's UI choice, not a reset. */
+    val reuseAcknowledgment: ReportIssueIdentity.ReuseWarning? = null,
 ) {
     init {
+        require(nonparkingIssueId == null || Regex("[A-Za-z0-9][A-Za-z0-9_-]{0,79}").matches(nonparkingIssueId))
+        require(reuseAcknowledgment == null || reuseAcknowledgment.originalSha256 == evidence.originalSha256)
         // Refuses duplicate photo ids or original hashes across the primary and secondary photos.
         if (extraPhotos.isNotEmpty()) photoSet()
     }
@@ -79,7 +86,10 @@ data class ReviewDraft(
         val photoFields = if (extraPhotos.isEmpty()) emptyList() else listOf("photos-v1", extraPhotos.size.toString()) +
             extraPhotos.flatMap { listOf(it.evidence.stableId, it.evidence.originalSha256, it.evidence.capturedAtIso.orEmpty(),
                 it.evidence.latitude.toString(), it.evidence.longitude.toString()) }
-        val canonical = (fields + photoFields).joinToString("") { "${it.toByteArray(Charsets.UTF_8).size}:$it" }
+        val issueFields = nonparkingIssueId?.let { listOf("nonparking-issue-v1", it) } ?: emptyList()
+        // Acknowledgment is deliberately excluded to avoid a self-referential manifest digest.
+        // It is checked against this exact digest and current history at the send boundary.
+        val canonical = (fields + photoFields + issueFields).joinToString("") { "${it.toByteArray(Charsets.UTF_8).size}:$it" }
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
     }
@@ -90,7 +100,7 @@ data class ReviewDraft(
              subject: String = this.subject, text: String = this.exactHebrewText,
              plateRequirement: Boolean? = if (subject == this.subject) plateRequired else null,
              plateClass: PlateClass = this.plateClass): ReviewDraft =
-        copy(plateRequired = plateRequirement, plateClass = if (plateRequirement ?: TopicIdentity.needsPlate(subject)) plateClass else PlateClass.REGULAR, plate = if (!(plateRequirement ?: TopicIdentity.needsPlate(subject))) "" else plate, address = address, subject = subject, exactHebrewText = if (subject != this.subject && text == this.exactHebrewText) "" else text,
+        copy(reuseAcknowledgment = null, plateRequired = plateRequirement, plateClass = if (plateRequirement ?: TopicIdentity.needsPlate(subject)) plateClass else PlateClass.REGULAR, plate = if (!(plateRequirement ?: TopicIdentity.needsPlate(subject))) "" else plate, address = address, subject = subject, exactHebrewText = if (subject != this.subject && text == this.exactHebrewText) "" else text,
             confirmedLatitude = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) null else confirmedLatitude,
             confirmedLongitude = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) null else confirmedLongitude,
             unresolved = if (address != this.address && (evidence.latitude == null || evidence.longitude == null)) unresolved + "location_needs_confirmation" else unresolved)
