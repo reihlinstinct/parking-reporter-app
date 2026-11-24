@@ -115,7 +115,7 @@ ksp {
     arg("appfunctions:generateV1Xml", "true")
 }
 dependencies {
-    implementation("androidx.appfunctions:appfunctions:1.0.0-rc01")
+    implementation("androidx.appfunctions:appfunctions:1.0.0")
     ksp("androidx.appfunctions:appfunctions-compiler:1.0.0-rc01")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.ai.edge.litert:litert:2.3.2")
