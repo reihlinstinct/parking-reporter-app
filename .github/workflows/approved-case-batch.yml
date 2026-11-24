@@ -3,7 +3,7 @@ name: Approved multi-case batch, one main-only run (default off)
   workflow_dispatch:
     inputs:
       confirm:
-        description: FILE_APPROVED_BATCH_ONCE (legacy 1145 cases) or FILE_APPROVED_REPORT_BATCH_ONCE (general reports)
+        description: FILE_APPROVED_BATCH_ONCE (legacy 1145 cases) or FILE_APPROVED_REPORT_BATCH_ONCE (general reports) or FILE_APPROVED_BOLLARD_FOLLOWUP_ONCE (pinned parent)
         required: true
         type: string
       private_ref:

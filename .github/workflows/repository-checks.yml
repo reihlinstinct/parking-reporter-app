@@ -107,6 +107,9 @@ jobs:
           /tmp/venv/bin/python scripts/test_approved_batch_package.py
           /tmp/venv/bin/python scripts/test_approved_batch_history.py
           /tmp/venv/bin/python scripts/test_infrastructure_followup.py
+          /tmp/venv/bin/python scripts/test_infrastructure_followup_history.py
+          /tmp/venv/bin/python scripts/test_infrastructure_followup_ports.py
+          /tmp/venv/bin/python scripts/test_infrastructure_followup_worker.py
           /tmp/venv/bin/python scripts/test_approved_batch_worker.py
           /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_api_intake_journal_contract.py
       - name: Approved batch archive inventory and failure cleanup (synthetic only)

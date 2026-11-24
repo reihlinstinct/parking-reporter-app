@@ -43,3 +43,36 @@ followup, not another parking complaint.
 
 The injectable core tests do not prove those adapters or admission rules. No real municipal
 write is needed or authorized as a test. Native app behavior is unchanged.
+
+
+## Integration followup (stacked PR, not activated until qualified main)
+
+The stacked integration adds an explicit `FILE_APPROVED_BOLLARD_FOLLOWUP_ONCE` confirmation
+on the existing workflow, not a parallel municipal route. Version3 packages contain exactly
+one existing validated general manifest plus `infrastructureFollowup: {parent, link}`. Parent
+pins are `originalSha256`, exact claim blob `claimRevision`, and private `archiveFolder`.
+The link is the core's fixed parent revision/WebCase/purpose/authority reference contract.
+Ordinary version1/version2 package readers reject version3.
+
+The worker authenticates/decrypts the exact parent and verifies the archived receipt, metadata
+and full original/approved photo bytes. It omits only that parent claim, its equal receipt and
+verified evidence photos from the ordinary conservative history scan. It redacts only the
+known parent-original provenance field in its report and summary metadata; all other fields,
+all other paths and all other historical claims remain scanned. Unknown parent subtree files,
+changed copies across snapshots and any existing followup slot hold. The new fixed encrypted
+namespace is included in ordinary history and fetch planning too.
+
+Current private heads are rechecked before reservation, parent claim is GET-only and rechecked
+before each effect, and the same workflow concurrency group and explicit writer fence remain.
+A race for the infrastructure slot uses create-only first write, so one reservation wins and
+the loser stops without creating a municipal case. Save response loss never retries. All later
+progress uses exact blob CAS. Parent claim is never initialized for update or written.
+
+Offline building:
+
+    python3 scripts/build_infrastructure_followup_package.py SPEC.json OUT.zip
+
+This is not authority to submit. Establish the owner's separate infrastructure request, pin
+current private history and original parent claim, review wording, then apply normal source,
+independent exact-head review, CI/native, expiry and VPN gates. Keep both receipts separately
+and archive the infrastructure case under private `requests/`, never replace the vehicle case.

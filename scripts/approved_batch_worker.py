@@ -31,7 +31,7 @@ def pin_inputs(env, now=None):
          env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
-    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE'} and
+    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_BOLLARD_FOLLOWUP_ONCE'} and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'batch approval or fence refused')
     need(re.fullmatch('[0-9a-f]{40}', env.get('GITHUB_SHA', '')), 'batch source SHA refused')
     expiry = datetime.fromisoformat(env.get('SUBMISSION_EXPIRES_AT', ''))
@@ -153,7 +153,7 @@ def history_snapshot(root, env, heads, photo_oids):
     for snapshot in snapshots:
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             scope = path.startswith(SCOPES)
-            claim = path.startswith('api-trials/') and path.endswith('.aesgcm')
+            claim = path.startswith(('api-trials/', 'infrastructure-followups/')) and path.endswith('.aesgcm')
             document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
             photo = scope and path.lower().endswith(PHOTOS) and oid in wanted
             if not (claim or document or photo): continue
@@ -213,11 +213,16 @@ def main():
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
+        followup = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_BOLLARD_FOLLOWUP_ONCE'
+        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE' or followup
         if general:
             # General route: any known numeric category, one or more photos per case.
             import approved_report_batch as general_batch
-            manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package(root/'input.zip')
+            if followup:
+                from infrastructure_followup_package import validate_package as validate_followup
+                manifests, outgoing, trials, photo_oids, groups, followup_pin = validate_followup(root/'input.zip')
+            else:
+                manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package(root/'input.zip')
             general_batch.stage_photos(root, manifests, outgoing, groups=groups)
         else:
             cases, trials, photos, photo_oids = validate(root/'input.zip')
@@ -225,7 +230,12 @@ def main():
         heads = private_heads(env)
         snapshots = history_snapshot(root, env, heads, photo_oids)
         password = env['TRIAL_DATA_KEY'].encode()
-        history = reconcile(snapshots, trials, password, photo_oids)
+        if followup:
+            from infrastructure_followup_history import admit
+            parent, parent_revision, history = admit(snapshots, trials, password, photo_oids,
+                followup_pin['parent'], manifests[0], followup_pin['link'])
+        else:
+            history = reconcile(snapshots, trials, password, photo_oids)
         need(private_heads(env) == heads, 'private history moved during scan')
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -249,7 +259,25 @@ def main():
             bridge_class = 'ApprovedReportBatchBridge' if general else 'ApprovedCaseBatchBridge'
             adapter = BridgeAdapter(['java','-cp',cp,'io.github.reihlinstinct.reporter.municipal.'+bridge_class],child,error)
             claims = lambda original: PrivateTrialClaim(original,env['BATCH_PRIVATE_CONTENTS_TOKEN'],password)
-            if general:
+            if followup:
+                from infrastructure_followup import execute as execute_followup
+                from infrastructure_followup_ports import PrivateFollowupClaim, parent_reader
+                read_parent = parent_reader(followup_pin['parent']['originalSha256'],
+                    env['BATCH_PRIVATE_CONTENTS_TOKEN'], password)
+                need(read_parent() == (parent, parent_revision), 'parent changed after history')
+                reconcile_current(trials)
+                def followup_claims(original):
+                    # Recheck full private heads after preflight, immediately before the
+                    # create-only sidecar reservation. No parent mutation or history reset.
+                    reconcile_current(trials)
+                    return PrivateFollowupClaim(original, env['BATCH_PRIVATE_CONTENTS_TOKEN'], password)
+                results = []
+                try:
+                    results.append(execute_followup(read_parent, manifests[0], followup_pin['link'],
+                        followup_claims, adapter, guard, env['GITHUB_RUN_ID']))
+                finally:
+                    (root/'result.json.enc').write_bytes(encrypt_record({'reports':results}, password))
+            elif general:
                 run_general_preserving_receipts(root, manifests, adapter, claims,
                                                 reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)
             else:

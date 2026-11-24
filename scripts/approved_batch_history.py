@@ -63,7 +63,7 @@ def reconcile(snapshots, trials, password, photo_oids):
         need(any(p.startswith('reports/') for p in snapshots[0].entries), 'private report archive missing')
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             scope = path.startswith(SCOPES)
-            claim = path.startswith('api-trials/') and path.endswith('.aesgcm')
+            claim = path.startswith(('api-trials/', 'infrastructure-followups/')) and path.endswith('.aesgcm')
             photo = scope and path.lower().endswith(PHOTOS)
             document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
             if path == 'journal/live-batch.sqlite.aesgcm':
@@ -74,7 +74,7 @@ def reconcile(snapshots, trials, password, photo_oids):
             if photo and oid not in wanted_oids: continue
             need(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
             if claim:
-                identity = path.removeprefix('api-trials/').removesuffix('.aesgcm')
+                identity = path.split('/', 1)[1].removesuffix('.aesgcm')
                 need(HEX.fullmatch(identity), 'private claim identity refused')
                 need(identity not in wanted_photos, 'original already held')
             need(type(size) is int and 0 <= size <= (25 * 1024 * 1024 if photo else MAX_RECORD),
