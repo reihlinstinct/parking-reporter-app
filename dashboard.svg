@@ -3,7 +3,7 @@
 <rect width="900" height="650" rx="12" fill="#ffffff"/>
 <g font-family="Arial, sans-serif">
 <text x="28" y="38" font-size="24" fill="#251f21" font-weight="600">Repository dashboard / ANDROID</text>
-<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main 77a0a41a2b | Snapshot 2026-11-24 15:08:08Z</text>
+<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main 6a94cbb937 | Snapshot 2026-11-24 20:40:16Z</text>
 <path d="M28 82H872" stroke="#eae9ea"/>
 <text x="28" y="112" font-size="18" fill="#251f21" font-weight="600">Source size</text>
 <text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">10,105 production code lines</text>
@@ -31,13 +31,13 @@
 <rect x="28" y="520" width="217.4" height="8" rx="4" fill="#73a89a"/>
 <text x="28" y="550" font-size="13" fill="#585254" font-weight="400">Debug JVM app classes only (not combined coverage).</text>
 <text x="28" y="570" font-size="13" fill="#585254" font-weight="400">Excludes api-bridge and emulator / E2E tests.</text>
-<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-11-24 at 77a0a41a2b</text>
+<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-11-24 at 6a94cbb937</text>
 <text x="28" y="610" font-size="13" fill="#585254" font-weight="400">Not remeasured for every newer main commit.</text>
 <text x="560" y="472" font-size="18" fill="#251f21" font-weight="600">Issues / excludes pull requests</text>
-<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">137 open</text>
+<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">138 open</text>
 <text x="720" y="510" font-size="24" fill="#251f21" font-weight="600">260 closed</text>
 <rect x="560" y="526" width="300" height="12" rx="4" fill="#eae9ea"/>
-<rect x="560" y="526" width="196.5" height="12" rx="4" fill="#73a89a"/>
+<rect x="560" y="526" width="196.0" height="12" rx="4" fill="#73a89a"/>
 <text x="560" y="564" font-size="13" fill="#585254" font-weight="400">Current state, not a release-readiness score.</text>
 <text x="28" y="638" font-size="12" fill="#585254" font-weight="400">Automatic snapshots from main and existing reports. No app tests or live reports are started.</text>
 </g></svg>
