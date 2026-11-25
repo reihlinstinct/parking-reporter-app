@@ -191,10 +191,38 @@ class Client:
             raise RuntimeError('Status response did not identify the exact requested head')
 
 
+# One diagnostics candidate only. This is review-status eligibility, never
+# deployment permission. Keep Main semantics unchanged; no event data is trusted.
+ISOLATED_BASE = 'submission/stable-approved-parking'
+ISOLATED_HEAD = 'fix/stable-diagnostic-candidate'
+ISOLATED_SHA = '870240f4d5c61bd9d6c2c7ba475d9a851353d13a'
+
+
+def eligible(pr):
+    if pr.get('state') != 'open':
+        return False
+    if pr.get('base', {}).get('ref') == 'main':
+        return True
+    expected = 'reihlinstinct/parking-reporter-app'
+    return (pr.get('number') == 892 and
+            pr.get('base', {}).get('ref') == ISOLATED_BASE and
+            pr.get('base', {}).get('repo', {}).get('full_name') == expected and
+            pr.get('head', {}).get('ref') == ISOLATED_HEAD and
+            pr.get('head', {}).get('sha') == ISOLATED_SHA and
+            pr.get('head', {}).get('repo', {}).get('full_name') == expected and
+            pr.get('user', {}).get('login') == 'reihlinstinct')
+
+
+def same_candidate(current, original):
+    return (eligible(current) and current.get('base', {}).get('ref') ==
+            original.get('base', {}).get('ref') and
+            current.get('head', {}).get('sha') == original.get('head', {}).get('sha'))
+
+
 def update(client, number):
     path = '/pulls/' + str(number)
     pr = client.api(path)
-    if pr.get('state') != 'open' or pr.get('base', {}).get('ref') != 'main':
+    if not eligible(pr):
         return
     head = pr['head']['sha']
     client.status(head, 'pending', 'Checking the current independent review state')
@@ -225,7 +253,7 @@ def update(client, number):
             issues = {n: client.api('/issues/' + str(n)) for n in sorted(numbers)}
             return reviews, comments, attestations, issues
         evidence = snapshot()
-        if client.api(path)['head']['sha'] != head:
+        if not same_candidate(client.api(path), pr):
             client.status(head, 'failure', 'Head changed during evaluation; awaiting a fresh run')
             return
         fresh = snapshot()
@@ -236,7 +264,7 @@ def update(client, number):
             return
         ok, reason = evaluate(head, evidence[0], pr['user']['login'],
             *evidence[1:], repo=os.environ.get('GITHUB_REPOSITORY', ''))
-        if client.api(path)['head']['sha'] != head:
+        if not same_candidate(client.api(path), pr):
             client.status(head, 'failure', 'Head changed during evaluation; awaiting a fresh run')
             return
         client.status(head, 'success' if ok else 'failure', reason)
@@ -248,7 +276,8 @@ def update(client, number):
 def main():
     client = Client(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'])
     # Ignore event payloads; sweep current PRs after coalesced events.
-    numbers = [p['number'] for p in client.pages('/pulls?state=open&base=main')]
+    numbers = sorted({p['number'] for base in ('main', ISOLATED_BASE)
+        for p in client.pages('/pulls?state=open&base='+base) if eligible(p)})
     failed = False
     for number in numbers:
         try:

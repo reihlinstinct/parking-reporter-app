@@ -161,6 +161,48 @@ class ReviewGateTest(unittest.TestCase):
         self.assertNotIn('uses:', notifier)
 
 
+class IsolatedCandidateEligibilityTest(unittest.TestCase):
+    def candidate(self):
+        repo = dict(full_name='reihlinstinct/parking-reporter-app')
+        return dict(number=892,state='open',user=dict(login='reihlinstinct'),
+            base=dict(ref=gate.ISOLATED_BASE,repo=repo),
+            head=dict(ref=gate.ISOLATED_HEAD,sha=gate.ISOLATED_SHA,repo=repo))
+
+    def test_only_fixed_own_candidate_is_eligible(self):
+        original = self.candidate()
+        self.assertTrue(gate.eligible(original))
+        for route,value in [('number',893),('state','closed'),('user.login','other'),
+                ('base.ref','other'),('base.repo.full_name','fork/repo'),
+                ('head.ref','other'),('head.sha','b'*40),('head.repo.full_name','fork/repo')]:
+            changed=copy.deepcopy(original); parts=route.split('.');node=changed
+            for part in parts[:-1]:node=node[part]
+            node[parts[-1]]=value
+            with self.subTest(route=route):self.assertFalse(gate.eligible(changed))
+        self.assertTrue(gate.eligible(dict(state='open',base=dict(ref='main'))))
+
+    def test_real_writer_uses_actual_candidate_reviews_and_rejects_retarget(self):
+        original=self.candidate()
+        class Client:
+            def __init__(inner,retarget=False):inner.statuses=[];inner.reads=0;inner.retarget=retarget
+            def api(inner,path):
+                inner.reads+=1; result=copy.deepcopy(original)
+                if inner.retarget and inner.reads>1:result['base']['ref']='other'
+                return result
+            def pages(inner,path):return [review(commit_id=gate.ISOLATED_SHA)]
+            def status(inner,head,state,description):inner.statuses.append((head,state))
+        client=Client();gate.update(client,892)
+        self.assertEqual(client.statuses,[(gate.ISOLATED_SHA,'pending'),(gate.ISOLATED_SHA,'success')])
+        client=Client(True);gate.update(client,892)
+        self.assertEqual(client.statuses[-1],(gate.ISOLATED_SHA,'failure'))
+
+    def test_sweep_has_only_main_and_fixed_lane_and_no_execution(self):
+        source=Path(gate.__file__).read_text()
+        self.assertIn("for base in ('main', ISOLATED_BASE)",source)
+        self.assertNotIn('/dispatches',source)
+        self.assertNotIn('/git/refs',source)
+        self.assertNotIn('/environments',source)
+
+
 class IssueLinkedReviewTest(unittest.TestCase):
     def setUp(self):
         import json
