@@ -32,6 +32,14 @@ internal fun batchReceiptText(strings: Strings, receipt: BatchReportReceipt, rea
 }
 
 /**
+ * Which stop notice a STOPPED batch shows. A report with an unknown municipal outcome
+ * (UNCERTAIN, or SENDING left by a crash) must never get the generic "fix and try again"
+ * advice: the city may already hold it. Only a certain pre-network refusal keeps the retry copy.
+ */
+internal fun batchStopNoticeKey(journal: BatchJournal): String =
+    if (journal.hasUnresolvedOutcome()) "batch.stopped_uncertain" else "batch.stopped"
+
+/**
  * Multi-report batch screen: one row per report (tap to open its normal
  * review), per-report receipts, and the single send-all action. Sending is
  * one user action gated by one device unlock; the production gate stays
@@ -58,16 +66,18 @@ fun BatchScreen(
         journal.reports.forEach { receipt ->
             val record = records.firstOrNull { it.stableId == receipt.stableId }
             val ready = record?.reviewedDigest != null
+            // The receipt/status line is read-only information, so it sits outside the button:
+            // a disabled button dims its whole content, which made the status unreadable.
             OutlinedButton(
                 onClick = { onOpen(receipt.stableId) },
                 enabled = !running && record != null,
                 modifier = Modifier.fillMaxWidth().testTag("batch-row-" + receipt.stableId),
             ) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(s.t("batch.open", mapOf("id" to receipt.stableId.take(8))))
-                    Text(batchReceiptText(s, receipt, ready), style = MaterialTheme.typography.bodySmall)
-                }
+                Text(s.t("batch.open", mapOf("id" to receipt.stableId.take(8))), modifier = Modifier.fillMaxWidth())
             }
+            Text(batchReceiptText(s, receipt, ready), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.fillMaxWidth().testTag("batch-status-" + receipt.stableId))
         }
         val pendingCount = journal.reports.count {
             it.status != BatchReportReceipt.SENT && it.status != BatchReportReceipt.UNCERTAIN
@@ -76,7 +86,8 @@ fun BatchScreen(
             Text(summary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("batch-summary"))
         }
         if (journal.status == BatchJournal.STOPPED) {
-            Text(s.t("batch.stopped"), style = MaterialTheme.typography.bodyMedium)
+            Text(s.t(batchStopNoticeKey(journal)), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("batch-stop-notice"))
         }
         if (pendingCount > 0 && journal.status != BatchJournal.COMPLETE) {
             Button(
@@ -87,8 +98,8 @@ fun BatchScreen(
                 Text(if (running) s.t("batch.row.sending") else s.t("batch.send_all", mapOf("count" to pendingCount)))
             }
             if (sendDisabledNote != null) {
-                Text(sendDisabledNote, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("batch-send-note"))
+                Text(sendDisabledNote, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("batch-send-note"))
             }
         }
         OutlinedButton(onClick = onBack, enabled = !running, modifier = Modifier.fillMaxWidth()) {

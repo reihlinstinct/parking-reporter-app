@@ -510,6 +510,11 @@ class MultiReportSubmissionDeviceTest {
                 compose.onNodeWithText("התוצאה מול העירייה אינה ודאית", substring = true).assertExists()
                 compose.onNodeWithTag("batch-send-all").assertIsNotEnabled()
                 compose.onNodeWithText("דיווח אחד נעצר במצב לא ודאי", substring = true).assertExists()
+                // The stop notice for an uncertain report must not carry the generic fix-and-retry advice.
+                compose.onNodeWithTag("batch-stop-notice").assertExists()
+                compose.onNodeWithText("אין לשלוח אותו שוב", substring = true).assertExists()
+                assertEquals(0, compose.onAllNodesWithText("נסה שוב", substring = true).fetchSemanticsNodes().size)
+                assertEquals(0, compose.onAllNodesWithText("תקן את הדיווח שנכשל", substring = true).fetchSemanticsNodes().size)
                 FlowDriver(compose).screenshot("batch-cold-start-uncertain-synthetic.png")
                 Thread.sleep(1_500)
                 assertEquals(0, server.requestCount)

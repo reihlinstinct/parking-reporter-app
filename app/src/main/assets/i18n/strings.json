@@ -3125,6 +3125,14 @@
       "am": "ከ{total} ሪፖርቶች {sent} ተልካል",
       "fr": "{sent} rapports sur {total} envoyés"
     },
+    "batch.stopped_uncertain": {
+      "he": "השליחה נעצרה בדיווח שתוצאתו אינה ודאית. ייתכן שהעירייה כבר קיבלה אותו, לכן אין לשלוח אותו שוב. בדוק אותו בדיווחים שלי.",
+      "en": "Sending stopped at a report with an uncertain result. The city may already have it, so do not send it again. Check it in My reports.",
+      "ar": "توقف الإرسال عند بلاغ نتيجته غير مؤكدة. قد تكون البلدية استلمته، لذلك لا ترسله مرة أخرى. تحقق منه في بلاغاتي.",
+      "ru": "Отправка остановилась на обращении с неопределённым результатом. Возможно, город его уже получил, поэтому не отправляйте его повторно. Проверьте его в «Моих обращениях».",
+      "am": "መላኩ እርግጠኛ ባልሆነ ውጤት ባለው ሪፖርት ላይ ቆሟል። ከተማው ተቀብሎት ሊሆን ስለሚችል እንደገና አይላኩት። በሪፖርቶቼ ውስጥ ያረጋግጡ።",
+      "fr": "L'envoi s'est arrêté sur un rapport au résultat incertain. La municipalité l'a peut-être déjà reçu, ne le renvoyez donc pas. Vérifiez-le dans Mes rapports."
+    },
     "batch.stopped": {
       "he": "השליחה נעצרה. תקן את הדיווח שנכשל ונסה שוב; היתר ממתינים.",
       "en": "Sending stopped. Fix the failed report and try again; the rest are waiting.",
