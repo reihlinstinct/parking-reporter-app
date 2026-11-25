@@ -24,10 +24,15 @@ jobs:
           persist-credentials: false
       - name: Runtime credential failure-path sentinels (offline)
         run: python3 scripts/test_runtime_secret_boundaries.py
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+      - name: Install checksum-pinned MIT scanner CLI
+        run: bash scripts/ci/install_gitleaks.sh "$RUNNER_TEMP/pinned-gitleaks"
+      - name: Verify scanner allowances and full-history negative controls (offline)
         env:
-          GITLEAKS_VERSION: "8.30.1" # Exact scanner version; targeted allowlists require >=8.25.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
-          GITLEAKS_ENABLE_SUMMARY: "true"
+          GITLEAKS_BIN: ${{ runner.temp }}/pinned-gitleaks/gitleaks
+        run: |
+          python3 scripts/test_secret_scan_allowances.py
+          python3 scripts/test_gitleaks_history.py
+      - name: Scan full fetched history with unchanged repository policy
+        env:
+          GITLEAKS_BIN: ${{ runner.temp }}/pinned-gitleaks/gitleaks
+        run: bash scripts/ci/scan_gitleaks_history.sh
