@@ -73,7 +73,7 @@ def issue_linked(review, head, comments, attestations, issues, repo):
     in one source need separate entries, a responsibility kept with that human
     classification step rather than falsely claimed as automatic detection.
     """
-    if review.get('state') not in ('COMMENTED', 'CHANGES_REQUESTED'):
+    if review.get('state') not in ('COMMENTED', 'CHANGES_REQUESTED', 'APPROVED'):
         return False
     expected = {'body'} | {str(c['id']) for c in comments
                           if c.get('pull_request_review_id') == review['id']}
@@ -201,7 +201,7 @@ def update(client, number):
     try:
         def snapshot():
             reviews = client.pages(path + '/reviews')
-            needs_mapping = any(r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED')
+            needs_mapping = any(r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED', 'APPROVED')
                 and (r.get('state') == 'CHANGES_REQUESTED' or verdict(r.get('body')) != 'pass')
                 for r in reviews)
             if not needs_mapping:

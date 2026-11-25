@@ -286,3 +286,55 @@ class Fake:
 
     def status(self, head, state, description):
         self.statuses.append((head, state))
+
+
+class ApprovedStateFixture:
+    def test_plain_pass_cannot_turn_changes_requested_into_pass(self):
+        self.r['state'] = 'CHANGES_REQUESTED'
+        super().test_plain_pass_cannot_turn_changes_requested_into_pass()
+
+
+class ApprovedIssueLinkedReviewTest(ApprovedStateFixture, IssueLinkedReviewTest):
+    """Formal approval does not waive a complete, current finding disposition."""
+    def setUp(self):
+        super().setUp()
+        self.r['state'] = 'APPROVED'
+        self.r['body'] = 'Verdict: APPROVE. Nonmaterial findings need issue follow-up.'
+        self.record['evidence_sha256'] = gate.evidence_hash(self.r, self.inline)
+
+    def test_approved_without_mapping_is_not_automatic_pass(self):
+        for body in ['Verdict: APPROVE', 'Approved with notes', '',
+                     'Verdict: APPROVE if the security finding is fixed', 'Verdict: FAIL']:
+            with self.subTest(body=body):
+                self.assertFalse(evaluate(HEAD, [review(state='APPROVED', body=body)])[0])
+
+    def test_approved_trust_identity_and_complete_inventory_still_required(self):
+        self.assertTrue(self.result())
+        for user in [dict(login='attacker', type='User'),
+                     dict(login='reihl', type='Bot'),
+                     dict(login='reihlinstinct', type='User')]:
+            with self.subTest(user=user):
+                self.r['user'] = user
+                self.assertFalse(self.result())
+
+    def test_approved_body_and_inline_changes_require_new_evidence(self):
+        self.assertTrue(self.result())
+        self.r['state'] = 'COMMENTED'
+        self.assertFalse(self.result())
+
+
+class ApprovedDispositionLiveSnapshotTest(ApprovedStateFixture, DispositionLiveSnapshotTest):
+    def setUp(self):
+        super().setUp()
+        self.r['state'] = 'APPROVED'
+        self.r['body'] = 'Verdict: APPROVE. Follow up on nonmaterial findings.'
+        self.record['evidence_sha256'] = gate.evidence_hash(self.r, self.inline)
+
+
+class ConditionalPassKnownLimitationTest(unittest.TestCase):
+    @unittest.expectedFailure
+    def test_conditional_pass_requires_followup_896(self):
+        # Existing PASS-prefix grammar, not introduced by APPROVED disposition support.
+        # Keep the desired rejection visible until the separately reviewed grammar fix.
+        self.assertFalse(evaluate(HEAD, [review(state='APPROVED',
+            body='Verdict: PASS if the synthetic security finding is fixed')])[0])
