@@ -42,10 +42,13 @@ class BatchStopNoticeTest {
         for (code in I18nTestFiles.languageCodes()) {
             assertTrue("batch.stopped_uncertain/$code", entry.optString(code).isNotBlank())
         }
+        // Languages come from the catalog helpers, never as literal codes in a test (td423).
+        val english = I18nTestFiles.codeNamed("English")
+        val source = I18nTestFiles.defaultCode()
         // The generic copy tells the user to fix and try again; the uncertain copy must not.
-        assertTrue(raw.getJSONObject("batch.stopped").getString("en").contains("try again"))
-        assertFalse(entry.getString("en").contains("try again", ignoreCase = true))
-        assertFalse(entry.getString("he").contains("נסה שוב"))
-        assertTrue(entry.getString("en").contains("do not send it again", ignoreCase = true))
+        assertTrue(raw.getJSONObject("batch.stopped").getString(english).contains("try again"))
+        assertFalse(entry.getString(english).contains("try again", ignoreCase = true))
+        assertFalse(entry.getString(source).contains("נסה שוב"))
+        assertTrue(entry.getString(english).contains("do not send it again", ignoreCase = true))
     }
 }
