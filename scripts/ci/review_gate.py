@@ -191,10 +191,35 @@ class Client:
             raise RuntimeError('Status response did not identify the exact requested head')
 
 
+
+# Temporary saved-baseline review-only children. This does not authorize a merge
+# into main or execution, and a moved child/base requires a separately reviewed edit.
+SAVED_BASE = 'submission/stable-approved-parking'
+SAVED_BASE_SHA = '6f4fa5b18073807a20b4c829deb1e98ddf19602d'
+SAVED_CHILDREN = {
+    901: ('submission/stable-general-adapter-20261125', 'd7d1e2f82722179c7e2e61600c2ca699167cce49'),
+    902: ('submission/issue-green-adapter-20261125', 'aeffc4d91e162cc3bf4d0ce84a41f9835df65e8a'),
+}
+REPOSITORY = 'reihlinstinct/parking-reporter-app'
+
+
+def eligible(pr, number):
+    if pr.get('state') != 'open':
+        return False
+    base, head = pr.get('base') or {}, pr.get('head') or {}
+    if base.get('ref') == 'main':
+        return True
+    expected = SAVED_CHILDREN.get(number)
+    return bool(expected and base.get('ref') == SAVED_BASE and
+        base.get('sha') == SAVED_BASE_SHA and
+        (head.get('ref'), head.get('sha')) == expected and
+        all((side.get('repo') or {}).get('full_name') == REPOSITORY for side in (base, head)))
+
+
 def update(client, number):
     path = '/pulls/' + str(number)
     pr = client.api(path)
-    if pr.get('state') != 'open' or pr.get('base', {}).get('ref') != 'main':
+    if not eligible(pr, number):
         return
     head = pr['head']['sha']
     client.status(head, 'pending', 'Checking the current independent review state')
@@ -225,7 +250,8 @@ def update(client, number):
             issues = {n: client.api('/issues/' + str(n)) for n in sorted(numbers)}
             return reviews, comments, attestations, issues
         evidence = snapshot()
-        if client.api(path)['head']['sha'] != head:
+        current = client.api(path)
+        if not eligible(current, number) or current['head']['sha'] != head:
             client.status(head, 'failure', 'Head changed during evaluation; awaiting a fresh run')
             return
         fresh = snapshot()
@@ -236,7 +262,8 @@ def update(client, number):
             return
         ok, reason = evaluate(head, evidence[0], pr['user']['login'],
             *evidence[1:], repo=os.environ.get('GITHUB_REPOSITORY', ''))
-        if client.api(path)['head']['sha'] != head:
+        current = client.api(path)
+        if not eligible(current, number) or current['head']['sha'] != head:
             client.status(head, 'failure', 'Head changed during evaluation; awaiting a fresh run')
             return
         client.status(head, 'success' if ok else 'failure', reason)
@@ -248,7 +275,8 @@ def update(client, number):
 def main():
     client = Client(os.environ['GITHUB_REPOSITORY'], os.environ['GH_TOKEN'])
     # Ignore event payloads; sweep current PRs after coalesced events.
-    numbers = [p['number'] for p in client.pages('/pulls?state=open&base=main')]
+    numbers = sorted({p['number'] for base in ('main', SAVED_BASE)
+        for p in client.pages('/pulls?state=open&base=' + base) if eligible(p, p['number'])})
     failed = False
     for number in numbers:
         try:
