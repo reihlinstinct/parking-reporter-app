@@ -56,4 +56,36 @@ class SnapshotTests(unittest.TestCase):
    changed=commit()
    with self.assertRaises(ValueError):scan([changed,changed],sha,out,'f'*64,pw,**args)
 
+
+class AcceptedArchiveSnapshotTests(unittest.TestCase):
+ def test_actual_tracked_photo_authenticated_pair_and_refusals(self):
+  from test_issue_archive_alias import AcceptedArchiveTests
+  test=AcceptedArchiveTests();test.setUp();record=test.receipt;report=test.report
+  photo=b'synthetic original bytes';sha=hashlib.sha256(photo).hexdigest();record['manifest']['originals'][0]['sha256']=sha;report['photo_sha256']=sha
+  out=record['manifest']['report']['photos'][0]['sha256'];pw=b'synthetic-password'
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);subprocess.run(['git','init','-q',str(root)],check=True)
+   folder=root/'reports/synthetic';folder.mkdir(parents=True);(folder/'original.png').write_bytes(photo)
+   (root/'api-trials').mkdir();(root/'api-trials'/f'{sha}.aesgcm').write_bytes(encrypt_record(record,pw))
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   (folder/'report.json').write_text(json.dumps(report));(folder/'accepted-claim.json').write_text(json.dumps(record))
+   def snapshot():
+    subprocess.run(['git','-C',td,'add','.'],check=True)
+    subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','--allow-empty','-qm','synthetic'],check=True)
+    return Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   oid=hashlib.sha1(b'blob '+str(len(photo)).encode()+b'\0'+photo).hexdigest()
+   def scan_now():
+    s=snapshot();return scan([s,s],sha,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),photo_oids={sha:oid,out:'b'*40})
+   self.assertFalse(scan_now()['sameIssueHeld'])
+   (folder/'receipt.json').write_text(json.dumps(record))
+   with self.assertRaisesRegex(ValueError,'ambiguous'):scan_now()
+   (folder/'receipt.json').unlink();(folder/'unknown.json').write_text(json.dumps(dict(original_sha256=sha)))
+   with self.assertRaisesRegex(ValueError,'ancillary archive alias unresolved'):scan_now()
+   (folder/'unknown.json').unlink();changed=dict(record,runId='other');(folder/'accepted-claim.json').write_text(json.dumps(changed))
+   with self.assertRaisesRegex(ValueError,'not authenticated'):scan_now()
+   (folder/'accepted-claim.json').write_text(json.dumps(record));report['photo']='../original.png';(folder/'report.json').write_text(json.dumps(report))
+   with self.assertRaisesRegex(ValueError,'photo binding'):scan_now()
+   report['photo']='original.png';(folder/'report.json').write_text(json.dumps(report));(folder/'original.png').write_bytes(b'changed')
+   with self.assertRaisesRegex(ValueError,'photo binding'):scan_now()
+
 if __name__=='__main__':unittest.main()

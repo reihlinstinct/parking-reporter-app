@@ -10,7 +10,7 @@ from approved_batch_history import decrypt_claim, PHOTOS, SCOPES, MAX_TOTAL
 from audit_legacy_history import Snapshot
 from live_batch_input import need, no_duplicates
 from issue_claim_history import inspect
-from issue_archive_alias import correlate
+from issue_archive_alias import correlate, correlate_accepted_archive
 from bound_issue_input import bind
 
 
@@ -97,14 +97,25 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
         need(str(parent).startswith('reports/') and len(parent.parts)==2,
              'legacy archive aliases unresolved')
         snapshot=snapshots[index]
-        report_path=str(parent/'report.json');receipt_path=str(parent/'receipt.json')
-        need(report_path in snapshot.entries and receipt_path in snapshot.entries,
-             'archive canonical pair missing')
+        report_path=str(parent/'report.json')
+        candidates=[str(parent/name) for name in ('receipt.json','accepted-claim.json')
+                    if str(parent/name) in snapshot.entries]
+        need(report_path in snapshot.entries and len(candidates)==1,
+             'archive canonical pair missing or ambiguous')
+        receipt_path=candidates[0]
         report=json.loads(snapshot.read(report_path),object_pairs_hook=no_duplicates)
         receipt=json.loads(snapshot.read(receipt_path),object_pairs_hook=no_duplicates)
         matching=[r for r in authenticated if r==receipt]
         need(len(matching)>=1,'archive receipt not authenticated')
-        binding=correlate(report,receipt,matching[0],original_sha)
+        accepted=PurePosixPath(receipt_path).name=='accepted-claim.json'
+        binding=(correlate_accepted_archive if accepted else correlate)(
+            report,receipt,matching[0],original_sha)
+        if accepted:
+            photo_path=str(parent/report['photo']) if isinstance(report.get('photo'),str) else ''
+            need(report.get('photo') in {'original.png','original.jpg','original.jpeg'} and
+                 photo_path in snapshot.entries and
+                 hashlib.sha256(snapshot.read(photo_path,25*1024*1024)).hexdigest()==original_sha,
+                 'accepted archive original photo binding differs')
         if path not in {report_path,receipt_path} and value is not None:
             need(PurePosixPath(path).name=='summary-email.json' and
                  value.get('original_sha256')==original_sha and
