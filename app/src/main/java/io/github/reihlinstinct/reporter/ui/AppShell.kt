@@ -179,6 +179,21 @@ fun AppShell(
         }
     }
     var status by remember { mutableStateOf("") }
+    // Cold start (issue 799): activeBatchId is only saved instance state and
+    // does not survive process death, so an interrupted or uncertain batch
+    // would vanish from the UI. Rediscover the newest unfinished one from the
+    // durable journal files. Declared after `status` so it can report corruption.
+    LaunchedEffect(Unit) {
+        if (activeBatchId != null) return@LaunchedEffect
+        val found = withContext(Dispatchers.IO) {
+            runCatching { io.github.reihlinstinct.reporter.municipal.BatchJournalStore.discoverIncomplete(batchesDir) }.getOrNull()
+        }
+        if (found == null) { status = strings.t("shell.batch.unreadable_journal"); return@LaunchedEffect }
+        val journal = found.journal
+        if (journal != null && activeBatchId == null) activeBatchId = journal.batchId
+        // Corruption is never hidden, with or without a usable journal.
+        if (found.unreadable > 0) status = strings.t("shell.batch.unreadable_journal")
+    }
     var pendingImport by remember { mutableStateOf<File?>(null) }
     // M-B submission state (issue #153): one attempt per user action, device
     // unlock at every submit (owner 19:49; no master toggle), durable
@@ -675,6 +690,13 @@ fun AppShell(
             val record = runCatching { kotlinx.coroutines.runBlocking { database.reports().find(stableId) } }.getOrNull()
                 ?: return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.INPUT_INVALID, "report missing")
             val shown = io.github.reihlinstinct.reporter.ledger.DraftCodec.decode(record.draftJson)
+            // The batch page's "ready" mark only looked at reviewedDigest != null.
+            // At the real send boundary the stored digest must equal the digest of
+            // the draft actually about to be sent: a draft changed after review is
+            // refused before any network effect (issue 799).
+            if (record.reviewedDigest == null || record.reviewedDigest != shown.digest()) {
+                return SubmissionCoordinator.Outcome.Blocked(SubmissionCoordinator.Reason.NOT_READY, "reviewed draft changed")
+            }
             // Never batch-send a report whose reviewed photo set has secondary
             // photos: the multi-photo send is not wired (issue 751), exactly
             // like the single send path.
@@ -733,6 +755,7 @@ fun AppShell(
         if (batchRunning) return
         val authorizerFactory = batchAuthorizerFactory
         if (authorizerFactory == null) { status = strings.t("shell.batch.send_unavailable"); return }
+        if (journal.hasUnresolvedOutcome()) { status = strings.t("shell.batch.uncertain_stop"); return }
         if (!hasDeviceCredential()) { status = strings.t("shell.submit.no_device_lock"); return }
         authenticate(strings.t("shell.unlock.batch_title"), strings.t("shell.unlock.batch_subtitle")) {
             io.github.reihlinstinct.reporter.security.ReviewRecoveryOwner.controller?.terminal()
@@ -963,6 +986,7 @@ fun AppShell(
                 running = batchRunning,
                 sendDisabledNote = when {
                     batchAuthorizerFactory == null -> strings.t("shell.batch.send_unavailable")
+                    journal.hasUnresolvedOutcome() -> strings.t("shell.batch.uncertain_stop")
                     !allReady -> strings.t("shell.batch.not_all_ready")
                     else -> null
                 },

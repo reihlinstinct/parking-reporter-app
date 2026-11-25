@@ -149,4 +149,26 @@ class BatchSubmitterTest {
             }
         }
     }
+
+    @Test fun uncertainStopSurvivesColdRecreationWithZeroLaterEffects() {
+        val j = journal(listOf("r1", "r2", "r3"))
+        val first = mutableListOf<String>()
+        BatchSubmitter(store(j), submitOne = { id ->
+            first += id
+            if (id == "r2") blocked(SubmissionCoordinator.Reason.MUNICIPAL_REVIEW_NEEDED) else submitted("0000-1")
+        }).run()
+        assertEquals(listOf("r1", "r2"), first)
+        // "Cold" recreation: rediscover from disk with brand-new objects only.
+        val reborn = BatchJournalStore.discoverIncomplete(dir).journal!!
+        assertEquals(j.batchId, reborn.batchId)
+        assertTrue(reborn.hasUnresolvedOutcome())
+        val second = mutableListOf<String>()
+        val result = BatchSubmitter(BatchJournalStore.forBatch(dir, reborn.batchId), submitOne = { id ->
+            second += id; submitted("0000-2")
+        }).run()
+        assertTrue("no report may be attempted after cold recreation: $second", second.isEmpty())
+        assertEquals("r2", result.stoppedAt)
+        assertEquals(BatchReportReceipt.SENT, result.journal.receipt("r1")!!.status)
+        assertEquals(BatchReportReceipt.PENDING, result.journal.receipt("r3")!!.status)
+    }
 }

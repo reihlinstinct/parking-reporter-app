@@ -3093,6 +3093,22 @@
       "am": "ከመላክ በፊት ሁሉንም ሪፖርቶች አጠናቅቅ",
       "fr": "Complétez tous les rapports avant l'envoi"
     },
+    "shell.batch.uncertain_stop": {
+      "he": "דיווח אחד נעצר במצב לא ודאי. ייתכן שהעירייה כבר קיבלה אותו. בדוק אותו בדיווחים שלי לפני כל שליחה נוספת",
+      "en": "One report stopped with an uncertain result. The city may already have it. Check it in My reports before sending anything more",
+      "ar": "توقف بلاغ واحد بنتيجة غير مؤكدة. قد تكون البلدية استلمته. تحقق منه في بلاغاتي قبل أي إرسال آخر",
+      "ru": "Одно обращение остановилось с неопределённым результатом. Возможно, город его уже получил. Проверьте его в «Моих обращениях» перед дальнейшей отправкой",
+      "am": "አንድ ሪፖርት እርግጠኛ ባልሆነ ውጤት ቆሟል። ከተማው ተቀብሎት ሊሆን ይችላል። ከመቀጠል በፊት በሪፖርቶቼ ውስጥ ያረጋግጡ",
+      "fr": "Un rapport s'est arrêté avec un résultat incertain. La municipalité l'a peut-être déjà reçu. Vérifiez-le dans Mes rapports avant tout nouvel envoi"
+    },
+    "shell.batch.unreadable_journal": {
+      "he": "לא ניתן לקרוא רישום של שליחה מרובה. ייתכן שדיווחים נשלחו. בדוק את הדיווחים שלי לפני שליחה נוספת",
+      "en": "A batch send record could not be read. Some reports may have been sent. Check My reports before sending again",
+      "ar": "تعذرت قراءة سجل الإرسال المتعدد. قد تكون بعض البلاغات أُرسلت. تحقق من بلاغاتي قبل الإرسال مجدداً",
+      "ru": "Не удалось прочитать запись групповой отправки. Некоторые обращения могли быть отправлены. Проверьте «Мои обращения» перед повторной отправкой",
+      "am": "የብዙ መላክ መዝገብ ማንበብ አልተቻለም። አንዳንድ ሪፖርቶች ተልከው ሊሆን ይችላል። እንደገና ከመላክ በፊት በሪፖርቶቼ ውስጥ ያረጋግጡ",
+      "fr": "Un enregistrement d'envoi groupé est illisible. Certains rapports ont peut-être été envoyés. Vérifiez Mes rapports avant de renvoyer"
+    },
     "shell.batch.summary": {
       "he": "נשלחו {sent} מתוך {total} דיווחים",
       "en": "{sent} of {total} reports sent",

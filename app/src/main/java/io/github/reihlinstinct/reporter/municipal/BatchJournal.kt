@@ -58,6 +58,14 @@ class BatchJournal(
 
     fun receipt(stableId: String): BatchReportReceipt? = reports.firstOrNull { it.stableId == stableId }
 
+    /**
+     * True when a report's municipal outcome is unknown (uncertain, or left as
+     * "sending" by a crash). Send-all must stay disabled and must not run
+     * until a human reconciles it through the per-report state.
+     */
+    fun hasUnresolvedOutcome(): Boolean =
+        reports.any { it.status == BatchReportReceipt.UNCERTAIN || it.status == BatchReportReceipt.SENDING }
+
     companion object {
         const val OPEN = "open"
         const val SENDING = "sending"
@@ -129,6 +137,26 @@ class BatchJournalStore private constructor(private val file: File) {
             )
             forBatch(batchesDir, journal.batchId).save(journal)
             return journal
+        }
+
+        /**
+         * Cold-start discovery: the newest batch that is not COMPLETE, read
+         * from the durable files (the in-memory batch id does not survive
+         * process death). An unreadable file is never guessed at: it is
+         * counted in [unreadable] so the caller can say so instead of
+         * silently showing no batch.
+         */
+        class Discovery(val journal: BatchJournal?, val unreadable: Int)
+
+        fun discoverIncomplete(batchesDir: File): Discovery {
+            val files = batchesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return Discovery(null, 0)
+            var unreadable = 0
+            val open = files.mapNotNull { f ->
+                val id = f.name.removeSuffix(".json")
+                if (!ID.matches(id)) { unreadable++; return@mapNotNull null }
+                try { forBatch(batchesDir, id).load() } catch (_: Exception) { unreadable++; null }
+            }.filter { it.status != BatchJournal.COMPLETE }
+            return Discovery(open.maxByOrNull { it.createdAtEpochMs }, unreadable)
         }
 
         fun forBatch(batchesDir: File, batchId: String): BatchJournalStore {

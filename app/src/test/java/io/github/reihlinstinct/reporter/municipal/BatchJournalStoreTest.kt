@@ -67,4 +67,49 @@ class BatchJournalStoreTest {
         // The unknown outcome is visible as SENDING, never silently re-marked.
         assertEquals(BatchReportReceipt.SENDING, store.load()!!.receipt("r1")!!.status)
     }
+
+    @Test fun coldStartDiscoversNewestUnfinishedBatchAndSkipsComplete() {
+        val dir = tmp.newFolder("batches")
+        val done = BatchJournalStore.create(dir, listOf("a1"), nowEpochMs = 3000)
+        done.status = BatchJournal.COMPLETE
+        BatchJournalStore.forBatch(dir, done.batchId).save(done)
+        val older = BatchJournalStore.create(dir, listOf("b1"), nowEpochMs = 1000)
+        val newer = BatchJournalStore.create(dir, listOf("c1", "c2"), nowEpochMs = 2000)
+        val found = BatchJournalStore.discoverIncomplete(dir)
+        assertEquals(newer.batchId, found.journal!!.batchId)
+        assertEquals(0, found.unreadable)
+        assertTrue(older.batchId != found.journal!!.batchId)
+    }
+
+    @Test fun coldStartCountsUnreadableJournalInsteadOfHidingIt() {
+        val dir = tmp.newFolder("batches")
+        File(dir, "broken.json").writeText("not json")
+        val found = BatchJournalStore.discoverIncomplete(dir)
+        assertNull(found.journal)
+        assertEquals(1, found.unreadable)
+        assertNull(BatchJournalStore.discoverIncomplete(File(dir, "missing")).journal)
+    }
+
+    @Test fun uncertainOrCrashedSendingEntryIsAnUnresolvedOutcome() {
+        val dir = tmp.newFolder("batches")
+        val journal = BatchJournalStore.create(dir, listOf("r1", "r2"), nowEpochMs = 1)
+        assertTrue(!journal.hasUnresolvedOutcome())
+        journal.reports[0].status = BatchReportReceipt.SENT
+        journal.reports[1].status = BatchReportReceipt.SENDING
+        assertTrue(journal.hasUnresolvedOutcome())
+        journal.reports[1].status = BatchReportReceipt.UNCERTAIN
+        assertTrue(journal.hasUnresolvedOutcome())
+        journal.reports[1].status = BatchReportReceipt.BLOCKED
+        assertTrue(!journal.hasUnresolvedOutcome())
+    }
+
+    @Test fun corruptJournalIsReportedEvenWhenAUsableJournalExists() {
+        val dir = tmp.newFolder("batches")
+        val good = BatchJournalStore.create(dir, listOf("g1"), nowEpochMs = 5)
+        File(dir, "broken.json").writeText("{\"version\": 1")
+        File(dir, "bad id.json").writeText("{}")
+        val found = BatchJournalStore.discoverIncomplete(dir)
+        assertEquals(good.batchId, found.journal!!.batchId)
+        assertEquals(2, found.unreadable)
+    }
 }
