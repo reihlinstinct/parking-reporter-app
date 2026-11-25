@@ -29,3 +29,7 @@ The explicit diagnostic_only workflow input selects PREPARE_NO_EFFECTS. It follo
 the same source, identity, encrypted staging, package and history checks, then
 returns before municipal routing imports, bridge startup, reservations or Create.
 It cannot be used as a filing approval. False/absent retains normal existing flow.
+
+This disposable execution branch is submission/stable-diagnostics-four-20261125,
+cut from the diagnostics candidate. The existing green branch is not moved until
+a verified successful filing. The ordinary filing flow uses diagnostic_only=false.

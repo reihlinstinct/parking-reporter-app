@@ -47,7 +47,7 @@ jobs:
   batch-source:
     name: batch-source
     if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && ((github.ref == 'refs/heads/main' && (inputs.source_policy == 'current' || inputs.source_policy == '')) || (github.ref == 'refs/heads/submission/stable-approved-parking' && inputs.source_policy == 'stable-recovery-v1'))
+      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && ((github.ref == 'refs/heads/main' && (inputs.source_policy == 'current' || inputs.source_policy == '')) || (github.ref == 'refs/heads/submission/stable-diagnostics-four-20261125' && inputs.source_policy == 'stable-recovery-v1'))
       && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
