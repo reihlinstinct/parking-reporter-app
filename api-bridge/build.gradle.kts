@@ -8,7 +8,7 @@ val mainCore = listOf("MunicipalSubjects", "CityTopicCache", "ReportCategory", "
 kotlin.sourceSets.main {
     kotlin.srcDir("../app/src/main/java")
     kotlin.srcDir("../app/src/test/java")
-    (mainMunicipal + listOf("BatchMunicipalBridge", "SupervisedApiTrialBridge", "TwoCarCiBridge", "ApprovedCaseBatchBridge", "ApprovedReportCiBridge", "ApprovedReportBatchBridge", "ApprovedPhotoAppendBridge")).forEach {
+    (mainMunicipal + listOf("BatchMunicipalBridge", "SupervisedApiTrialBridge", "TwoCarCiBridge", "ApprovedCaseBatchBridge", "ApprovedReportCiBridge", "ApprovedReportBatchBridge", "ApprovedPhotoAppendBridge", "ApprovedReportPreflight")).forEach {
         kotlin.include("io/github/reihlinstinct/reporter/municipal/$it.kt")
     }
     mainCore.forEach { kotlin.include("io/github/reihlinstinct/reporter/core/$it.kt") }

@@ -32,7 +32,7 @@ class PackageTests(unittest.TestCase):
 
     def make(self, spec=None):
         out = self.root / f'package-{len(list(self.root.glob("package-*")))}.zip'
-        return build.build(spec or self.spec, out, self.root)
+        return build.build(spec or self.spec, out, self.root, preflight=lambda reports: None)
 
     def test_round_trip_through_the_worker_validator(self):
         result = self.make()
@@ -55,7 +55,8 @@ class PackageTests(unittest.TestCase):
         bad = json.loads(json.dumps(self.spec)); bad['cases'][0]['report']['photos'] = []
         with self.assertRaises(ValueError): self.make(bad)
         out = self.root / 'exists.zip'; out.write_bytes(b'x')
-        with self.assertRaises(ValueError): build.build(self.spec, out, self.root)
+        with self.assertRaises(ValueError): build.build(self.spec, out, self.root, preflight=lambda reports: None)
+        self.assertEqual(out.read_bytes(), b'x')
 
     def snapshot_scan(self, history_files, spec=None):
         _, _, trials, oids, _ = b.validate_batch_package(self.make(spec)['path'])
@@ -93,11 +94,11 @@ class PackageTests(unittest.TestCase):
                         houseNumber='', locationDescription='Synthetic place ' + rid,
                         coordinateX=x, coordinateY=630000, plate=plate, plateClass='regular')
         spec = dict(cases=[
-            dict(report=report('veh1', '11-111-11', 220011, 'Synthetic wording vehicle one.'),
+            dict(report=report('veh1', '1234567', 220011, 'Synthetic vehicle 1234567.'),
                  originals=[w('shared-frame.jpg', self.SHARED)],
                  outgoing=[w('shared-out.jpg', self.SHARED_OUT)] if shared_outgoing
                           else [w('vo1.jpg', b'\xff\xd8out-v1')]),
-            dict(report=report('veh2', '22-222-22', 220012, 'Synthetic wording vehicle two.'),
+            dict(report=report('veh2', '2345678', 220012, 'Synthetic vehicle 2345678.'),
                  originals=['shared-frame.jpg'],
                  outgoing=['shared-out.jpg'] if shared_outgoing else [w('vo2.jpg', b'\xff\xd8out-v2')])])
         if declare:
@@ -135,7 +136,8 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.make(bad)
         bad = self.shared_spec()
-        bad['cases'][1]['report']['plate'] = '1111111'  # same vehicle, separators hidden
+        for case, plate in zip(bad['cases'], ('11-222', '11222')):
+            case['report'].update(plate=plate, plateClass='police', text='Synthetic police 11-222 מ.')
         with self.assertRaises(ValueError):
             self.make(bad)
         self.assertEqual(list(self.root.glob('package-*')), [])
