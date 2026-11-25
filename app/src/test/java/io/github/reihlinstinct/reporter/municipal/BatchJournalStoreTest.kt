@@ -112,4 +112,17 @@ class BatchJournalStoreTest {
         assertEquals(good.batchId, found.journal!!.batchId)
         assertEquals(2, found.unreadable)
     }
+
+    @Test fun batchesPathThatIsAFileIsAnErrorNotAnEmptyResult() {
+        val file = tmp.newFile("batches")
+        val found = BatchJournalStore.discoverIncomplete(file)
+        assertNull(found.journal)
+        assertEquals(1, found.unreadable)
+    }
+
+    @Test fun missingBatchesDirectoryIsHealthyEmpty() {
+        val found = BatchJournalStore.discoverIncomplete(File(tmp.root, "never-created"))
+        assertNull(found.journal)
+        assertEquals(0, found.unreadable)
+    }
 }

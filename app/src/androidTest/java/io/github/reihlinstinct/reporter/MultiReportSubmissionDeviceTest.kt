@@ -108,7 +108,17 @@ class MultiReportSubmissionDeviceTest {
                 File(context.noBackupFilesDir, record.originalRelativePath).delete()
                 File(context.noBackupFilesDir, "submissions/$id.json").delete()
             }
-            File(context.noBackupFilesDir, "batches").listFiles()?.forEach { it.delete() }
+            // Ownership comes from the journal's own content: delete a batch file only when
+            // every report in it is one of the ledger rows this test's synthetic photos
+            // created. Any other journal (concurrent, unrelated, unreadable) is left alone.
+            val batchesDir = File(context.noBackupFilesDir, "batches")
+            batchesDir.listFiles()?.forEach { file ->
+                val journal = runCatching {
+                    BatchJournalStore.forBatch(batchesDir, file.name.removeSuffix(".json")).load()
+                }.getOrNull()
+                if (journal != null && journal.reports.isNotEmpty() &&
+                    journal.reports.all { it.stableId in ownedIds }) file.delete()
+            }
         } finally {
             db.close()
             ownedIds = mutableListOf()
@@ -329,6 +339,195 @@ class MultiReportSubmissionDeviceTest {
             FlowDriver(compose).screenshot("batch-send-disabled-synthetic.png")
         } finally {
             cleanOwnedState()
+        }
+    }
+
+    private fun awaitJournalStatus(wanted: String, millis: Long = 30_000): BatchJournal {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(context.noBackupFilesDir, "batches")
+        var last: BatchJournal? = null
+        compose.waitUntil(millis) {
+            last = dir.listFiles()?.singleOrNull()?.let {
+                runCatching { BatchJournalStore.forBatch(dir, it.name.removeSuffix(".json")).load() }.getOrNull()
+            }
+            last?.status == wanted
+        }
+        return requireNotNull(last)
+    }
+
+    /**
+     * Issue 799: a report whose stored draft no longer matches the digest it was
+     * reviewed under is refused at the real send boundary before any network
+     * effect, while the earlier report in the batch is still sent normally.
+     */
+    @Test fun draftChangedAfterReviewIsRefusedBeforeAnyNetworkEffect() {
+        claimSyntheticPhotos()
+        MockWebServer().apply { start() }.use { server ->
+            enqueueOk(server, "2000-0000001")
+            try {
+                launchBatch(settings(), { s ->
+                    OkHttpMunicipalClient.forTesting(server.url("/"),
+                        s.municipalSubscriptionKey, s.municipalUsername, s.municipalPassword)
+                }) { _ -> BatchWriteAuthorizer { _, _, _, _ -> true } }
+                awaitBatchScreen()
+                rememberOwnedRows()
+                completeOneReport(ownedIds[0], "12345678", "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי ראשון")
+                completeOneReport(ownedIds[1], "22345678", "רכב 22345678 חונה על המדרכה בתרחיש בדיקה סינתטי שני")
+                // Change report 2's stored draft WITHOUT touching its reviewed digest:
+                // the state a stale or tampered draft would leave behind.
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                val db = Room.databaseBuilder(context, ReportDatabase::class.java, "report-ledger.db").build()
+                try {
+                    val record = runBlocking { db.reports().find(ownedIds[1]) }!!
+                    assertNotNull(record.reviewedDigest)
+                    val changed = io.github.reihlinstinct.reporter.ledger.DraftCodec.decode(record.draftJson)
+                        .let { it.copy(address = it.address + " ב") }
+                    db.openHelper.writableDatabase.execSQL(
+                        "UPDATE reports SET draftJson = ? WHERE stableId = ?",
+                        arrayOf(io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(changed), record.stableId))
+                } finally { db.close() }
+                compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                val journal = awaitJournalStatus(BatchJournal.STOPPED)
+                FlowDriver(compose).screenshot("batch-digest-refused-synthetic.png")
+                assertEquals(BatchReportReceipt.SENT, journal.reports[0].status)
+                assertEquals(BatchReportReceipt.BLOCKED, journal.reports[1].status)
+                assertEquals("NOT_READY", journal.reports[1].reason)
+                // Report 1 made its 4 calls; report 2 made none, and has no state file.
+                Thread.sleep(1_500)
+                assertEquals(4, server.requestCount)
+                assertEquals(false, File(context.noBackupFilesDir, "submissions/${ownedIds[1]}.json").exists())
+            } finally {
+                cleanOwnedState()
+            }
+        }
+    }
+
+    /**
+     * Issue 799: an interrupted batch with an uncertain report is rediscovered on
+     * a cold start (fresh composition, no entry intent, no saved batch id), shows
+     * the uncertain row, keeps Send disabled with the explanation, and makes zero
+     * network calls. Seeds only a journal file this test owns.
+     */
+    @Test fun coldStartRestoresUncertainBatchWithSendDisabledAndNoNetwork() {
+        MockWebServer().apply { start() }.use { server ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = File(context.noBackupFilesDir, "batches")
+            org.junit.Assume.assumeTrue("A real batch journal exists; leave it untouched",
+                dir.listFiles().isNullOrEmpty())
+            val ownedFiles = mutableListOf<File>()
+            try {
+                val seeded = BatchJournalStore.create(dir, listOf("cold-r1", "cold-r2", "cold-r3"))
+                ownedFiles += File(dir, seeded.batchId + ".json")
+                val store = BatchJournalStore.forBatch(dir, seeded.batchId)
+                seeded.reports[0].status = BatchReportReceipt.SENT
+                seeded.reports[0].caseNumber = "2000-0000001"
+                seeded.reports[1].status = BatchReportReceipt.UNCERTAIN
+                seeded.status = BatchJournal.STOPPED
+                store.save(seeded)
+                val before = ownedFiles.single().readText()
+                compose.setContent {
+                    AppTheme {
+                        AppShell(authenticate = { _, _, action -> action() }, requestCamera = { it() },
+                            readSettings = { settings() }, saveSettings = {},
+                            municipalClientFactory = { s ->
+                                OkHttpMunicipalClient.forTesting(server.url("/"),
+                                    s.municipalSubscriptionKey, s.municipalUsername, s.municipalPassword)
+                            },
+                            streetDirectoryLoader = { syntheticStreetDirectory() },
+                            batchAuthorizerFactory = { _ -> BatchWriteAuthorizer { _, _, _, _ -> true } })
+                    }
+                }
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithText("המשך דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+                }
+                FlowDriver(compose).screenshot("batch-cold-start-home-synthetic.png")
+                compose.onNodeWithText("המשך דיווח מרובה").performScrollTo().performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithTag("batch-send-note").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("התוצאה מול העירייה אינה ודאית", substring = true).assertExists()
+                compose.onNodeWithTag("batch-send-all").assertIsNotEnabled()
+                compose.onNodeWithText("דיווח אחד נעצר במצב לא ודאי", substring = true).assertExists()
+                FlowDriver(compose).screenshot("batch-cold-start-uncertain-synthetic.png")
+                Thread.sleep(1_500)
+                assertEquals(0, server.requestCount)
+                assertEquals(before, ownedFiles.single().readText())
+            } finally {
+                ownedFiles.forEach { it.delete() }
+            }
+        }
+    }
+
+    /**
+     * Issue 799: a corrupt journal next to a usable one is reported, not hidden, and
+     * the usable batch is still restored. Owns only the two files it writes.
+     */
+    @Test fun corruptJournalIsAnnouncedAlongsideARestoredBatch() {
+        MockWebServer().apply { start() }.use { server ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = File(context.noBackupFilesDir, "batches")
+            org.junit.Assume.assumeTrue("A real batch journal exists; leave it untouched",
+                dir.listFiles().isNullOrEmpty())
+            val ownedFiles = mutableListOf<File>()
+            try {
+                val good = BatchJournalStore.create(dir, listOf("corrupt-r1", "corrupt-r2"))
+                ownedFiles += File(dir, good.batchId + ".json")
+                // Unique name reserved atomically: createNewFile succeeds only if no such file
+                // existed, and the file is tracked as owned only after that success.
+                val broken = File(dir, "corrupt-" + java.util.UUID.randomUUID() + ".json")
+                check(broken.createNewFile()) { "could not reserve a unique corrupt-journal file" }
+                ownedFiles += broken
+                broken.writeText("{\"version\": 1")
+                compose.setContent {
+                    AppTheme {
+                        AppShell(authenticate = { _, _, action -> action() }, requestCamera = { it() },
+                            readSettings = { settings() }, saveSettings = {},
+                            streetDirectoryLoader = { syntheticStreetDirectory() },
+                            batchAuthorizerFactory = { _ -> BatchWriteAuthorizer { _, _, _, _ -> true } })
+                    }
+                }
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithText("המשך דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("לא ניתן לקרוא רישום של שליחה מרובה", substring = true).assertExists()
+                FlowDriver(compose).screenshot("batch-corrupt-journal-notice-synthetic.png")
+                assertEquals(0, server.requestCount)
+            } finally {
+                ownedFiles.forEach { it.delete() }
+            }
+        }
+    }
+
+    /** Issue 799: an active batch whose journal disappears or is corrupt shows an explicit error page, never blank. */
+    @Test fun unreadableActiveJournalShowsExplicitErrorPageNotBlank() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(context.noBackupFilesDir, "batches")
+        org.junit.Assume.assumeTrue("A real batch journal exists; leave it untouched",
+            dir.listFiles().isNullOrEmpty())
+        val ownedFiles = mutableListOf<File>()
+        try {
+            val seeded = BatchJournalStore.create(dir, listOf("lost-r1", "lost-r2"))
+            ownedFiles += File(dir, seeded.batchId + ".json")
+            compose.setContent {
+                AppTheme {
+                    AppShell(authenticate = { _, _, action -> action() }, requestCamera = { it() },
+                        readSettings = { settings() }, saveSettings = {},
+                        streetDirectoryLoader = { syntheticStreetDirectory() },
+                        batchAuthorizerFactory = { _ -> BatchWriteAuthorizer { _, _, _, _ -> true } })
+                }
+            }
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithText("המשך דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+            }
+            // Corrupt the file after discovery, then open the batch: the refresh fails.
+            File(dir, seeded.batchId + ".json").writeText("not json")
+            compose.onNodeWithText("המשך דיווח מרובה").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("batch-unreadable").fetchSemanticsNodes().isNotEmpty()
+            }
+            FlowDriver(compose).screenshot("batch-unreadable-page-synthetic.png")
+        } finally {
+            ownedFiles.forEach { it.delete() }
         }
     }
 }

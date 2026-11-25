@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import io.github.reihlinstinct.reporter.BuildConfig
 import io.github.reihlinstinct.reporter.EntrySignal
@@ -133,12 +134,19 @@ fun AppShell(
     // returns to it; every other opener keeps the existing home default.
     var reviewReturn by remember { mutableStateOf("home") }
     val batchesDir = remember { File(context.noBackupFilesDir, "batches") }
+    // True when the active batch's journal could not be read (missing, corrupt or I/O
+    // failure). The batch page then says so instead of rendering blank (issue 799).
+    var batchLoadFailed by remember { mutableStateOf(false) }
     fun refreshBatch() {
         val id = activeBatchId ?: return
         scope.launch(Dispatchers.Main) {
-            batchUi = withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
                 runCatching { io.github.reihlinstinct.reporter.municipal.BatchJournalStore.forBatch(batchesDir, id).load() }.getOrNull()
             }
+            batchLoadFailed = loaded == null
+            // A failed read keeps the last copy in memory but the batch page shows the error
+            // instead of that possibly stale copy.
+            if (loaded != null) batchUi = loaded
         }
     }
     LaunchedEffect(activeBatchId) { refreshBatch() }
@@ -184,12 +192,15 @@ fun AppShell(
     // would vanish from the UI. Rediscover the newest unfinished one from the
     // durable journal files. Declared after `status` so it can report corruption.
     LaunchedEffect(Unit) {
-        if (activeBatchId != null) return@LaunchedEffect
+        // Runs even when a batch id was restored, so corruption elsewhere in the
+        // journal directory is reported in that state too.
         val found = withContext(Dispatchers.IO) {
             runCatching { io.github.reihlinstinct.reporter.municipal.BatchJournalStore.discoverIncomplete(batchesDir) }.getOrNull()
         }
         if (found == null) { status = strings.t("shell.batch.unreadable_journal"); return@LaunchedEffect }
         val journal = found.journal
+        // Only the newest unfinished batch is rediscovered; older unfinished ones are
+        // a known limit (not listed in the UI).
         if (journal != null && activeBatchId == null) activeBatchId = journal.batchId
         // Corruption is never hidden, with or without a usable journal.
         if (found.unreadable > 0) status = strings.t("shell.batch.unreadable_journal")
@@ -975,7 +986,7 @@ fun AppShell(
                 })
         }
         "sentDetail" -> sentDetail?.let { SentReportDetailScreen(it, onBack = { page = "reports" }) }
-        "batch" -> batchUi?.let { journal ->
+        "batch" -> (if (batchLoadFailed) null else batchUi)?.let { journal ->
             val allReady = journal.reports.all { receipt ->
                 receipt.status == io.github.reihlinstinct.reporter.municipal.BatchReportReceipt.SENT ||
                     records.firstOrNull { it.stableId == receipt.stableId }?.reviewedDigest != null
@@ -1002,6 +1013,12 @@ fun AppShell(
                 onSendAll = ::submitBatch,
                 onBack = { page = "home" },
             )
+        } ?: Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(strings.t("shell.batch.unreadable_journal"), modifier = Modifier.testTag("batch-unreadable"))
+            OutlinedButton(onClick = { page = "home" }, modifier = Modifier.fillMaxWidth()) {
+                Text(strings.t("reports.detail.back"))
+            }
         }
         "submitted" -> SubmittedScreen(submittedReceipt, onDone = { submittedReceipt = null; page = "reports" })
         "review" -> draft?.let { value ->

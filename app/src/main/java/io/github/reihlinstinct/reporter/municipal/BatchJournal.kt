@@ -149,7 +149,11 @@ class BatchJournalStore private constructor(private val file: File) {
         class Discovery(val journal: BatchJournal?, val unreadable: Int)
 
         fun discoverIncomplete(batchesDir: File): Discovery {
-            val files = batchesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return Discovery(null, 0)
+            // No directory yet is a healthy "no batches". A path that exists but is not a
+            // readable directory is an error, never an empty result.
+            if (!batchesDir.exists()) return Discovery(null, 0)
+            if (!batchesDir.isDirectory) return Discovery(null, 1)
+            val files = batchesDir.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: return Discovery(null, 1)
             var unreadable = 0
             val open = files.mapNotNull { f ->
                 val id = f.name.removeSuffix(".json")
