@@ -4,6 +4,7 @@ Not a whole-history permission. Unrecognized files and extra conflicting fields 
 held by the caller; a folder name or receipt status alone never establishes equivalence.
 """
 from approved_report import normalize, canonical
+from supervised_api_trial import attachable_receipt
 from live_batch_input import need
 
 
@@ -52,7 +53,7 @@ def correlate_accepted_archive(report, receipt, authenticated_record, original_s
          authenticated_record.get('state')=='complete' and authenticated_record.get('municipalCreateAccepted') is True and
          authenticated_record.get('photosAttached') is True and
          authenticated_record.get('photos')==[dict(sha256=photos[0]['sha256'],state='attached')] and
-         isinstance(case,dict) and bool(case.get('WebCaseIdInCRM')) and
+         attachable_receipt(case) and bool(case.get('WebCaseIdInCRM')) and
          report.get('web_case_id')==case['WebCaseIdInCRM'] and
          report.get('municipal_case_id')==case.get('CaseIdInCRM') and
          isinstance(authenticated_record.get('runId'),str) and bool(authenticated_record['runId']) and

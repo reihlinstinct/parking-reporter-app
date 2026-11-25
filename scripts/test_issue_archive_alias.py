@@ -28,6 +28,21 @@ class AcceptedArchiveTests(unittest.TestCase):
   self.report=dict(schema_version=1,id='synthetic',status='filed_photo_attached',photo='original.png',plate='1234567',subject_code='1145',approved_description=r['text'],photo_sha256=self.sha,outgoing_sha256=out,address=dict(street=r['streetName'],house_number=r['houseNumber']),web_case_id='synthetic',municipal_case_id='synthetic-case',municipalCreateAccepted=True,photosAttached=True,noReplay=True,run_url='https://github.com/reihlinstinct/parking-reporter-app/actions/runs/synthetic')
  def test_complete_authenticated_shape(self):
   self.assertEqual('synthetic',self.correlate(self.report,self.receipt,self.receipt,self.sha)['webCase'])
+ def test_unusable_exact_case_pairs_remain_unresolved(self):
+  zero='00000000-0000-0000-0000-000000000000'
+  pairs=[dict(WebCaseIdInCRM='synthetic'),dict(CaseIdInCRM='',WebCaseIdInCRM='synthetic'),
+         dict(CaseIdInCRM='   ',WebCaseIdInCRM='synthetic'),dict(CaseIdInCRM=None,WebCaseIdInCRM='synthetic'),
+         dict(CaseIdInCRM=zero,WebCaseIdInCRM=zero),dict(CaseIdInCRM=zero,WebCaseIdInCRM='')]
+  for case in pairs:
+   receipt=copy.deepcopy(self.receipt);receipt['case']=case
+   report=dict(self.report,web_case_id=case.get('WebCaseIdInCRM'),municipal_case_id=case.get('CaseIdInCRM'))
+   with self.subTest(case=case),self.assertRaisesRegex(ValueError,'accepted archive effect binding differs'):
+    self.correlate(report,receipt,receipt,self.sha)
+ def test_zero_crm_with_usable_web_preserves_exact_pair(self):
+  case=dict(CaseIdInCRM='00000000-0000-0000-0000-000000000000',WebCaseIdInCRM='synthetic-web')
+  receipt=copy.deepcopy(self.receipt);receipt['case']=case
+  report=dict(self.report,web_case_id=case['WebCaseIdInCRM'],municipal_case_id=case['CaseIdInCRM'])
+  self.assertEqual('synthetic-web',self.correlate(report,receipt,receipt,self.sha)['webCase'])
  def test_every_binding_conflict_refuses(self):
   for key,value in dict(schema_version=2,plate='1234568',subject_code='1280',approved_description='other',photo_sha256='a'*64,outgoing_sha256='b'*64,address={},web_case_id='other',municipal_case_id='other',municipalCreateAccepted=False,photosAttached=False,noReplay=False,status='uncertain',run_url='other',submission={}).items():
    with self.subTest(key=key),self.assertRaises(ValueError):self.correlate(dict(self.report,**{key:value}),self.receipt,self.receipt,self.sha)

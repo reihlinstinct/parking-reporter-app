@@ -13,7 +13,7 @@ BLOBS = {
     'scripts/ci_issue_controller.py':
         'e346f48bf5cd763a860d6f3123ab2116f1a83d78',
     'scripts/issue_archive_alias.py':
-        '710412449ab4f1359e6f080650fe3b40fc1fa8aa',
+        'd131b5294781d0e3587cfadb955002c646a9a764',
     'scripts/issue_batch_package.py':
         '016b98952bb80ee7f8a6ea84034fdd5b1d62d873',
     'scripts/issue_claim_history.py':
@@ -39,7 +39,7 @@ BLOBS = {
     'scripts/test_ci_issue_controller.py':
         '918587d83b61eb51f0cf7f299baa390172a8a950',
     'scripts/test_issue_archive_alias.py':
-        '4830befa73bacea8c96ecdc8f6d15677dc6f461b',
+        '35a583fe010f89b398ff5e37269ff865c8369813',
     'scripts/test_issue_batch_package.py':
         '2a37a538ccb8d545bdc7ce4c0412ebea92f006e8',
     'scripts/test_issue_claim_history.py':
@@ -47,7 +47,7 @@ BLOBS = {
     'scripts/test_issue_claim_store.py':
         '11fe8f400ea8c579346916c0bf946479577c3014',
     'scripts/test_issue_history_snapshot.py':
-        '2831e2a626bf7831470cf5cb1466a590b568f214',
+        '7333b666dbc33fb313810a0f3328dd13f0d87dcc',
     'scripts/test_issue_key_derivation.py':
         '5409c6e000a76a6ec4c26aa6e92fb5d5d7ec8a0b',
     'scripts/test_issue_reservation.py':
