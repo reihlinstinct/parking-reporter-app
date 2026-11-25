@@ -1017,7 +1017,7 @@ fun AppShell(
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(strings.t("shell.batch.unreadable_journal"), modifier = Modifier.testTag("batch-unreadable"))
             OutlinedButton(onClick = { page = "home" }, modifier = Modifier.fillMaxWidth()) {
-                Text(strings.t("reports.detail.back"))
+                Text(strings.t("shell.batch.back"))
             }
         }
         "submitted" -> SubmittedScreen(submittedReceipt, onDone = { submittedReceipt = null; page = "reports" })

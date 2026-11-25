@@ -3109,6 +3109,14 @@
       "am": "የብዙ መላክ መዝገብ ማንበብ አልተቻለም። አንዳንድ ሪፖርቶች ተልከው ሊሆን ይችላል። እንደገና ከመላክ በፊት በሪፖርቶቼ ውስጥ ያረጋግጡ",
       "fr": "Un enregistrement d'envoi groupé est illisible. Certains rapports ont peut-être été envoyés. Vérifiez Mes rapports avant de renvoyer"
     },
+    "shell.batch.back": {
+      "he": "חזרה",
+      "en": "Back",
+      "ar": "رجوع",
+      "ru": "Назад",
+      "am": "ተመለስ",
+      "fr": "Retour"
+    },
     "shell.batch.summary": {
       "he": "נשלחו {sent} מתוך {total} דיווחים",
       "en": "{sent} of {total} reports sent",
