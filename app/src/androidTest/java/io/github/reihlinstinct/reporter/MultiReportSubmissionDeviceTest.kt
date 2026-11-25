@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
@@ -516,6 +517,10 @@ class MultiReportSubmissionDeviceTest {
                 assertEquals(0, compose.onAllNodesWithText("נסה שוב", substring = true).fetchSemanticsNodes().size)
                 assertEquals(0, compose.onAllNodesWithText("תקן את הדיווח שנכשל", substring = true).fetchSemanticsNodes().size)
                 FlowDriver(compose).screenshot("batch-cold-start-uncertain-synthetic.png")
+                // The page scrolls: the warning and Back must be reachable and actually displayed.
+                compose.onNodeWithTag("batch-send-note").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("חזרה").performScrollTo().assertIsDisplayed()
+                FlowDriver(compose).screenshot("batch-cold-start-scrolled-synthetic.png")
                 Thread.sleep(1_500)
                 assertEquals(0, server.requestCount)
                 assertEquals(before, ownedFiles.single().readText())
@@ -595,6 +600,61 @@ class MultiReportSubmissionDeviceTest {
             FlowDriver(compose).screenshot("batch-unreadable-page-synthetic.png")
         } finally {
             ownedFiles.forEach { it.delete() }
+        }
+    }
+
+    /**
+     * Layout robustness: a long batch (12 rows, uncertain in the middle) must not push the
+     * outcome notice, the disabled-send reason or Back out of reach. The stop notice is shown
+     * above the rows; the send note and Back are reached by scrolling and must be displayed.
+     */
+    @Test fun longUncertainBatchKeepsNoticeNoteAndBackReachable() {
+        MockWebServer().apply { start() }.use { server ->
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = File(context.noBackupFilesDir, "batches")
+            org.junit.Assume.assumeTrue("A real batch journal exists; leave it untouched",
+                dir.listFiles().isNullOrEmpty())
+            val ownedFiles = mutableListOf<File>()
+            try {
+                val ids = (1..12).map { "long-r$it" }
+                val seeded = BatchJournalStore.create(dir, ids)
+                ownedFiles += File(dir, seeded.batchId + ".json")
+                seeded.reports.take(5).forEach { it.status = BatchReportReceipt.SENT; it.caseNumber = "2000-00000" + it.stableId.takeLast(2) }
+                seeded.reports[5].status = BatchReportReceipt.UNCERTAIN
+                seeded.status = BatchJournal.STOPPED
+                BatchJournalStore.forBatch(dir, seeded.batchId).save(seeded)
+                val before = ownedFiles.single().readText()
+                compose.setContent {
+                    AppTheme {
+                        AppShell(authenticate = { _, _, action -> action() }, requestCamera = { it() },
+                            readSettings = { settings() }, saveSettings = {},
+                            municipalClientFactory = { s ->
+                                OkHttpMunicipalClient.forTesting(server.url("/"),
+                                    s.municipalSubscriptionKey, s.municipalUsername, s.municipalPassword)
+                            },
+                            streetDirectoryLoader = { syntheticStreetDirectory() },
+                            batchAuthorizerFactory = { _ -> BatchWriteAuthorizer { _, _, _, _ -> true } })
+                    }
+                }
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithText("המשך דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText("המשך דיווח מרובה").performScrollTo().performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithTag("batch-stop-notice").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithTag("batch-stop-notice").assertIsDisplayed()
+                FlowDriver(compose).screenshot("batch-long-uncertain-top-synthetic.png")
+                compose.onNodeWithTag("batch-send-all").performScrollTo().assertIsNotEnabled()
+                compose.onNodeWithTag("batch-send-note").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("חזרה").performScrollTo().assertIsDisplayed()
+                FlowDriver(compose).screenshot("batch-long-uncertain-bottom-synthetic.png")
+                Thread.sleep(1_000)
+                assertEquals(0, server.requestCount)
+                assertEquals(before, ownedFiles.single().readText())
+            } finally {
+                ownedFiles.forEach { it.delete() }
+            }
         }
     }
 }

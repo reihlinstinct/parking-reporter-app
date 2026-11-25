@@ -63,6 +63,17 @@ fun BatchScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(s.t("batch.title"), style = MaterialTheme.typography.headlineMedium)
         Text(s.t("batch.subtitle"), style = MaterialTheme.typography.bodyMedium)
+        val pendingCount = journal.reports.count {
+            it.status != BatchReportReceipt.SENT && it.status != BatchReportReceipt.UNCERTAIN
+        }
+        // Outcome first: a long batch scrolls, so the warning must not sit below every row.
+        if (summary != null) {
+            Text(summary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("batch-summary"))
+        }
+        if (journal.status == BatchJournal.STOPPED) {
+            Text(s.t(batchStopNoticeKey(journal)), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("batch-stop-notice"))
+        }
         journal.reports.forEach { receipt ->
             val record = records.firstOrNull { it.stableId == receipt.stableId }
             val ready = record?.reviewedDigest != null
@@ -78,16 +89,6 @@ fun BatchScreen(
             Text(batchReceiptText(s, receipt, ready), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth().testTag("batch-status-" + receipt.stableId))
-        }
-        val pendingCount = journal.reports.count {
-            it.status != BatchReportReceipt.SENT && it.status != BatchReportReceipt.UNCERTAIN
-        }
-        if (summary != null) {
-            Text(summary, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("batch-summary"))
-        }
-        if (journal.status == BatchJournal.STOPPED) {
-            Text(s.t(batchStopNoticeKey(journal)), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.testTag("batch-stop-notice"))
         }
         if (pendingCount > 0 && journal.status != BatchJournal.COMPLETE) {
             Button(
