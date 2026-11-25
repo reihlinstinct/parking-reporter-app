@@ -10,8 +10,18 @@ from pathlib import Path
 import re
 import tempfile
 import urllib.request
+import urllib.error
 
 MAX_BYTES = 100 * 1024 * 1024
+
+
+class BatchFetchFailure(ValueError):
+    """Closed public reason from the fixed fetch boundary, without private content."""
+    def __init__(self, reason):
+        self.reason = reason if type(reason) is str and (
+            reason in {'VALIDATION', 'TIMEOUT', 'TRANSPORT', 'LOCAL_IO', 'INTERNAL'} or
+            re.fullmatch(r'HTTP_[345][0-9]{2}', reason)) else 'INTERNAL'
+        super().__init__('private batch staging failed')
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,9 +73,17 @@ def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
         if not total or sha.hexdigest() != digest:
             raise ValueError('batch digest mismatch')
         os.replace(name, destination)
-    except Exception:
-        # Never surface URL/path, server response, token or manifest values.
-        raise ValueError('private batch staging failed') from None
+    except Exception as error:
+        # Only fixed enums and bounded status integers survive this boundary.
+        if isinstance(error, urllib.error.HTTPError):
+            code = error.code
+            reason = 'HTTP_' + str(code) if type(code) is int and 300 <= code <= 599 else 'INTERNAL'
+        elif isinstance(error, TimeoutError): reason = 'TIMEOUT'
+        elif isinstance(error, urllib.error.URLError): reason = 'TRANSPORT'
+        elif isinstance(error, OSError): reason = 'LOCAL_IO'
+        elif isinstance(error, ValueError): reason = 'VALIDATION'
+        else: reason = 'INTERNAL'
+        raise BatchFetchFailure(reason) from None
     finally:
         if os.path.exists(name):
             os.unlink(name)

@@ -1,7 +1,7 @@
 """Explicit reviewed Stable-derived deployment adapter. No municipal logic changes.
 
-The original batch worker and every production dependency remain byte-identical
-with the owner-selected Stable source. Only this adapter supplies admission.
+The diagnostics-only worker and fetch deltas are pinned by blob identity.
+Every other production dependency remains byte-identical to Stable.
 """
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +19,8 @@ RECOVERY_BRANCH = 'submission/stable-approved-parking'
 ALLOWED = {'.github/workflows/approved-case-batch.yml',
            'scripts/stable_batch_recovery.py', 'scripts/test_stable_batch_recovery.py',
            'docs/STABLE_BATCH_RECOVERY.md'}
+
+DIAGNOSTIC_BLOBS = {'scripts/approved_batch_worker.py': 'e9ff8bd5b99f7a4b2986471b5717819e87f8a836', 'scripts/fetch_live_batch.py': 'deb59e3272743384a5b995a2227d4fdaa24cd10e', 'scripts/test_approved_batch_worker.py': 'f80c1eef008efa78e8236eeb671ef576e942806d'}
 
 
 def pins(env, now=None):
@@ -67,12 +69,19 @@ def once(env, read):
          'recovery head moved')
     baseline, current = tree(STABLE_SOURCE,env,read), tree(env['GITHUB_SHA'],env,read)
     changed = {p for p in baseline.keys()|current.keys() if baseline.get(p)!=current.get(p)}
-    need(changed and changed <= ALLOWED and ALLOWED <= current.keys(),
+    need(changed and changed <= ALLOWED | DIAGNOSTIC_BLOBS.keys() and
+         ALLOWED | DIAGNOSTIC_BLOBS.keys() <= current.keys(),
          'recovery production bytes changed')
-    # Owner explicitly exempted this isolated, non-merging deployment from
-    # independent review on 2026-11-24. This is NOT a review PASS. The fixed
-    # recovery branch, immutable Stable production bytes, owner/manual dispatch
-    # and complete technical CI remain mandatory. Never apply this policy to Main.
+    for path, blob in DIAGNOSTIC_BLOBS.items():
+        need(current.get(path) == ('100644', 'blob', blob), 'diagnostic blob pin refused')
+    # This changed production source has no inherited review exemption.
+    status = read('/commits/'+env['GITHUB_SHA']+'/status?per_page=100',env)
+    statuses = status.get('statuses',[])
+    need(status.get('total_count') == len(statuses) and len(statuses) <= 100,
+         'recovery review inventory incomplete')
+    gates = [row for row in statuses if row.get('context') == 'Independent review gate']
+    need(len(gates) == 1 and gates[0].get('state') == 'success',
+         'exact diagnostic recovery review required')
     checks = read('/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100',env)
     rows = checks.get('check_runs',[])
     need(checks.get('total_count')==len(rows) and 0<len(rows)<=100,
