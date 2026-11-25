@@ -77,6 +77,25 @@ class AcceptedArchiveSnapshotTests(unittest.TestCase):
    def scan_now():
     s=snapshot();return scan([s,s],sha,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),photo_oids={sha:oid,out:'b'*40})
    self.assertFalse(scan_now()['sameIssueHeld'])
+   # Authenticated malformed pair is still unresolved through the real scanner.
+   import copy
+   zero='00000000-0000-0000-0000-000000000000'
+   original_record=copy.deepcopy(record);original_report=copy.deepcopy(report)
+   for case in [dict(WebCaseIdInCRM='synthetic'),dict(CaseIdInCRM='',WebCaseIdInCRM='synthetic'),
+                dict(CaseIdInCRM='   ',WebCaseIdInCRM='synthetic'),dict(CaseIdInCRM=zero,WebCaseIdInCRM=zero)]:
+    record['case']=case
+    report.update(web_case_id=case.get('WebCaseIdInCRM'),municipal_case_id=case.get('CaseIdInCRM'))
+    (root/'api-trials'/f'{sha}.aesgcm').write_bytes(encrypt_record(record,pw))
+    (folder/'accepted-claim.json').write_text(json.dumps(record));(folder/'report.json').write_text(json.dumps(report))
+    with self.subTest(case=case),self.assertRaisesRegex(ValueError,'accepted archive effect binding differs'):scan_now()
+   record['case']=dict(CaseIdInCRM=zero,WebCaseIdInCRM='synthetic-web')
+   report.update(web_case_id='synthetic-web',municipal_case_id=zero)
+   (root/'api-trials'/f'{sha}.aesgcm').write_bytes(encrypt_record(record,pw))
+   (folder/'accepted-claim.json').write_text(json.dumps(record));(folder/'report.json').write_text(json.dumps(report))
+   self.assertFalse(scan_now()['sameIssueHeld'])
+   record.clear();record.update(original_record);report.clear();report.update(original_report)
+   (root/'api-trials'/f'{sha}.aesgcm').write_bytes(encrypt_record(record,pw))
+   (folder/'accepted-claim.json').write_text(json.dumps(record));(folder/'report.json').write_text(json.dumps(report))
    (folder/'receipt.json').write_text(json.dumps(record))
    with self.assertRaisesRegex(ValueError,'ambiguous'):scan_now()
    (folder/'receipt.json').unlink();(folder/'unknown.json').write_text(json.dumps(dict(original_sha256=sha)))
