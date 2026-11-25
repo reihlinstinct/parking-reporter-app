@@ -1,0 +1,306 @@
+"""Synthetic source/workflow contracts. No network, dispatch or live worker."""
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+import approved_batch_worker as w
+
+
+class SourceTest(unittest.TestCase):
+    def setUp(self):
+        self.now=datetime(2026,11,21,16,tzinfo=timezone.utc)
+        self.env=dict(GITHUB_REPOSITORY=w.REPOSITORY,GITHUB_REPOSITORY_ID=w.REPOSITORY_ID,
+                      GITHUB_ACTOR_ID=w.OWNER_ID,GITHUB_TRIGGERING_ACTOR='reihlinstinct',
+                      GITHUB_REF='refs/heads/main',GITHUB_EVENT_NAME='workflow_dispatch',GITHUB_RUN_ATTEMPT='1',
+                      GITHUB_SHA='a'*40,BATCH_CONFIRM='FILE_APPROVED_BATCH_ONCE',TRIAL_OTHER_WRITERS_FENCED='CONFIRMED',
+                      SUBMISSION_EXPIRES_AT=(self.now+timedelta(hours=1)).isoformat(),
+                      BATCH_PRIVATE_REF='b'*40,BATCH_PRIVATE_PATH='batches/synthetic/input.zip.enc',
+                      BATCH_APPROVED_OUTER_SHA256='c'*64)
+        self.checks=[dict(name=n,status='completed',conclusion='success') for n in w.REQUIRED_CHECKS]
+
+    def guard(self,changes=None,checks=None,head=None,total=None):
+        rows=self.checks if checks is None else checks
+        def read(path,env):
+            if path=='/git/ref/heads/main':return {'object':{'sha':head or 'a'*40}}
+            return dict(total_count=len(rows) if total is None else total,check_runs=rows)
+        original=w.pin_inputs
+        with patch.object(w,'pin_inputs',side_effect=lambda e:original(e,self.now)):
+            w.source_guard(dict(self.env,**(changes or {})),read)
+
+    def test_main_new_owner_dispatch_requires_exact_green_source_no_branch_or_pr(self):self.guard()
+
+    def test_issue_dispatch_keeps_main_source_and_writer_fence(self):
+        self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE'})
+        with self.assertRaises(ValueError):self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE','TRIAL_OTHER_WRITERS_FENCED':'NO'})
+        with self.assertRaises(ValueError):self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE','GITHUB_REF':'refs/heads/feature'})
+
+    def test_fork_pr_mirror_rerun_wrong_actor_and_unfenced_refused(self):
+        for k,v in [('GITHUB_REPOSITORY','other/fork'),('GITHUB_REPOSITORY_ID','other'),
+                    ('GITHUB_EVENT_NAME','pull_request'),('GITHUB_EVENT_NAME','workflow_run'),
+                    ('GITHUB_REF','refs/heads/submission/abc'),('GITHUB_RUN_ATTEMPT','2'),
+                    ('GITHUB_ACTOR_ID','other'),('GITHUB_TRIGGERING_ACTOR','other'),
+                    ('BATCH_CONFIRM','FILE_ONE_APPROVED_CASE'),('TRIAL_OTHER_WRITERS_FENCED','NO')]:
+            with self.assertRaises(ValueError):self.guard({k:v})
+
+    def test_expiry_mutable_ref_path_and_digest_refused(self):
+        for k,v in [('SUBMISSION_EXPIRES_AT',self.now.isoformat()),
+                    ('SUBMISSION_EXPIRES_AT',(self.now+timedelta(hours=7)).isoformat()),
+                    ('SUBMISSION_EXPIRES_AT','2026-11-21T17:00:00'),
+                    ('BATCH_PRIVATE_REF','main'),('BATCH_PRIVATE_PATH','../input.zip.enc'),
+                    ('BATCH_PRIVATE_PATH','batches/x/input.zip'),('BATCH_APPROVED_OUTER_SHA256','wrong')]:
+            with self.assertRaises(ValueError):self.guard({k:v})
+
+    def test_red_missing_pending_truncated_or_stale_source_refused(self):
+        for kwargs in [dict(head='b'*40),dict(checks=self.checks[:-1]),dict(total=101),
+                       dict(checks=self.checks+[dict(name='other',status='in_progress',conclusion=None)]),
+                       dict(checks=self.checks+[dict(name='other',status='completed',conclusion='failure')])]:
+            with self.assertRaises(ValueError):self.guard(**kwargs)
+
+    def test_running_own_checks_do_not_deadlock(self):
+        self.guard(checks=self.checks+[dict(name=n,status='in_progress',conclusion=None)
+                                      for n in ('batch-source','submit-batch')])
+
+    def test_default_off_main_only_workflow_shared_writer_and_encrypted_cleanup(self):
+        # Text checks avoid an unpinned YAML test dependency.
+        text=(Path(__file__).resolve().parents[1]/'.github/workflows/approved-case-batch.yml').read_text()
+        for marker in ("vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1'",
+                       "github.ref == 'refs/heads/main'",'github.run_attempt == 1',
+                       'group: live-emulator-e2e','cancel-in-progress: false','environment: submission-no-review',
+                       'approved_batch_worker.py --source-only','approved_batch_worker.py',
+                       'up-bounded','if: always()','approved-case-batch-evidence.tgz.enc',
+                       'rm -rf /tmp/approved-case-batch','shred -u /tmp/approved-case-batch-evidence.tgz'):
+            self.assertIn(marker,text)
+        for refused in ('pull_request:','workflow_run:','original_sha256:','json_sha256:','outgoing_sha256:'):
+            self.assertNotIn(refused,text)
+        self.assertEqual(text.count('workflow_dispatch:'),1)
+
+
+class WorkerTest(unittest.TestCase):
+    def test_identity_is_handed_only_to_bridge_removed_before_other_subprocesses(self):
+        import contextlib, io
+        canary='synthetic-private-identity-canary'
+        env=dict(PATH='/synthetic/bin',JAVA_HOME='/synthetic/java',REPORTER_ID_NUMBER=canary,
+                 REPORTER_EMAIL=canary,J106_APP_PASSWORD=canary,TRIAL_DATA_KEY='synthetic-key',
+                 BATCH_PRIVATE_CONTENTS_TOKEN='synthetic-token',GITHUB_TOKEN='synthetic-github')
+        public=io.StringIO()
+        with contextlib.redirect_stdout(public),contextlib.redirect_stderr(public):
+            child=w.take_bridge_identity(env)
+        for key in ('REPORTER_ID_NUMBER','REPORTER_EMAIL','J106_APP_PASSWORD'):
+            self.assertEqual(child[key],canary);self.assertNotIn(key,env)
+        for key in ('TRIAL_DATA_KEY','BATCH_PRIVATE_CONTENTS_TOKEN','GITHUB_TOKEN'):
+            self.assertNotIn(key,child)
+        self.assertNotIn(canary,public.getvalue())
+        source=Path(w.__file__).read_text()
+        self.assertLess(source.index('child = take_bridge_identity(env)'),source.index("subprocess.run(['openssl'"))
+        self.assertLess(source.index('child = take_bridge_identity(env)'),source.index('snapshots = history_snapshot('))
+        self.assertNotIn("'REPORTER_ID_NUMBER'",source)
+        bridge=(Path(__file__).resolve().parents[1]/'app/src/test/java/io/github/reihlinstinct/reporter/municipal/ApprovedCaseBatchBridge.kt').read_text()
+        self.assertNotIn('response.body',bridge)  # An echo cannot put reporter identity into diagnostics.
+        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/approved-case-batch.yml').read_text()
+        self.assertEqual(workflow.count('REPORTER_ID_NUMBER:'),1)
+        self.assertEqual(workflow.count('secrets.REPORTER_ID_NUMBER'),1)
+        self.assertNotIn('set -x',workflow)
+        upload=workflow.split('uses: actions/upload-artifact@',1)[1]
+        self.assertIn('path: /tmp/approved-case-batch-evidence.tgz.enc',upload)
+        self.assertNotIn('path: /tmp/approved-case-batch\n',upload)
+
+    def test_inactive_main_refuses_before_private_staging_or_any_transport(self):
+        with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,{},clear=True), \
+             patch.object(w,'source_guard') as guard, patch.object(w,'history_snapshot') as snapshot:
+            self.assertEqual(w.main(),1)
+            guard.assert_not_called();snapshot.assert_not_called()
+
+    def test_private_git_fetch_has_fixed_url_no_checkout_no_inherited_secrets(self):
+        import tempfile, io, json
+        env=dict(PATH='/synthetic/bin',BATCH_PRIVATE_CONTENTS_TOKEN='synthetic-token',UNRELATED_SECRET='do-not-inherit')
+        tree=dict(truncated=False, tree=[dict(path='reports/synthetic/report.json', mode='100644',type='blob',sha='c'*40,size=100),
+                                       dict(path='reports/synthetic/old.jpg',mode='100644',type='blob',sha='d'*40,size=25000000)])
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(w.subprocess,'run') as execute, patch.object(w.urllib.request,'build_opener') as opener:
+            opener.return_value.open.side_effect=lambda *a,**k:io.BytesIO(json.dumps(tree).encode())
+            result=w.history_snapshot(Path(directory),env,['a'*40,'b'*40],{})
+            self.assertEqual(len(result),2)
+            self.assertEqual(execute.call_count,2)
+            command=execute.call_args_list[1].args[0]
+            self.assertEqual(command[-1],'https://github.com/reihlinstinct/parking-reports.git')
+            self.assertEqual(execute.call_args_list[1].kwargs['input'],('c'*40+'\n').encode())
+            self.assertNotIn('checkout',command)
+            child=execute.call_args_list[1].kwargs['env']
+            self.assertNotIn('UNRELATED_SECRET',child)
+            self.assertNotIn('synthetic-token',' '.join(command))
+            self.assertEqual(child['GIT_CONFIG_VALUE_1'],'false')
+            self.assertEqual(child['GIT_CONFIG_VALUE_2'],'')
+            self.assertEqual(child['GIT_TERMINAL_PROMPT'],'0')
+
+
+
+class ReceiptPreservationTest(unittest.TestCase):
+    """Worker-level: completed receipts persist in result.json.enc even when a later case stops."""
+
+    def decrypt(self, blob, password):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+        from cryptography.hazmat.primitives import hashes
+        self.assertEqual(blob[:13], b'api-trial-v1\x00')
+        salt, nonce, body = blob[13:29], blob[29:41], blob[41:]
+        key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt,
+                         iterations=200000).derive(password)
+        import json as js
+        return js.loads(AESGCM(key).decrypt(nonce, body, b'api-trial-record-v1'))
+
+    def test_completed_receipts_survive_an_uncertain_later_case(self):
+        import tempfile
+        from pathlib import Path
+        import test_approved_report_batch as tb
+        password = b'synthetic-password-16'
+        ports = tb.Ports(fail_create_at=2)  # case 1 completes; case 2 create is uncertain
+        items = [tb.case(1, '1280', 2)[0], tb.case(2, '1072', 1)[0]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(ValueError):
+                w.run_general_preserving_receipts(root, items, ports, ports.claim,
+                                                  ports.reconcile, ports.guard, 'synthetic-run', password)
+            # The exception propagates, which is what makes main() print the fixed stop line.
+            receipt = self.decrypt((root/'result.json.enc').read_bytes(), password)
+        reports = receipt['reports']
+        self.assertEqual(len(reports), 1)  # exactly the completed case, never the uncertain one
+        self.assertEqual(reports[0]['state'], 'complete')
+        self.assertEqual(reports[0]['manifest']['report']['reportId'], 'case1')
+        self.assertTrue(all(r['state'] != 'complete' for r in ports.saved[tb.case(2, '1072', 1)[0]['originals'][0]['sha256']]))
+
+
+class HistoryReadinessTest(unittest.TestCase):
+    def test_private_fence_tree_refuses_truncation_before_comparison(self):
+        import io,json
+        tree=dict(truncated=True,tree=[dict(path='synthetic',mode='100644',type='blob',sha='a'*40)])
+        with patch.object(w,'private_heads',return_value=['b'*40,'c'*40]), patch.object(w.urllib.request,'build_opener') as opener:
+            opener.return_value.open.side_effect=lambda *a,**k:io.BytesIO(json.dumps(tree).encode())
+            with self.assertRaisesRegex(ValueError,'history metadata refused'):
+                w.private_trees(dict(BATCH_PRIVATE_CONTENTS_TOKEN='synthetic'))
+
+    def parse(self, raw):
+        import contextlib,io
+        out=io.StringIO()
+        with contextlib.redirect_stdout(out):result=w.bounded_history_tree(raw)
+        return result,out.getvalue()
+
+    def test_exact_entry_and_byte_boundaries_and_count_only_visibility(self):
+        import json
+        raw=json.dumps(dict(truncated=False,tree=[{}]*50000)).encode()
+        result,log=self.parse(raw)
+        self.assertEqual(len(result['tree']),50000)
+        self.assertIn('entries=50000',log)
+        small=json.dumps(dict(truncated=False,tree=[dict(path='synthetic-private-path-canary')])).encode()
+        padded=small+b' '*(8*1024*1024-len(small))
+        self.assertEqual(len(self.parse(padded)[0]['tree']),1)
+        self.assertNotIn('synthetic-private-path-canary',self.parse(small)[1])
+        self.assertIn('maxBytes=8388608 maxEntries=50000',log)
+        with self.assertRaises(ValueError):self.parse(padded+b' ')
+
+    def test_truncated_empty_wrong_shape_and_over_entry_limit_refuse(self):
+        import json
+        for tree in [dict(truncated=True,tree=[{}]),dict(truncated=False,tree=[]),
+                     dict(truncated=False,tree=[{}]*50001),dict(truncated=False,tree={}),[],{}]:
+            with self.subTest(shape=type(tree).__name__),self.assertRaises(ValueError):self.parse(json.dumps(tree).encode())
+
+    def test_refusals_emit_only_fixed_identifier_free_reason_tokens(self):
+        import contextlib, io, json
+        canary='private-path-identity-canary'
+        cases=[(b' '*(8*1024*1024+1),'BYTE_LIMIT'),
+               (json.dumps(dict(truncated=True,tree=[dict(path=canary)])).encode(),'TRUNCATED'),
+               (json.dumps(dict(truncated=False,tree=[{}]*50001)).encode(),'ENTRY_LIMIT'),
+               (json.dumps(dict(truncated=False,tree=[])).encode(),'EMPTY_TREE'),
+               (json.dumps(dict(truncated=False,tree=canary)).encode(),'INVALID_SHAPE'),
+               (('{'+canary).encode(),'INVALID_JSON')]
+        for raw,token in cases:
+            out=io.StringIO()
+            with self.subTest(reason=token),contextlib.redirect_stdout(out),self.assertRaises(ValueError) as error:
+                w.bounded_history_tree(raw)
+            self.assertEqual(out.getvalue(),'APPROVED_BATCH_HISTORY_REFUSED reason='+token+'\n')
+            self.assertNotIn(canary,str(error.exception))
+            self.assertNotIn(canary,out.getvalue())
+
+    def test_decoder_recursion_failure_is_constant_and_runtime_independent(self):
+        import contextlib, io
+        canary='private-path-identity-canary'
+        out=io.StringIO()
+        with patch.object(w.json,'loads',side_effect=RecursionError(canary)),contextlib.redirect_stdout(out),self.assertRaises(ValueError) as error:
+            w.bounded_history_tree(b'{}')
+        self.assertEqual(out.getvalue(),'APPROVED_BATCH_HISTORY_REFUSED reason=INVALID_JSON\n')
+        self.assertNotIn(canary,str(error.exception))
+        self.assertNotIn(canary,out.getvalue())
+
+    def test_actual_deep_json_refuses_without_assuming_python_decoder_depth(self):
+        import contextlib, io
+        raw=b'['*2000+b'"private-depth-canary"'+b']'*2000
+        out=io.StringIO()
+        with contextlib.redirect_stdout(out),self.assertRaises(ValueError) as error:
+            w.bounded_history_tree(raw)
+        # Python decoder recursion limits differ by version. If decoding succeeds,
+        # the root list is still invalid; either route must refuse without input.
+        self.assertIn(out.getvalue(),['APPROVED_BATCH_HISTORY_REFUSED reason=INVALID_JSON\n',
+                                     'APPROVED_BATCH_HISTORY_REFUSED reason=INVALID_SHAPE\n'])
+        self.assertNotIn('private-depth-canary',str(error.exception))
+
+
+
+class PrebridgeDiagnosticsTest(unittest.TestCase):
+    def test_pending_source_is_identified_without_routes_or_retry(self):
+        import contextlib, io
+        from unittest.mock import Mock
+        error = w.diagnostics.SourcePending('synthetic secret must not appear')
+        error.token, error.detail = 'CHECKS_PENDING', 'pending=1 names=gate'
+        source, routes = Mock(side_effect=error), Mock()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(w.diagnostics.SourcePending):
+            w.admission_guard(source, routes)
+        self.assertEqual(output.getvalue(), 'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=CHECKS_PENDING pending=1 names=gate\n')
+        source.assert_called_once_with(); routes.assert_not_called()
+
+    def test_route_exception_is_private_and_propagates_without_retry(self):
+        import contextlib, io
+        from unittest.mock import Mock
+        source, routes = Mock(), Mock(side_effect=RuntimeError('synthetic transport secret'))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(RuntimeError):
+            w.admission_guard(source, routes)
+        self.assertEqual(output.getvalue(), 'APPROVED_BATCH_GUARD_ROUTE_REFUSED reason=ROUTE_CHECK_FAILED\n')
+        source.assert_called_once_with(); routes.assert_called_once_with()
+
+    def test_success_keeps_both_checks_and_no_output(self):
+        import contextlib, io
+        from unittest.mock import Mock
+        source, routes = Mock(), Mock()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output): w.admission_guard(source, routes)
+        self.assertEqual(output.getvalue(), '')
+        source.assert_called_once_with(); routes.assert_called_once_with()
+
+
+class SharedWorkerIntegrationTest(unittest.TestCase):
+    def test_worker_passes_validated_groups_through_staging_and_execution(self):
+        source=Path(w.__file__).read_text()
+        self.assertIn('manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package', source)
+        self.assertIn('general_batch.stage_photos(root, manifests, outgoing, groups=groups)', source)
+        self.assertIn("reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)", source)
+        workflow=(Path(w.__file__).resolve().parents[1]/'.github/workflows/api-bridge.yml').read_text()
+        self.assertIn("'scripts/shared_original_claim.py'", workflow)
+
+    def test_worker_preserves_first_shared_receipt_and_uncertain_second(self):
+        import tempfile
+        import test_approved_report_batch as tb
+        import approved_report_batch as batch
+        password=b'synthetic-test-password'
+        ports=tb.Ports(fail_create_at=2)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                w.run_general_preserving_receipts(Path(directory), [c[0] for c in tb.shared_batch()], ports, ports.claim,
+                    ports.reconcile, ports.guard, 'synthetic-run', password, groups=tb.shared_groups())
+            receipt=ReceiptPreservationTest().decrypt((Path(directory)/'result.json.enc').read_bytes(),password)
+        self.assertEqual(len(receipt['reports']),1)
+        self.assertEqual(receipt['reports'][0]['state'],'complete')
+        aggregate=ports.saved[tb.SHARED_SHA][-1]
+        self.assertEqual(aggregate['cases'][tb.shared_batch()[0][0]['report']['reportId']]['state'],'complete')
+        self.assertEqual(aggregate['cases'][tb.shared_batch()[1][0]['report']['reportId']]['state'],'creating')
+
+if __name__=='__main__':unittest.main()

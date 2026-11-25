@@ -32,7 +32,7 @@ def pin_inputs(env, now=None):
          env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
-    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE'} and
+    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE'} and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'batch approval or fence refused')
     need(re.fullmatch('[0-9a-f]{40}', env.get('GITHUB_SHA', '')), 'batch source SHA refused')
     expiry = datetime.fromisoformat(env.get('SUBMISSION_EXPIRES_AT', ''))
@@ -135,9 +135,11 @@ def history_snapshot(root, env, heads, photo_oids):
         request = urllib.request.Request('https://api.github.com/repos/reihlinstinct/parking-reports/git/trees/'+sha+'?recursive=1',
             headers={'Authorization':'Bearer '+env['BATCH_PRIVATE_CONTENTS_TOKEN'],
                      'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-            raw = response.read(8*1024*1024+1)
-        tree = bounded_history_tree(raw)
+        from private_tree_read import read_complete_tree
+        def fetch_tree():
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+                return response.read(8*1024*1024+1)
+        tree = read_complete_tree(fetch_tree, bounded_history_tree)
         snapshot = Snapshot.__new__(Snapshot)
         snapshot.repo, snapshot.commit, snapshot.entries = str(destination), sha, {}
         for row in tree['tree']:
@@ -154,7 +156,7 @@ def history_snapshot(root, env, heads, photo_oids):
     for snapshot in snapshots:
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             scope = path.startswith(SCOPES)
-            claim = path.startswith('api-trials/') and path.endswith('.aesgcm')
+            claim = path.startswith(('api-trials/','api-issues/')) and path.endswith('.aesgcm')
             document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
             photo = scope and path.lower().endswith(PHOTOS) and oid in wanted
             if not (claim or document or photo): continue
@@ -163,14 +165,73 @@ def history_snapshot(root, env, heads, photo_oids):
             if oid not in objects:
                 objects.add(oid); size_total += size
     need(size_total <= MAX_TOTAL, 'history capacity refused')
-    # Fetch all needed reachable blobs in ONE bounded Git request, not one
-    # network call per old photograph or JSON. Never fetch unrelated media.
+    # Fetch canonical documents and current-photo candidates first. Folder validation
+    # can require additional authenticated photos, inventoried below before scanning.
     need(all(re.fullmatch('[0-9a-f]{40}', oid) for oid in objects), 'history object identity refused')
     subprocess.run(['git','-C',str(destination),'fetch','--no-tags','--stdin',
                     'https://github.com/reihlinstinct/parking-reports.git'],
                    input=('\n'.join(sorted(objects))+'\n').encode(), env=child, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+    # A matching JSON alias can make its entire report folder relevant even when
+    # the requested photo itself was not archived. Mirror the scanner's relevance
+    # rule, then fetch all recognized sibling photos in one additional bounded batch.
+    from issue_history_snapshot import contains
+    from pathlib import PurePosixPath
+    from live_batch_input import no_duplicates
+    if env.get('BATCH_CONFIRM') != 'FILE_APPROVED_ISSUE_BATCH_ONCE' or not photo_oids: return snapshots
+    folders = set()
+    for index, snapshot in enumerate(snapshots):
+        for path, (_, _, oid, _) in snapshot.entries.items():
+            scope = path.startswith(SCOPES)
+            document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
+            photo = scope and path.lower().endswith(PHOTOS) and oid in wanted
+            hit = photo
+            if document:
+                value = json.loads(snapshot.read(path, 1024*1024), object_pairs_hook=no_duplicates,
+                    parse_constant=lambda _: (_ for _ in ()).throw(ValueError('invalid history')))
+                hit = contains(value, set(photo_oids))
+            if hit:
+                parent = PurePosixPath(path).parent
+                if str(parent).startswith('reports/') and len(parent.parts) == 2:
+                    folders.add((index, parent))
+    additional = set()
+    for index, parent in folders:
+        for path, (mode, kind, oid, size) in snapshots[index].entries.items():
+            if PurePosixPath(path).parent != parent or not path.lower().endswith(PHOTOS): continue
+            need(mode in ('100644', '100755') and kind == 'blob' and 0 <= size <= 25*1024*1024,
+                 'historical object refused')
+            if oid not in objects:
+                objects.add(oid); additional.add(oid); size_total += size
+    need(size_total <= MAX_TOTAL, 'history capacity refused')
+    if additional:
+        subprocess.run(['git','-C',str(destination),'fetch','--no-tags','--stdin',
+                        'https://github.com/reihlinstinct/parking-reports.git'],
+                       input=('\n'.join(sorted(additional))+'\n').encode(), env=child, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
     return snapshots
+
+
+def private_trees(env):
+    """Read both complete current trees. Caller compares exact path/object identities."""
+    result=[]
+    for sha in private_heads(env):
+        request=urllib.request.Request('https://api.github.com/repos/reihlinstinct/parking-reports/git/trees/'+sha+'?recursive=1',
+            headers={'Authorization':'Bearer '+env['BATCH_PRIVATE_CONTENTS_TOKEN'],
+                     'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+        from private_tree_read import read_complete_tree
+        def fetch_tree():
+            with urllib.request.build_opener(NoRedirect()).open(request,timeout=45) as response:
+                return response.read(8*1024*1024+1)
+        tree=read_complete_tree(fetch_tree,bounded_history_tree);rows={}
+        for row in tree['tree']:
+            if row['type']=='tree':continue
+            need(row['mode'] in ('100644','100755') and row['type']=='blob' and
+                 isinstance(row['path'],str) and row['path'] not in rows and
+                 re.fullmatch('[0-9a-f]{40}',row['sha']),'private tree object refused')
+            rows[row['path']]=row['sha']
+        result.append(rows)
+    return result
+
 
 
 def run_general_preserving_receipts(root, manifests, adapter, claim_factory, reconcile, guard,
@@ -251,8 +312,18 @@ def main():
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         phase = 'PACKAGE'
+        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE'
         general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
-        if general:
+        if issue:
+            from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
+            import approved_report_batch as general_batch
+            manifests,outgoing,trials,photo_oids,issue_approvals=validate_issue_package(root/'input.zip')
+            if env.get('BATCH_SOURCE_POLICY') == 'stable-issue-v1':
+                need(len(manifests) == 1 and len(manifests[0]['originals']) == 1 and
+                     manifests[0]['report']['subjectCode'] == '1280' and
+                     len(manifests[0]['report']['photos']) == 1, 'single approved infrastructure case required')
+            stage_issue_photos(root,manifests,outgoing)
+        elif general:
             # General route: any known numeric category, one or more photos per case.
             import approved_report_batch as general_batch
             manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package(root/'input.zip')
@@ -266,7 +337,13 @@ def main():
         snapshots = history_snapshot(root, env, heads, photo_oids)
         phase = 'HISTORY_RECONCILE'
         password = env['TRIAL_DATA_KEY'].encode()
-        history = reconcile(snapshots, trials, password, photo_oids)
+        if issue:
+            # Recomputed again by the controller. No new seed or silent acknowledgment.
+            from issue_key_derivation import identity_key
+            issue_seed=identity_key(password)
+            history=dict(archiveCommit=heads[0],ledgerCommit=heads[1],issueMode=True)
+        else:
+            history = reconcile(snapshots, trials, password, photo_oids)
         need(private_heads(env) == heads, 'private history moved during scan')
         phase = 'HISTORY_PERSIST'
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
@@ -297,18 +374,29 @@ def main():
             need(approved == trials and private_heads(env) == heads, 'batch history changed before reservation')
 
         guard()
-        child.update(BATCH_CASES_AUTHORIZED='APPROVED_REPORTS_ONCE' if general else 'APPROVED_CASES_ONCE',
+        child.update(BATCH_CASES_AUTHORIZED='APPROVED_REPORTS_ONCE' if general or issue else 'APPROVED_CASES_ONCE',
                      BATCH_PRIVATE_ROOT=str(root))
         phase = 'BRIDGE_SETUP'
         cp = Path('app/build/batch-bridge/classpath.txt').read_text().strip()
         need(bool(cp), 'batch production bridge unavailable')
         from live_batch_hybrid import BridgeAdapter
         with (root/'bridge-private.stderr').open('wb') as error:
-            bridge_class = 'ApprovedReportBatchBridge' if general else 'ApprovedCaseBatchBridge'
+            bridge_class = 'ApprovedReportBatchBridge' if general or issue else 'ApprovedCaseBatchBridge'
             adapter = BridgeAdapter(['java','-cp',cp,'io.github.reihlinstinct.reporter.municipal.'+bridge_class],child,error)
             claims = lambda original: PrivateTrialClaim(original,env['BATCH_PRIVATE_CONTENTS_TOKEN'],password)
             phase = 'CONTROLLER'
-            if general:
+            if issue:
+                from ci_issue_batch import execute as execute_issues
+                done=[]
+                try:
+                    result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
+                        photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
+                        token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
+                        current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done)
+                    need(result['outcome']=='complete','conscious issue warning acknowledgment required')
+                finally:
+                    (root/'result.json.enc').write_bytes(encrypt_record({'reports':done},password))
+            elif general:
                 run_general_preserving_receipts(root, manifests, adapter, claims,
                                                 reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)
             else:
