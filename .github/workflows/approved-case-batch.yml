@@ -2,6 +2,11 @@ name: Approved multi-case batch, one main-only run (default off)
 'on':
   workflow_dispatch:
     inputs:
+      diagnostic_only:
+        description: Read/decrypt/validate/history only, no bridge, claims or municipal calls
+        required: false
+        default: false
+        type: boolean
       source_policy:
         description: current or explicit stable-recovery-v1
         required: false
@@ -53,6 +58,7 @@ jobs:
     - name: Verify new owner dispatch, exact green main and immutable batch pins before execution secrets
       env:
         BATCH_SOURCE_POLICY: ${{ inputs.source_policy }}
+        BATCH_DIAGNOSTIC_ONLY: ${{ inputs.diagnostic_only && 'PREPARE_NO_EFFECTS' || '' }}
         GITHUB_TOKEN: ${{ github.token }}
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
@@ -97,6 +103,7 @@ jobs:
 
         '
     - name: Mandatory VPN before any municipal request
+      if: ${{ !inputs.diagnostic_only }}
       env:
         VPN_L2TP_SERVER: ${{ secrets.VPN_L2TP_SERVER }}
         VPN_L2TP_PSK: ${{ secrets.VPN_L2TP_PSK }}
@@ -107,6 +114,7 @@ jobs:
     - name: File the approved encrypted batch sequentially, with all originals reserved first
       env:
         BATCH_SOURCE_POLICY: ${{ inputs.source_policy }}
+        BATCH_DIAGNOSTIC_ONLY: ${{ inputs.diagnostic_only && 'PREPARE_NO_EFFECTS' || '' }}
         GITHUB_TOKEN: ${{ github.token }}
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}

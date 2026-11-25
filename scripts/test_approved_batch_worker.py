@@ -322,6 +322,33 @@ class SafeFailureTest(unittest.TestCase):
             error=urllib.error.HTTPError('https://example.invalid',code,'private',{},None)
             self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason=INTERNAL'))
 
+    def test_diagnostic_main_stops_before_bridge_claim_or_municipal_import(self):
+        import contextlib,io,tempfile,fetch_live_batch
+        import approved_report_batch
+        out=io.StringIO()
+        previous_umask=w.os.umask(0o077);self.addCleanup(w.os.umask,previous_umask)
+        with tempfile.TemporaryDirectory() as directory:
+            real_path=Path
+            def path(value):
+                return real_path(directory)/'root' if str(value)=='/tmp/approved-case-batch' else real_path(value)
+            with patch.object(w,'Path',side_effect=path),patch.object(w.sys,'argv',['worker']), \
+                 patch.dict(w.os.environ,{'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1',
+                    'BATCH_CONFIRM':'FILE_APPROVED_REPORT_BATCH_ONCE','TRIAL_DATA_KEY':'synthetic',
+                    'BATCH_DIAGNOSTIC_ONLY':'PREPARE_NO_EFFECTS'}), \
+                 patch.object(w,'source_guard'),patch.object(w,'take_bridge_identity',return_value={}), \
+                 patch.object(fetch_live_batch,'stage'),patch.object(w.subprocess,'run'), \
+                 patch.object(approved_report_batch,'validate_batch_package',return_value=([],[],[],[],[])), \
+                 patch.object(approved_report_batch,'stage_photos'),patch.object(w,'private_heads',return_value=['a','b']), \
+                 patch.object(w,'history_snapshot',return_value=[]),patch.object(w,'reconcile',return_value={}), \
+                 patch.object(w,'encrypt_record',return_value=b'synthetic'), \
+                 patch.object(w,'admission_guard') as admission,patch.object(w,'PrivateTrialClaim') as claim, \
+                 contextlib.redirect_stdout(out):
+                self.assertEqual(w.main(),0)
+                claim.assert_not_called();admission.assert_not_called()
+                # No bridge classpath read, municipal module import or bridge startup reached.
+            self.assertFalse((real_path(directory)/'root'/'bridge-private.stderr').exists())
+        self.assertIn('APPROVED_BATCH_DIAGNOSTIC_COMPLETE_NO_EFFECTS',out.getvalue())
+
     def test_main_fetch_failure_reports_phase_before_any_bridge_or_claim(self):
         import contextlib,io,tempfile,fetch_live_batch
         public=io.StringIO()

@@ -270,6 +270,9 @@ def main():
         need(private_heads(env) == heads, 'private history moved during scan')
         phase = 'HISTORY_PERSIST'
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
+        if env.get('BATCH_DIAGNOSTIC_ONLY') == 'PREPARE_NO_EFFECTS':
+            print('APPROVED_BATCH_DIAGNOSTIC_COMPLETE_NO_EFFECTS')
+            return 0
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from trial.l2tp import verify_municipal_routes
 

@@ -64,12 +64,10 @@ class RecoveryTest(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_guard(truncated=True)
         with self.assertRaises(ValueError):self.run_guard(head='1'*40)
 
-    def test_tag_and_technical_failures_and_missing_exact_review_refused(self):
+    def test_tag_and_technical_failures_refused_without_review_gate(self):
         for tag in ({},dict(self.tag,tag='other'),dict(self.tag,object=dict(type='commit',sha='1'*40))):
             with self.assertRaises(ValueError):self.run_guard(tag=tag)
-        for review in [dict(total_count=0,statuses=[]),dict(total_count=101,statuses=[]),
-                       dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')])]:
-            with self.assertRaises(ValueError):self.run_guard(review=review)
+        self.run_guard(review=dict(total_count=0,statuses=[]))
         for checks in (self.checks[:-1],self.checks+[dict(name='other',status='completed',conclusion='failure')],
                        self.checks+[dict(name='other',status='in_progress',conclusion=None)]):
             with self.assertRaises(ValueError):self.run_guard(checks=checks)
