@@ -165,7 +165,8 @@ class MultiReportSubmissionDeviceTest {
         }
     }
 
-    private fun completeOneReport(stableId: String, plate: String, text: String) {
+    private fun completeOneReport(stableId: String, plate: String?, text: String,
+                                  category: String = "חניה על המדרכה") {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText(stableId.take(8), substring = true).fetchSemanticsNodes().isNotEmpty()
         }
@@ -173,7 +174,7 @@ class MultiReportSubmissionDeviceTest {
         FlowDriver(compose).driveToSaved(FlowFields(
             text = text, plate = plate, address = "רחוב בדיקה 1",
             capturedAtIso = "2026-01-01T12:00:00+02:00", latitude = "31.77", longitude = "35.2137",
-            categoryLabel = "חניה על המדרכה"))
+            categoryLabel = category))
         compose.onNodeWithText("חזור").performScrollTo().performClick()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("דיווח מרובה").fetchSemanticsNodes().isNotEmpty()
@@ -342,17 +343,78 @@ class MultiReportSubmissionDeviceTest {
         }
     }
 
-    private fun awaitJournalStatus(wanted: String, millis: Long = 30_000): BatchJournal {
+    /**
+     * The batch journal this test created, found by content: the journal whose report ids are
+     * exactly this test's own ledger rows. Never "the only file" and never a directory guess.
+     */
+    private fun ownedJournalOrNull(): BatchJournal? {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(context.noBackupFilesDir, "batches")
+        val mine = ownedIds.toSet()
+        if (mine.isEmpty()) return null
+        return dir.listFiles()?.mapNotNull { file ->
+            runCatching { BatchJournalStore.forBatch(dir, file.name.removeSuffix(".json")).load() }.getOrNull()
+        }?.singleOrNull { journal -> journal.reports.map { it.stableId }.toSet() == mine }
+    }
+
+    private fun awaitJournalStatus(wanted: String, millis: Long = 30_000): BatchJournal {
         var last: BatchJournal? = null
         compose.waitUntil(millis) {
-            last = dir.listFiles()?.singleOrNull()?.let {
-                runCatching { BatchJournalStore.forBatch(dir, it.name.removeSuffix(".json")).load() }.getOrNull()
-            }
+            last = ownedJournalOrNull()
             last?.status == wanted
         }
         return requireNotNull(last)
+    }
+
+    /**
+     * Multi-category GUI batch (user's explicit requirement): two photos from the real
+     * multi-share intake, one reviewed in the parking category 1145 with a plate and one in
+     * the plate-less pole/bollard category 1280, sent by ONE send-all through the real
+     * AppShell with a loopback fake transport. Each CreateCase must carry its own subject
+     * code, in journal order. Synthetic only: no municipal call, no extra photos.
+     */
+    @Test fun mixedCategoryBatchSendsEachReportUnderItsOwnSubjectCode() {
+        claimSyntheticPhotos()
+        MockWebServer().apply { start() }.use { server ->
+            enqueueOk(server, "2000-0000001")
+            enqueueOk(server, "2000-0000002")
+            try {
+                launchBatch(settings(), { s ->
+                    OkHttpMunicipalClient.forTesting(server.url("/"),
+                        s.municipalSubscriptionKey, s.municipalUsername, s.municipalPassword)
+                }) { _ -> BatchWriteAuthorizer { _, _, _, _ -> true } }
+                awaitBatchScreen()
+                rememberOwnedRows()
+                assertEquals(2, ownedIds.size)
+                completeOneReport(ownedIds[0], "12345678",
+                    "רכב 12345678 חונה על המדרכה בתרחיש בדיקה סינתטי", "חניה על המדרכה")
+                completeOneReport(ownedIds[1], null,
+                    "מחסום פגום בתרחיש בדיקה סינתטי ללא רכב", "עמוד / מחסום פגום")
+                FlowDriver(compose).screenshot("batch-mixed-category-ready-synthetic.png")
+                compose.onNodeWithTag("batch-send-all").performScrollTo().performClick()
+                val journal = awaitJournalStatus(BatchJournal.COMPLETE)
+                FlowDriver(compose).screenshot("batch-mixed-category-sent-synthetic.png")
+                assertEquals(listOf(BatchReportReceipt.SENT, BatchReportReceipt.SENT),
+                    journal.reports.map { it.status })
+                assertEquals(ownedIds.toList(), journal.reports.map { it.stableId })
+                assertEquals(8, server.requestCount)
+                val requests = (1..8).map { requireNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+                assertEquals(listOf("/Login", "/createupdatecontact", "/CreateCase", "/AddFileToCase",
+                    "/Login", "/createupdatecontact", "/CreateCase", "/AddFileToCase"), requests.map { it.target })
+                assertEquals("1145", JSONObject(requests[2].body!!.utf8()).getString("CaseSubjectCode"))
+                assertEquals("1280", JSONObject(requests[6].body!!.utf8()).getString("CaseSubjectCode"))
+                // Per-report authoritative state files each carry their own case.
+                val context = InstrumentationRegistry.getInstrumentation().targetContext
+                ownedIds.forEachIndexed { index, id ->
+                    val state = requireNotNull(FileSubmissionStateStore.forReport(
+                        File(context.noBackupFilesDir, "submissions"), id).read()) { "missing submission state for a sent report" }
+                    assertEquals("complete", state["status"])
+                    assertEquals("2000-000000${index + 1}", historyIdentifier(state))
+                }
+            } finally {
+                cleanOwnedState()
+            }
+        }
     }
 
     /**
