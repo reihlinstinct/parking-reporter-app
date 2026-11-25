@@ -1,35 +1,35 @@
-# Stable-derived parking recovery
+# Diagnostics-only Stable recovery candidate
 
-This isolated branch is based on the owner-selected successful source
-`2b4814a6f640266dc84e0032744ab778e52aebcc`, designated by immutable annotated
-Stable tag object `3f06abc47e6d4e90090911a3ce2fe6a2c3e50118`.
-It is not a new version of Main and must not be merged over unrelated Main work.
+This is a local preparation candidate, not an activated deployment. It stays based
+on the immutable Stable source and existing isolated recovery source. It must not
+be merged over unrelated Main work or used as authority to retry a filing.
 
-Only the batch workflow, a new admission adapter, its synthetic tests and this
-note differ from Stable. Every other tracked file must have the same Git mode,
-type and blob identity as Stable. The original batch worker, production bridge,
-VPN, dependency locks, report/history validation, reservations and receipt logic
-are unchanged. No new municipal path is introduced.
+Only the existing workflow, adapter, adapter test and this note may differ freely.
+The worker, fetch wrapper and worker test have exact fixed blob identities in the
+adapter, covering only closed phase/reason diagnostics. All other tracked files
+must retain the Stable Git mode, type and blob identity. No newer Main issue mode,
+history algorithm, municipal path, dependency or bridge logic is imported.
 
-The execution commit is a NEW reviewed controller commit, not the Stable tag.
-Both identities are bound: its exact SHA must equal the fixed recovery branch,
-and the full recursive source-tree inventory must differ from the immutable
-Stable source only in the four allowlisted files. Truncated inventories fail.
+This nonmerging submission diagnostic lane does not run a review gate.
+Review remains required before merging changes to Main. Complete green technical
+checks remain mandatory. Owner/manual/first-attempt dispatch, the same fixed branch,
+short aware expiry, encrypted-input pins, writer fence, VPN and private environment
+remain required. Accepted and uncertain claims are never reopened.
 
-The original Main path remains unchanged. Recovery is a separate explicit
-`stable-recovery-v1` choice for general reports only, owner/manual/first-attempt
-only, with the same expiry, encrypted-input pins and writer fence. The adapter
-runs the original worker with only its admission function replaced. Source,
-VPN and history guards still precede reservations and effects and are rechecked
-by the original worker at its existing checkpoints. Accepted or uncertain
-claims are never reopened.
+Before activation, qualify native checks on the exact head and blob pins,
+establish permission for the saved source and admission change, and verify no active writer. Then and only then may the fixed
+saved branch move, without force or environment/credential changes. A separate
+filing decision remains necessary after reconciling prior effects. Main-only
+publication is not evidence that this route has changed.
 
-The owner explicitly exempted this isolated non-merging deployment from
-independent review on 2026-11-24. No review status is claimed or fabricated.
-All required technical checks on the NEW recovery commit remain mandatory.
-Only this workflow's own batch-source and submit-batch rows are excluded, as in
-the existing worker. A previous filing outcome is not used as technical proof.
-No historical-failure exclusion is added.
+CONTROLLER phase is coarse. It cannot establish absence of Create. Claims,
+receipts, artifacts and source ordering remain the reconciliation evidence.
 
-No run may be dispatched merely because this branch or Stable exists. CI provenance, fresh private history, authority, writer fence and final pins
-must first be qualified. This change itself performs no submission.
+The explicit diagnostic_only workflow input selects PREPARE_NO_EFFECTS. It follows
+the same source, identity, encrypted staging, package and history checks, then
+returns before municipal routing imports, bridge startup, reservations or Create.
+It cannot be used as a filing approval. False/absent retains normal existing flow.
+
+This disposable execution branch is submission/stable-diagnostics-four-20261125,
+cut from the diagnostics candidate. The existing green branch is not moved until
+a verified successful filing. The ordinary filing flow uses diagnostic_only=false.

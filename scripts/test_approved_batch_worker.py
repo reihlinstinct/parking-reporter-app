@@ -290,4 +290,87 @@ class SharedWorkerIntegrationTest(unittest.TestCase):
         self.assertEqual(aggregate['cases'][tb.shared_batch()[0][0]['report']['reportId']]['state'],'complete')
         self.assertEqual(aggregate['cases'][tb.shared_batch()[1][0]['report']['reportId']]['state'],'creating')
 
+class SafeFailureTest(unittest.TestCase):
+    def test_closed_phase_and_reason_never_echo_private_error_content(self):
+        import urllib.error, subprocess
+        canary='private-canary@example.invalid/secret-token'
+        errors=[(ValueError(canary),'VALIDATION'),(RuntimeError(canary),'INTERNAL'),
+                (OSError(canary),'LOCAL_IO'),(TimeoutError(canary),'TIMEOUT'),
+                (urllib.error.URLError(canary),'TRANSPORT'),
+                (subprocess.CalledProcessError(1,[canary],output=canary),'SUBPROCESS'),
+                (urllib.error.HTTPError(canary,403,canary,{},None),'HTTP_403')]
+        for phase in sorted(w.BATCH_PHASES):
+            for error,reason in errors:
+                result=w.safe_batch_failure(phase,error)
+                self.assertEqual(result,'APPROVED_BATCH_FAILURE phase='+phase+' reason='+reason)
+                self.assertNotIn(canary,result)
+        self.assertEqual(w.safe_batch_failure(canary,ValueError(canary)),
+                         'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
+
+    def test_fetch_structured_reason_revalidated_and_content_free(self):
+        from fetch_live_batch import BatchFetchFailure
+        for value in ['HTTP_403','HTTP_599','TIMEOUT','TRANSPORT','LOCAL_IO','VALIDATION','INTERNAL']:
+            error=BatchFetchFailure(value)
+            self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason='+value))
+        error=BatchFetchFailure('HTTP_403');error.reason='private-token@example.invalid'
+        self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason=INTERNAL'))
+        self.assertEqual(str(error),'private batch staging failed')
+
+    def test_http_status_is_bounded_and_not_coerced(self):
+        import urllib.error
+        for code in ['403',True,299,600]:
+            error=urllib.error.HTTPError('https://example.invalid',code,'private',{},None)
+            self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason=INTERNAL'))
+
+    def test_diagnostic_main_stops_before_bridge_claim_or_municipal_import(self):
+        import contextlib,io,tempfile,fetch_live_batch
+        import approved_report_batch
+        out=io.StringIO()
+        previous_umask=w.os.umask(0o077);self.addCleanup(w.os.umask,previous_umask)
+        with tempfile.TemporaryDirectory() as directory:
+            real_path=Path
+            def path(value):
+                return real_path(directory)/'root' if str(value)=='/tmp/approved-case-batch' else real_path(value)
+            with patch.object(w,'Path',side_effect=path),patch.object(w.sys,'argv',['worker']), \
+                 patch.dict(w.os.environ,{'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1',
+                    'BATCH_CONFIRM':'FILE_APPROVED_REPORT_BATCH_ONCE','TRIAL_DATA_KEY':'synthetic',
+                    'BATCH_DIAGNOSTIC_ONLY':'PREPARE_NO_EFFECTS'}), \
+                 patch.object(w,'source_guard'),patch.object(w,'take_bridge_identity',return_value={}), \
+                 patch.object(fetch_live_batch,'stage'),patch.object(w.subprocess,'run'), \
+                 patch.object(approved_report_batch,'validate_batch_package',return_value=([],[],[],[],[])), \
+                 patch.object(approved_report_batch,'stage_photos'),patch.object(w,'private_heads',return_value=['a','b']), \
+                 patch.object(w,'history_snapshot',return_value=[]),patch.object(w,'reconcile',return_value={}), \
+                 patch.object(w,'encrypt_record',return_value=b'synthetic'), \
+                 patch.object(w,'admission_guard') as admission,patch.object(w,'PrivateTrialClaim') as claim, \
+                 contextlib.redirect_stdout(out):
+                self.assertEqual(w.main(),0)
+                claim.assert_not_called();admission.assert_not_called()
+                # No bridge classpath read, municipal module import or bridge startup reached.
+            self.assertFalse((real_path(directory)/'root'/'bridge-private.stderr').exists())
+        self.assertIn('APPROVED_BATCH_DIAGNOSTIC_COMPLETE_NO_EFFECTS',out.getvalue())
+
+    def test_main_fetch_failure_reports_phase_before_any_bridge_or_claim(self):
+        import contextlib,io,tempfile,fetch_live_batch
+        public=io.StringIO()
+        previous_umask=w.os.umask(0o077);self.addCleanup(w.os.umask,previous_umask)
+        with tempfile.TemporaryDirectory() as directory:
+            real_path=Path
+            def path(value):
+                return real_path(directory)/'root' if str(value)=='/tmp/approved-case-batch' else real_path(value)
+            with patch.object(w,'Path',side_effect=path),patch.object(w.sys,'argv',['worker']), \
+                 patch.dict(w.os.environ,{'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1',
+                    'BATCH_PRIVATE_REF':'b'*40,'BATCH_PRIVATE_PATH':'batches/synthetic/input.zip.enc',
+                    'BATCH_APPROVED_OUTER_SHA256':'c'*64,'PRIVATE_LOOKUP_READ_TOKEN':'synthetic'}), \
+                 patch.object(w,'source_guard'),patch.object(w,'take_bridge_identity',return_value={}), \
+                 patch.object(fetch_live_batch.urllib.request,'build_opener') as factory, \
+                 patch.object(w,'PrivateTrialClaim') as claim,contextlib.redirect_stdout(public):
+                factory.return_value.open.side_effect=__import__('urllib.error',fromlist=['HTTPError']).HTTPError(
+                    'https://example.invalid/private-token',403,'private-body',{},None)
+                result=w.main()
+                factory.return_value.open.assert_called_once()
+            self.assertEqual(result,1);claim.assert_not_called()
+        self.assertIn('APPROVED_BATCH_FAILURE phase=FETCH reason=HTTP_403',public.getvalue())
+        self.assertNotIn('example.invalid',public.getvalue())
+        self.assertNotIn('private-body',public.getvalue())
+
 if __name__=='__main__':unittest.main()

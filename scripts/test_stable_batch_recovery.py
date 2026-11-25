@@ -23,6 +23,7 @@ class RecoveryTest(unittest.TestCase):
         self.base={'scripts/approved_batch_worker.py':('100644','blob','d'*40),
                    'api-bridge/source':('100644','blob','e'*40)}
         self.current=dict(self.base,**{p:('100644','blob','f'*40) for p in s.ALLOWED})
+        self.current.update({p:('100644','blob',oid) for p,oid in s.DIAGNOSTIC_BLOBS.items()})
 
     def run_guard(self,changes=None,checks=None,current=None,tag=None,review=None,truncated=False,head='a'*40,total=None):
         def read(path,env):
@@ -63,10 +64,9 @@ class RecoveryTest(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_guard(truncated=True)
         with self.assertRaises(ValueError):self.run_guard(head='1'*40)
 
-    def test_tag_and_technical_failures_refused_owner_review_exemption_is_not_pass(self):
+    def test_tag_and_technical_failures_refused_without_review_gate(self):
         for tag in ({},dict(self.tag,tag='other'),dict(self.tag,object=dict(type='commit',sha='1'*40))):
             with self.assertRaises(ValueError):self.run_guard(tag=tag)
-        # Owner exemption is explicit admission policy, not a forged review.
         self.run_guard(review=dict(total_count=0,statuses=[]))
         for checks in (self.checks[:-1],self.checks+[dict(name='other',status='completed',conclusion='failure')],
                        self.checks+[dict(name='other',status='in_progress',conclusion=None)]):

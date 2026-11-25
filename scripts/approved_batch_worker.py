@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import urllib.error
 
 from live_batch_input import need
 import source_diagnostics as diagnostics
@@ -189,30 +190,67 @@ def run_general_preserving_receipts(root, manifests, adapter, claim_factory, rec
         (Path(root)/'result.json.enc').write_bytes(encrypt_record({'reports': done}, password))
 
 
+BATCH_PHASES = frozenset({'INPUTS', 'SOURCE', 'IDENTITY', 'STAGING', 'FETCH', 'DECRYPT',
+    'PACKAGE', 'HISTORY_HEADS', 'HISTORY_SNAPSHOT', 'HISTORY_RECONCILE', 'HISTORY_PERSIST',
+    'ADMISSION_SOURCE', 'ADMISSION_ROUTE', 'RESERVATION_HISTORY', 'BRIDGE_SETUP', 'CONTROLLER'})
+
+
+def safe_batch_failure(phase, error):
+    """Closed diagnostic vocabulary only. No exception text, endpoint or response body."""
+    phase = phase if type(phase) is str and phase in BATCH_PHASES else 'INPUTS'
+    from fetch_live_batch import BatchFetchFailure
+    if type(error) is BatchFetchFailure:
+        # Validate again at the public-output boundary, including mutated objects.
+        value = error.reason
+        reason = value if type(value) is str and (value in {
+            'VALIDATION', 'TIMEOUT', 'TRANSPORT', 'LOCAL_IO', 'INTERNAL'} or
+            re.fullmatch(r'HTTP_[345][0-9]{2}', value)) else 'INTERNAL'
+    elif isinstance(error, urllib.error.HTTPError):
+        status = error.code
+        reason = 'HTTP_' + str(status) if type(status) is int and 300 <= status <= 599 else 'INTERNAL'
+    elif isinstance(error, subprocess.TimeoutExpired) or isinstance(error, TimeoutError):
+        reason = 'TIMEOUT'
+    elif isinstance(error, urllib.error.URLError): reason = 'TRANSPORT'
+    elif isinstance(error, json.JSONDecodeError): reason = 'INVALID_JSON'
+    elif isinstance(error, subprocess.CalledProcessError): reason = 'SUBPROCESS'
+    elif isinstance(error, OSError): reason = 'LOCAL_IO'
+    elif isinstance(error, ValueError): reason = 'VALIDATION'
+    else: reason = 'INTERNAL'
+    return 'APPROVED_BATCH_FAILURE phase=' + phase + ' reason=' + reason
+
+
 def main():
     env = os.environ
     if sys.argv[1:] == ['--source-only']:
+        phase = 'SOURCE'
         try:
             source_guard(env, wait=diagnostics.wait_from_env(env, 90)); print('APPROVED_BATCH_SOURCE_VERIFIED'); return 0
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error)); return 1
     root = Path('/tmp/approved-case-batch')
     adapter = None
+    phase = 'INPUTS'
     try:
         need(not sys.argv[1:], 'batch arguments refused')
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
+        phase = 'SOURCE'
         try:
             source_guard(env, wait=diagnostics.wait_from_env(env, 90))
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
             raise
+        phase = 'IDENTITY'
         child = take_bridge_identity(env)  # Before OpenSSL/Git: identity is JVM-only.
+        phase = 'STAGING'
         os.umask(0o077); root.mkdir(mode=0o700, exist_ok=False)
         from fetch_live_batch import stage
+        phase = 'FETCH'
         stage(root/'input.zip.enc', env=env, encrypted_only=True)
+        phase = 'DECRYPT'
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        phase = 'PACKAGE'
         general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
         if general:
             # General route: any known numeric category, one or more photos per case.
@@ -222,19 +260,38 @@ def main():
         else:
             cases, trials, photos, photo_oids = validate(root/'input.zip')
             stage_photos(root, trials, photos)
+        phase = 'HISTORY_HEADS'
         heads = private_heads(env)
+        phase = 'HISTORY_SNAPSHOT'
         snapshots = history_snapshot(root, env, heads, photo_oids)
+        phase = 'HISTORY_RECONCILE'
         password = env['TRIAL_DATA_KEY'].encode()
         history = reconcile(snapshots, trials, password, photo_oids)
         need(private_heads(env) == heads, 'private history moved during scan')
+        phase = 'HISTORY_PERSIST'
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
+        if env.get('BATCH_DIAGNOSTIC_ONLY') == 'PREPARE_NO_EFFECTS':
+            print('APPROVED_BATCH_DIAGNOSTIC_COMPLETE_NO_EFFECTS')
+            return 0
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from trial.l2tp import verify_municipal_routes
 
         def guard():
-            admission_guard(lambda: source_guard(env), verify_municipal_routes)
+            nonlocal phase
+            def checked_source():
+                nonlocal phase
+                phase = 'ADMISSION_SOURCE'
+                source_guard(env)
+            def checked_routes():
+                nonlocal phase
+                phase = 'ADMISSION_ROUTE'
+                verify_municipal_routes()
+            admission_guard(checked_source, checked_routes)
+            phase = 'CONTROLLER'
 
         def reconcile_current(approved):
+            nonlocal phase
+            phase = 'RESERVATION_HISTORY'
             # No prior claim has been created yet. Freshness is checked again
             # immediately before the controller preflight/reservation boundary.
             need(approved == trials and private_heads(env) == heads, 'batch history changed before reservation')
@@ -242,6 +299,7 @@ def main():
         guard()
         child.update(BATCH_CASES_AUTHORIZED='APPROVED_REPORTS_ONCE' if general else 'APPROVED_CASES_ONCE',
                      BATCH_PRIVATE_ROOT=str(root))
+        phase = 'BRIDGE_SETUP'
         cp = Path('app/build/batch-bridge/classpath.txt').read_text().strip()
         need(bool(cp), 'batch production bridge unavailable')
         from live_batch_hybrid import BridgeAdapter
@@ -249,6 +307,7 @@ def main():
             bridge_class = 'ApprovedReportBatchBridge' if general else 'ApprovedCaseBatchBridge'
             adapter = BridgeAdapter(['java','-cp',cp,'io.github.reihlinstinct.reporter.municipal.'+bridge_class],child,error)
             claims = lambda original: PrivateTrialClaim(original,env['BATCH_PRIVATE_CONTENTS_TOKEN'],password)
+            phase = 'CONTROLLER'
             if general:
                 run_general_preserving_receipts(root, manifests, adapter, claims,
                                                 reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)
@@ -257,7 +316,8 @@ def main():
                               reconcile=reconcile_current, guard=guard, run_id=env['GITHUB_RUN_ID'])
                 (root/'result.json.enc').write_bytes(encrypt_record({'reports':results}, password))
         print('APPROVED_BATCH_COMPLETE_ENCRYPTED_RECEIPTS_NO_REPLAY'); return 0
-    except BaseException:
+    except BaseException as error:
+        print(safe_batch_failure(phase, error))
         print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY'); return 1
     finally:
         if adapter is not None: adapter.close()
