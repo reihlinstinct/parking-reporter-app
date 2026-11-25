@@ -2,3 +2,6 @@
 ca8673429e57bbee06668196cd48649e09d4585d:scripts/test_secret_scan_allowances.py:generic-api-key:19
 ca8673429e57bbee06668196cd48649e09d4585d:scripts/test_secret_scan_allowances.py:generic-api-key:20
 ca8673429e57bbee06668196cd48649e09d4585d:scripts/test_secret_scan_allowances.py:generic-api-key:40
+
+# Public Git object inventory, exact original commit/path/rule/line only.
+b6c39ad4dac7603eb0c348efbfa24b5e7c807ec8:scripts/stable_issue_pins.py:generic-api-key:4
