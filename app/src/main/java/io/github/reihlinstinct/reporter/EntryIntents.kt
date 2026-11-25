@@ -33,6 +33,13 @@ object EntryIntents {
 
         /** Start a new report pre-filled with a shared photo (URI string). */
         data class SharedPhoto(val uriString: String) : Request
+
+        /**
+         * Start a multi-report batch from several shared photos (URI strings,
+         * selection order): one report per photo, reviewed one by one. The
+         * send of the batch still needs the batch write gate's authorizer.
+         */
+        data class SharedPhotos(val uriStrings: List<String>) : Request
     }
 
     /** Link shape for [Request.NewReportInCategory]; only the four known category codes pass. */
@@ -59,6 +66,19 @@ object EntryIntents {
             Request.SharedPhoto(streamUriString)
         else -> null
     }
+
+    /**
+     * ACTION_SEND_MULTIPLE carries a list of stream URIs, so it has its own
+     * parser. Same content:// rule as the single share, per URI; a selection
+     * with any non-content URI is refused whole rather than partially taken.
+     */
+    fun parseMultiple(action: String?, mimeType: String?, streamUriStrings: List<String>): Request? =
+        if (action == Intent.ACTION_SEND_MULTIPLE && streamUriStrings.isNotEmpty() &&
+            mimeType?.startsWith("image/") == true && streamUriStrings.all { it.startsWith("content://") }) {
+            Request.SharedPhotos(streamUriStrings)
+        } else {
+            null
+        }
 }
 
 /** A parsed entry request plus a nonce, so repeating the same entry still re-triggers. */

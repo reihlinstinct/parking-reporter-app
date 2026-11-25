@@ -83,7 +83,7 @@
       "am": "እንደገና ይሞክሩ",
       "fr": "Réessayer"
     },
-    "common.error.generic": {
+    "shell.status.error_generic": {
       "he": "משהו השתבש. נסו שוב.",
       "en": "Something went wrong. Please try again.",
       "ar": "حدث خطأ ما. حاول مرة أخرى.",
@@ -2980,6 +2980,158 @@
       "ru": "Фото удалено, проверьте обращение снова перед отправкой",
       "am": "ፎቶው ተወግዷል፣ ከመላክዎ በፊት ሪፖርቱን እንደገና ይመልከቱ",
       "fr": "Photo retirée ; relisez le signalement avant l'envoi"
+    },
+    "shell.home.upload_photos": {
+      "he": "העלה כמה תמונות (דיווח מרובה)",
+      "en": "Upload several photos (multiple reports)",
+      "ar": "ارفع عدة صور (بلاغات متعددة)",
+      "ru": "Загрузить несколько фото (несколько обращений)",
+      "am": "ብዙ ፎቶዎችን አራግፍ (ብዙ ሪፖርቶች)",
+      "fr": "Téléverser plusieurs photos (plusieurs rapports)"
+    },
+    "shell.batch.continue": {
+      "he": "המשך דיווח מרובה",
+      "en": "Continue multiple reports",
+      "ar": "متابعة البلاغات المتعددة",
+      "ru": "Продолжить несколько обращений",
+      "am": "ብዙ ሪፖርቶችን ቀጥል",
+      "fr": "Continuer les rapports multiples"
+    },
+    "batch.title": {
+      "he": "דיווח מרובה",
+      "en": "Multiple reports",
+      "ar": "بلاغات متعددة",
+      "ru": "Несколько обращений",
+      "am": "ብዙ ሪፖርቶች",
+      "fr": "Rapports multiples"
+    },
+    "batch.subtitle": {
+      "he": "כל תמונה היא דיווח נפרד לעירייה",
+      "en": "Each photo is its own municipal report",
+      "ar": "كل صورة هي بلاغ منفصل للبلدية",
+      "ru": "Каждое фото — отдельное обращение в муниципалитет",
+      "am": "እያንዳንዱ ፎቶ የራሱ የሆነ የከተማ ሪፖርት ነው",
+      "fr": "Chaque photo est un rapport municipal distinct"
+    },
+    "shell.batch_import_location.title": {
+      "he": "נמצא מיקום בתמונות",
+      "en": "Location found in the photos",
+      "ar": "تم العثور على موقع في الصور",
+      "ru": "В фотографиях найдено местоположение",
+      "am": "በፎቶዎች ውስጥ አካባቢ ተገኝቷል",
+      "fr": "Localisation trouvée dans les photos"
+    },
+    "shell.batch_import_location.message": {
+      "he": "להשתמש במיקום שבתמונות עבור הדיווחים?",
+      "en": "Use the photos' location for the reports?",
+      "ar": "هل تريد استخدام موقع الصور للبلاغات؟",
+      "ru": "Использовать местоположение из фотографий для обращений?",
+      "am": "የፎቶዎቹን አካባቢ ለሪፖርቶች መጠቀም?",
+      "fr": "Utiliser la localisation des photos pour les rapports ?"
+    },
+    "shell.status.import_partial": {
+      "he": "חלק מהתמונות לא נוספו (כפילות או שגיאת קריאה)",
+      "en": "Some photos were not added (duplicate or read error)",
+      "ar": "لم تُضف بعض الصور (تكرار أو خطأ قراءة)",
+      "ru": "Некоторые фото не добавлены (дубликат или ошибка чтения)",
+      "am": "አንዳንድ ፎቶዎች አልተጨመሩም (ድግግሞሽ ወይም የንባብ ስህተት)",
+      "fr": "Certaines photos n'ont pas été ajoutées (doublon ou erreur de lecture)"
+    },
+    "batch.row.draft": {
+      "he": "טיוטה – דורש השלמה",
+      "en": "Draft – needs completion",
+      "ar": "مسودة – تحتاج إلى استكمال",
+      "ru": "Черновик — требует заполнения",
+      "am": "ረቂቅ – ማጠናቀቅ ያስፈልጋል",
+      "fr": "Brouillon – à compléter"
+    },
+    "batch.row.ready": {
+      "he": "מוכן לשליחה",
+      "en": "Ready to send",
+      "ar": "جاهز للإرسال",
+      "ru": "Готово к отправке",
+      "am": "ለመላክ ዝግጁ",
+      "fr": "Prêt à envoyer"
+    },
+    "batch.row.sending": {
+      "he": "שולח…",
+      "en": "Sending…",
+      "ar": "جارٍ الإرسال…",
+      "ru": "Отправка…",
+      "am": "በመላክ ላይ…",
+      "fr": "Envoi en cours…"
+    },
+    "batch.row.uncertain": {
+      "he": "התוצאה מול העירייה אינה ודאית – נדרשת בדיקה ידנית לפני המשך",
+      "en": "The municipal outcome is uncertain – a manual check is required before continuing",
+      "ar": "النتيجة لدى البلدية غير مؤكدة – يلزم فحص يدوي قبل المتابعة",
+      "ru": "Результат в муниципалитете неясен — перед продолжением требуется ручная проверка",
+      "am": "ከከተማው ውጤት ግምገም አይደለም – ከመቀጠል በፊት በእጅ ማጣራት ያስፈልጋል",
+      "fr": "Le résultat municipal est incertain – une vérification manuelle est requise avant de continuer"
+    },
+    "batch.send_all": {
+      "he": "שלח {count} דיווחים לעירייה",
+      "en": "Send {count} reports to the municipality",
+      "ar": "أرسل {count} بلاغات إلى البلدية",
+      "ru": "Отправить обращения в муниципалитет ({count})",
+      "am": "{count} ሪፖርቶችን ወደ ከተማው ላክ",
+      "fr": "Envoyer {count} rapports à la municipalité"
+    },
+    "shell.batch.send_unavailable": {
+      "he": "שליחה מרובה תיפתח לאחר חיבור מאובטח ליומן המשותף",
+      "en": "Batch sending opens after the shared journal connection is reviewed",
+      "ar": "سيُفتح الإرسال المتعدد بعد مراجعة الاتصال الآمن بالسجل المشترك",
+      "ru": "Групповая отправка откроется после проверки защищённого подключения к общему журналу",
+      "am": "ብዙ መላክ ከጋራ መዝገቡ ግንኙነት ግምገמה በኋላ ይከፈታል",
+      "fr": "L'envoi groupé s'ouvrira après la revue de la connexion au journal partagé"
+    },
+    "shell.batch.not_all_ready": {
+      "he": "כדי לשלוח, השלם את כל הדיווחים קודם",
+      "en": "Complete every report before sending",
+      "ar": "أكمل كل البلاغات قبل الإرسال",
+      "ru": "Заполните все обращения перед отправкой",
+      "am": "ከመላክ በፊት ሁሉንም ሪፖርቶች አጠናቅቅ",
+      "fr": "Complétez tous les rapports avant l'envoi"
+    },
+    "shell.batch.summary": {
+      "he": "נשלחו {sent} מתוך {total} דיווחים",
+      "en": "{sent} of {total} reports sent",
+      "ar": "أُرسل {sent} من أصل {total} بلاغات",
+      "ru": "Отправлено {sent} из {total} обращений",
+      "am": "ከ{total} ሪፖርቶች {sent} ተልካል",
+      "fr": "{sent} rapports sur {total} envoyés"
+    },
+    "batch.stopped": {
+      "he": "השליחה נעצרה. תקן את הדיווח שנכשל ונסה שוב; היתר ממתינים.",
+      "en": "Sending stopped. Fix the failed report and try again; the rest are waiting.",
+      "ar": "توقف الإرسال. صحح البلاغ الفاشل وحاول مجدداً؛ والباقي في الانتظار.",
+      "ru": "Отправка остановлена. Исправьте неудавшееся обращение и повторите; остальные ждут.",
+      "am": "መላኁ ቆሟል። ያልተሳካውን ሪፖርት አስተካክለህ እንደገና ሞክር; ቀሪዎቹ ይጠብቃሉ።",
+      "fr": "Envoi interrompu. Corrigez le rapport échoué et réessayez ; les autres attendent."
+    },
+    "batch.open": {
+      "he": "פתח דיווח {id}",
+      "en": "Open report {id}",
+      "ar": "افتح البلاغ {id}",
+      "ru": "Открыть обращение {id}",
+      "am": "ሪፖርት {id} ክፈት",
+      "fr": "Ouvrir le rapport {id}"
+    },
+    "shell.unlock.batch_title": {
+      "he": "שליחת דיווחים לעירייה",
+      "en": "Send reports to the municipality",
+      "ar": "إرسال بلاغات إلى البلدية",
+      "ru": "Отправка обращений в муниципалитет",
+      "am": "ሪፖርቶችን ወደ ከተማው መላክ",
+      "fr": "Envoi de rapports à la municipalité"
+    },
+    "shell.unlock.batch_subtitle": {
+      "he": "אשר כדי לשלוח את כל הדיווחים המוכנים, אחד אחרי השני",
+      "en": "Approve to send all ready reports, one after another",
+      "ar": "وافق لإرسال كل البلاغات الجاهزة، واحداً تلو الآخر",
+      "ru": "Подтвердите отправку всех готовых обращений по очереди",
+      "am": "ዝግጁ የሆኑትን ሪፖርቶች በቅደም ተከተል ለመላክ አረጋግጥ",
+      "fr": "Confirmez pour envoyer tous les rapports prêts, l'un après l'autre"
     }
   }
 }

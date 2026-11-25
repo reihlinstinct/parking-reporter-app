@@ -67,8 +67,11 @@ open class MainActivity : ComponentActivity() {
     }
     private fun handleEntryIntent(intent: Intent?) {
         @Suppress("DEPRECATION")
+        val streams = intent?.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.map { it.toString() }.orEmpty()
+        @Suppress("DEPRECATION")
         val stream = intent?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.toString()
-        val request = EntryIntents.parse(intent?.action, intent?.dataString, intent?.type, stream) ?: return
+        val request = EntryIntents.parseMultiple(intent?.action, intent?.type, streams)
+            ?: EntryIntents.parse(intent?.action, intent?.dataString, intent?.type, stream) ?: return
         entryNonce += 1
         entrySignal.value = EntrySignal(entryNonce, request)
     }
@@ -104,6 +107,9 @@ open class MainActivity : ComponentActivity() {
                 entry = entrySignal,
                 showFirstRun = showFirstRun,
                 onFirstRunDone = { firstRun.markSeen(); showFirstRun = false },
+                // Multi-report batch send stays disabled in production: the
+                // shared remote batch journal has no reviewed transport yet
+                // (docs/NATIVE_MULTI_REPORT.md), so no authorizer is passed.
             )
         } } }
     }

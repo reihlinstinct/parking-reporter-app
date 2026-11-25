@@ -28,12 +28,14 @@ public class TestShareProvider extends ContentProvider {
         return true;
     }
 
-    private synchronized File jpeg(boolean metadata) throws Exception {
-        File file = new File(getContext().getCacheDir(), metadata ? "testshare-synthetic-metadata-v2.jpg" : "testshare-synthetic.jpg");
+    private synchronized File jpeg(int variant) throws Exception {
+        String name = variant == 2 ? "testshare-synthetic-metadata2-v1.jpg"
+            : variant == 1 ? "testshare-synthetic-metadata-v2.jpg" : "testshare-synthetic.jpg";
+        File file = new File(getContext().getCacheDir(), name);
         if (!file.isFile()) {
-            File tmp = new File(getContext().getCacheDir(), metadata ? "testshare-synthetic-metadata-v2.jpg.tmp" : "testshare-synthetic.jpg.tmp");
+            File tmp = new File(getContext().getCacheDir(), name + ".tmp");
             Bitmap bmp = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888);
-            bmp.setPixel(1, 1, Color.BLUE);
+            bmp.setPixel(1, 1, variant == 2 ? Color.RED : Color.BLUE);
             FileOutputStream out = new FileOutputStream(tmp);
             try {
                 bmp.compress(Bitmap.CompressFormat.JPEG, 95, out);
@@ -41,7 +43,7 @@ public class TestShareProvider extends ContentProvider {
                 out.close();
             }
             // Synthetic-only fixture metadata. Never changes a real/live photo.
-            if (metadata) {
+            if (variant > 0) {
             android.media.ExifInterface exif = new android.media.ExifInterface(tmp.getAbsolutePath());
             exif.setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL, "2026:01:01 12:00:00");
             exif.setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE, "31/1,46/1,12/1");
@@ -102,10 +104,14 @@ public class TestShareProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         try {
             String path = uri.getPath();
-            File file = path != null && isUniquePath(path)
-                    ? uniqueJpeg(path)
-                    : jpeg("/with-metadata.jpg".equals(path));
-            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+            if (path != null && isUniquePath(path)) {
+                return ParcelFileDescriptor.open(uniqueJpeg(path), ParcelFileDescriptor.MODE_READ_ONLY);
+            }
+            // "/with-metadata.jpg" keeps its historical bytes; "/with-metadata-2.jpg"
+            // is a SECOND GPS/time-bearing synthetic photo (different bytes).
+            int variant = "/with-metadata.jpg".equals(path) ? 1
+                : "/with-metadata-2.jpg".equals(path) ? 2 : 0;
+            return ParcelFileDescriptor.open(jpeg(variant), ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (Exception e) {
             FileNotFoundException failure = new FileNotFoundException(String.valueOf(e.getMessage()));
             failure.initCause(e);

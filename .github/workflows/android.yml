@@ -205,6 +205,8 @@ jobs:
             adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE > app/build/reports/androidTests/native-tombstones.txt || true
             adb shell dumpsys meminfo il.sidewalks.reporter > app/build/reports/androidTests/memory-after-tests.txt || true
             adb shell getprop > app/build/reports/androidTests/emulator-properties.txt || true
+            # Separate bounded loopback-only flow recording, after the informative full suite.
+            if [ '${{ matrix.api }}' = '30' ]; then bash scripts/record_native_batch_synthetic.sh; echo $? > app/build/reports/androidTests/native-batch-recording.rc; fi
             python3 scripts/test_summary.py --title 'Instrumented tests (emulator, API ${{ matrix.api }})' --instrumentation app/build/reports/androidTests/instrumentation.txt --check; echo $? > app/build/reports/androidTests/summary.rc
             for f in $(adb shell run-as il.sidewalks.reporter ls files/ | tr -d '\r' | grep '\.png$'); do adb shell run-as il.sidewalks.reporter cat "files/$f" > "app/build/reports/androidTests/screenshots/$f" || true; done
             # Best-effort: a crashed run must still reach the presence checks
@@ -232,6 +234,7 @@ jobs:
             test -s app/build/reports/androidTests/ocr-comparison.json
             test "$(cat app/build/reports/androidTests/instrumentation.rc)" = "0"
             test "$(cat app/build/reports/androidTests/summary.rc)" = "0"
+            if [ '${{ matrix.api }}' = '30' ]; then test "$(cat app/build/reports/androidTests/native-batch-recording.rc)" = "0"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

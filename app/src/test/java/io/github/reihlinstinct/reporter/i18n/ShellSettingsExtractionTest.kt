@@ -255,7 +255,8 @@ class ShellSettingsExtractionTest {
         assertEquals(2, Regex("""authenticate\(strings\.t\("shell\.unlock\.settings_title"\), strings\.t\("shell\.unlock\.settings_subtitle"\)\)""").findAll(shell).count())
         assertEquals(1, Regex("""authenticate\(strings\.t\("topics\.connect_title"\), strings\.t\("topics\.connection_needed"\)\)""").findAll(shell).count())
         assertEquals(1, Regex("""authenticate\(strings\.t\("settings\.passport\.delete_title"\), strings\.t\("settings\.passport\.delete_body"\)\)""").findAll(shell).count())
-        assertEquals("every authenticate call uses catalog texts", 5, Regex("""authenticate\(""").findAll(shell).count())
+        assertEquals(1, Regex("""authenticate\(strings\.t\("shell\.unlock\.batch_title"\), strings\.t\("shell\.unlock\.batch_subtitle"\)\)""").findAll(shell).count())
+        assertEquals("every authenticate call uses catalog texts", 6, Regex("""authenticate\(""").findAll(shell).count())
     }
 
     private object SubmissionTokens {
