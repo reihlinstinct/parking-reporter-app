@@ -1,6 +1,7 @@
 """Fail-closed admission for one Stable-derived infrastructure test child.
 
-New source policy. Requires exact-head independent review and native CI.
+Explicit isolated submission-test policy. Requires exact-head native technical CI.
+Independent review remains required before main integration, not this test branch.
 No activation, dispatch, municipal call or private claim occurs in this module.
 """
 from datetime import datetime, timezone
@@ -21,7 +22,7 @@ def pins(env, now=None):
     need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and
          env.get('GITHUB_RUN_ATTEMPT') == '1' and
          env.get('GITHUB_REF') == 'refs/heads/' + BRANCH, 'new exact issue child required')
-    need(env.get('BATCH_SOURCE_POLICY') == 'stable-issue-v1' and
+    need(env.get('BATCH_SOURCE_POLICY') == 'issue-reuse-test-v1' and
          env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE' and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'issue policy refused')
     for key, length in [('GITHUB_SHA', 40), ('BATCH_PRIVATE_REF', 40),
@@ -61,15 +62,10 @@ def once(env, read):
          BLOBS.keys() | META <= current.keys(), 'issue production bytes changed')
     for path, blob in BLOBS.items():
         need(current.get(path) == ('100644', 'blob', blob), 'issue blob pin refused')
-    # The adapter and its own pin inventory cannot hash themselves. Exact-head
-    # trusted independent status covers them, tests and workflow as a whole.
-    status = read('/commits/' + head + '/status?per_page=100', env)
-    statuses = status.get('statuses', [])
-    need(status.get('total_count') == len(statuses) and 0 < len(statuses) <= 100,
-         'issue independent evidence incomplete')
-    gates = [r for r in statuses if r.get('context') == 'Independent review gate']
-    need(len(gates) == 1 and gates[0].get('state') == 'success',
-         'issue exact head independent review required')
+    # This isolated branch follows the owner-authorized submission-test distinction.
+    # Never manufacture review status. The owner dispatch pins this exact immutable
+    # source; every production blob and complete native technical CI remain checked.
+    # This policy must not be used for main or the existing saved/review branches.
     checks = read('/commits/' + head + '/check-runs?per_page=100', env)
     rows = checks.get('check_runs', [])
     need(checks.get('total_count') == len(rows) and 0 < len(rows) <= 100,

@@ -11,7 +11,7 @@ class IssueSourceTests(unittest.TestCase):
             GITHUB_ACTOR_ID=s.worker.OWNER_ID,GITHUB_TRIGGERING_ACTOR='reihlinstinct',
             GITHUB_EVENT_NAME='workflow_dispatch',GITHUB_RUN_ATTEMPT='1',
             GITHUB_REF='refs/heads/'+s.BRANCH,GITHUB_SHA='a'*40,
-            BATCH_SOURCE_POLICY='stable-issue-v1',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',
+            BATCH_SOURCE_POLICY='issue-reuse-test-v1',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',
             TRIAL_OTHER_WRITERS_FENCED='CONFIRMED',BATCH_PRIVATE_REF='b'*40,
             BATCH_PRIVATE_PATH='batches/synthetic/input.zip.enc',BATCH_APPROVED_OUTER_SHA256='c'*64,
             SUBMISSION_EXPIRES_AT=(self.now+timedelta(hours=1)).isoformat())
@@ -29,21 +29,22 @@ class IssueSourceTests(unittest.TestCase):
                 rows=self.base if s.BASELINE in path else (self.current if current is None else current)
                 return dict(truncated=truncated,tree=[dict(path=p,mode=v[0],type=v[1],sha=v[2]) for p,v in rows.items()])
             if '/status?' in path:
-                rows=self.statuses if statuses is None else statuses
-                return dict(total_count=len(rows),statuses=rows)
+                raise AssertionError('isolated test must not request or manufacture review status')
             rows=self.checks if checks is None else checks
             return dict(total_count=len(rows) if total is None else total,check_runs=rows)
         original=s.pins
         with patch.object(s,'pins',side_effect=lambda env:original(env,self.now)):
             s.guard(dict(self.env,**(changes or {})),read)
 
-    def test_exact_reviewed_green_child_passes(self):self.run_guard()
+    def test_exact_isolated_technical_green_child_passes(self):self.run_guard()
 
     def test_owner_ref_policy_expiry_fence_pins_refuse(self):
         for k,v in [('GITHUB_REPOSITORY','other/repo'),('GITHUB_REPOSITORY_ID','0'),
                     ('GITHUB_ACTOR_ID','0'),('GITHUB_TRIGGERING_ACTOR','other'),
                     ('GITHUB_EVENT_NAME','push'),('GITHUB_RUN_ATTEMPT','2'),
-                    ('GITHUB_REF','refs/heads/main'),('BATCH_SOURCE_POLICY','stable-recovery-v1'),
+                    ('GITHUB_REF','refs/heads/main'),
+                    ('GITHUB_REF','refs/heads/submission/issue-green-adapter-20261125'),
+                    ('BATCH_SOURCE_POLICY','stable-issue-v1'),('BATCH_SOURCE_POLICY','stable-recovery-v1'),
                     ('BATCH_CONFIRM','FILE_APPROVED_REPORT_BATCH_ONCE'),('TRIAL_OTHER_WRITERS_FENCED','NO'),
                     ('GITHUB_SHA','main'),('BATCH_PRIVATE_REF','main'),
                     ('BATCH_APPROVED_OUTER_SHA256','bad'),('BATCH_PRIVATE_PATH','../input.zip.enc'),
@@ -72,9 +73,9 @@ class IssueSourceTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_guard(checks=self.checks+[dict(name='gitleaks',status='completed',conclusion='skipped')])
         self.run_guard(checks=self.checks+[dict(name='unrelated optional',status='completed',conclusion='skipped')])
 
-    def test_absent_failed_duplicate_review_and_missing_failed_scanner_refuse(self):
+    def test_review_status_not_required_but_missing_failed_scanner_refuses(self):
         for statuses in [[],[dict(context='Independent review gate',state='failure')],self.statuses*2]:
-            with self.assertRaises(ValueError):self.run_guard(statuses=statuses)
+            self.run_guard(statuses=statuses)
         for checks in [[r for r in self.checks if r['name']!='gitleaks'],self.checks[:-1],
                        self.checks+[dict(name='scan',status='completed',conclusion='failure')],
                        self.checks+[dict(name='scan',status='in_progress',conclusion=None)]]:

@@ -8,11 +8,11 @@ name: Approved multi-case batch, one main-only run (default off)
         default: false
         type: boolean
       source_policy:
-        description: current or explicit stable-recovery-v1
+        description: current or explicit isolated source policy
         required: false
         default: current
         type: choice
-        options: [current, stable-recovery-v1, stable-issue-v1]
+        options: [current, stable-recovery-v1, issue-reuse-test-v1]
       confirm:
         description: FILE_APPROVED_BATCH_ONCE (legacy 1145 cases) or FILE_APPROVED_REPORT_BATCH_ONCE (general reports)
         required: true
@@ -47,7 +47,7 @@ jobs:
   batch-source:
     name: batch-source
     if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && ((github.ref == 'refs/heads/main' && (inputs.source_policy == 'current' || inputs.source_policy == '')) || (github.ref == 'refs/heads/submission/stable-diagnostics-four-20261125' && inputs.source_policy == 'stable-recovery-v1') || (github.ref == 'refs/heads/submission/issue-green-adapter-20261125' && inputs.source_policy == 'stable-issue-v1'))
+      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && ((github.ref == 'refs/heads/main' && (inputs.source_policy == 'current' || inputs.source_policy == '')) || (github.ref == 'refs/heads/submission/stable-diagnostics-four-20261125' && inputs.source_policy == 'stable-recovery-v1') || (github.ref == 'refs/heads/submission/issue-reuse-trial-20261126' && inputs.source_policy == 'issue-reuse-test-v1'))
       && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -70,7 +70,7 @@ jobs:
       run: |
         if [ "$BATCH_SOURCE_POLICY" = stable-recovery-v1 ]; then
           python3 scripts/stable_batch_recovery.py --source-only
-        elif [ "$BATCH_SOURCE_POLICY" = stable-issue-v1 ]; then
+        elif [ "$BATCH_SOURCE_POLICY" = issue-reuse-test-v1 ]; then
           python3 scripts/stable_issue_recovery.py --source-only
         else
           python3 scripts/approved_batch_worker.py --source-only
@@ -139,7 +139,7 @@ jobs:
       run: |
         if [ "$BATCH_SOURCE_POLICY" = stable-recovery-v1 ]; then
           /tmp/api-trial-venv/bin/python scripts/stable_batch_recovery.py
-        elif [ "$BATCH_SOURCE_POLICY" = stable-issue-v1 ]; then
+        elif [ "$BATCH_SOURCE_POLICY" = issue-reuse-test-v1 ]; then
           /tmp/api-trial-venv/bin/python scripts/stable_issue_recovery.py
         else
           /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py

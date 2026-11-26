@@ -1,9 +1,9 @@
 BASELINE = '6f4fa5b18073807a20b4c829deb1e98ddf19602d'
-BRANCH = 'submission/issue-green-adapter-20261125'
+BRANCH = 'submission/issue-reuse-trial-20261126'
 META = {'scripts/test_stable_issue_recovery.py', 'scripts/stable_issue_pins.py', 'scripts/stable_issue_recovery.py'}
 BLOBS = {
     '.github/workflows/approved-case-batch.yml':
-        '688580b8439e9f27c2c5dac6e7d7d6e78999cf2c',
+        '7645db67c3ec7f97b563b62f8a3be56d556fcde0',
     'scripts/approved_batch_worker.py':
         '04d29840941a9a6f488954569e6b8685654f55ba',
     'scripts/bound_issue_input.py':
