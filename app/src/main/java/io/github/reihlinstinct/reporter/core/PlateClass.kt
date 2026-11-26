@@ -60,6 +60,10 @@ object PlateClasses {
         return Regex(before + Regex.escape(shown) + after).containsMatchIn(report)
     }
 
+    /** Shared admission check for Review, API bridge and offline package preflight. */
+    fun validDescription(plate: String, plateClass: PlateClass, report: String): Boolean =
+        ready(plate, plateClass) && mentions(report, plate, plateClass)
+
     /**
      * Removes the report-text lines that mention the old plate. Used when the user changes the plate type, so the text
      * never keeps a plate line of the previous type next to the new one. A line that only contains the number inside a

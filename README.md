@@ -35,7 +35,7 @@ no runners are started for individual issue events.
 
 ## Current capabilities
 
-CameraX original-byte capture, SHA-256, EXIF metadata, manual corrections, optional geocoder suggestions, encrypted reporter settings, local Room ledger and digest-bound manual review. The captured municipal 106 subject catalog ships as a checksummed offline asset with local-category mapping ([taxonomy parity](docs/MUNICIPAL_TAXONOMY.md)). Public tag/vehicle-registry status is shown independently of Save/Send. Production submission code exists behind explicit approval and staging safeguards; regular CI files no live case. No municipal secrets or cloud photo recognition are bundled. The offline encrypted-package demo uses generated synthetic data and an in-memory sink, never the network.
+CameraX original-byte capture, SHA-256, EXIF metadata, manual corrections, optional geocoder suggestions, regional online address files with a verified cache ([address lookup](docs/address-lookup.md)), encrypted reporter settings, local Room ledger and digest-bound manual review. The captured municipal 106 subject catalog ships as a checksummed offline asset with local-category mapping ([taxonomy parity](docs/MUNICIPAL_TAXONOMY.md)). Public tag/vehicle-registry status is shown independently of Save/Send. Production submission code exists behind explicit approval and staging safeguards; manual dispatch workflows can file approved encrypted-package reports under their distinct [submission gates](ARCHITECTURE.md#ci-and-external-effects). Regular CI files no live case. No municipal secrets or cloud photo recognition are bundled. The offline encrypted-package demo uses generated synthetic data and an in-memory sink, never the network.
 
 ## Build and tests
 

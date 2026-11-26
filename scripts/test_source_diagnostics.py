@@ -100,6 +100,17 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(d.reason(ValueError('private /tmp/path secret=1')), 'reason=UNEXPECTED_ValueError')
         self.assertEqual(d.reason(InvalidBatch('contains /private path or digits 123')), 'reason=UNEXPECTED_InvalidBatch')
 
+    def test_adversarial_structured_attrs_are_not_trusted(self):
+        for token, detail in [('CHECKS_PENDING\nprivate-canary', 'pending=1 names=gate'),
+                              ('CHECKS_PENDING', 'pending=1 names=gate\nprivate-canary'),
+                              ('CHECKS_PENDING', {'private-canary': 1}),
+                              (['private-canary'], 'pending=1 names=gate'),
+                              ('CHECKS_FAILED', 'failed=1 pending=0 names='+'x'*1000)]:
+            error=d.SourceRefusal('private-canary', token, detail)
+            self.assertEqual(d.reason(error), 'reason=INVALID_DIAGNOSTIC')
+        error=ValueError('private-canary'); error.token='CHECKS_FAILED';error.detail='private-canary'
+        self.assertEqual(d.reason(error), 'reason=UNEXPECTED_ValueError')
+
     def test_zero_wait_never_sleeps_and_malformed_env_disables_wait(self):
         with self.assertRaises(d.SourcePending): self.run_guard([self.pending()], 0)
         self.assertEqual(d.wait_from_env({}, 90), 90)

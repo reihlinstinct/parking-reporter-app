@@ -29,6 +29,11 @@ class SourceTest(unittest.TestCase):
 
     def test_main_new_owner_dispatch_requires_exact_green_source_no_branch_or_pr(self):self.guard()
 
+    def test_issue_dispatch_keeps_main_source_and_writer_fence(self):
+        self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE'})
+        with self.assertRaises(ValueError):self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE','TRIAL_OTHER_WRITERS_FENCED':'NO'})
+        with self.assertRaises(ValueError):self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE','GITHUB_REF':'refs/heads/feature'})
+
     def test_fork_pr_mirror_rerun_wrong_actor_and_unfenced_refused(self):
         for k,v in [('GITHUB_REPOSITORY','other/fork'),('GITHUB_REPOSITORY_ID','other'),
                     ('GITHUB_EVENT_NAME','pull_request'),('GITHUB_EVENT_NAME','workflow_run'),
@@ -165,6 +170,14 @@ class ReceiptPreservationTest(unittest.TestCase):
 
 
 class HistoryReadinessTest(unittest.TestCase):
+    def test_private_fence_tree_refuses_truncation_before_comparison(self):
+        import io,json
+        tree=dict(truncated=True,tree=[dict(path='synthetic',mode='100644',type='blob',sha='a'*40)])
+        with patch.object(w,'private_heads',return_value=['b'*40,'c'*40]), patch.object(w.urllib.request,'build_opener') as opener:
+            opener.return_value.open.side_effect=lambda *a,**k:io.BytesIO(json.dumps(tree).encode())
+            with self.assertRaisesRegex(ValueError,'history metadata refused'):
+                w.private_trees(dict(BATCH_PRIVATE_CONTENTS_TOKEN='synthetic'))
+
     def parse(self, raw):
         import contextlib,io
         out=io.StringIO()
@@ -228,5 +241,66 @@ class HistoryReadinessTest(unittest.TestCase):
         self.assertIn(out.getvalue(),['APPROVED_BATCH_HISTORY_REFUSED reason=INVALID_JSON\n',
                                      'APPROVED_BATCH_HISTORY_REFUSED reason=INVALID_SHAPE\n'])
         self.assertNotIn('private-depth-canary',str(error.exception))
+
+
+
+class PrebridgeDiagnosticsTest(unittest.TestCase):
+    def test_pending_source_is_identified_without_routes_or_retry(self):
+        import contextlib, io
+        from unittest.mock import Mock
+        error = w.diagnostics.SourcePending('synthetic secret must not appear')
+        error.token, error.detail = 'CHECKS_PENDING', 'pending=1 names=gate'
+        source, routes = Mock(side_effect=error), Mock()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(w.diagnostics.SourcePending):
+            w.admission_guard(source, routes)
+        self.assertEqual(output.getvalue(), 'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=CHECKS_PENDING pending=1 names=gate\n')
+        source.assert_called_once_with(); routes.assert_not_called()
+
+    def test_route_exception_is_private_and_propagates_without_retry(self):
+        import contextlib, io
+        from unittest.mock import Mock
+        source, routes = Mock(), Mock(side_effect=RuntimeError('synthetic transport secret'))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), self.assertRaises(RuntimeError):
+            w.admission_guard(source, routes)
+        self.assertEqual(output.getvalue(), 'APPROVED_BATCH_GUARD_ROUTE_REFUSED reason=ROUTE_CHECK_FAILED\n')
+        source.assert_called_once_with(); routes.assert_called_once_with()
+
+    def test_success_keeps_both_checks_and_no_output(self):
+        import contextlib, io
+        from unittest.mock import Mock
+        source, routes = Mock(), Mock()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output): w.admission_guard(source, routes)
+        self.assertEqual(output.getvalue(), '')
+        source.assert_called_once_with(); routes.assert_called_once_with()
+
+
+class SharedWorkerIntegrationTest(unittest.TestCase):
+    def test_worker_passes_validated_groups_through_staging_and_execution(self):
+        source=Path(w.__file__).read_text()
+        self.assertIn('manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package', source)
+        self.assertIn('general_batch.stage_photos(root, manifests, outgoing, groups=groups)', source)
+        self.assertIn("reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)", source)
+        workflow=(Path(w.__file__).resolve().parents[1]/'.github/workflows/api-bridge.yml').read_text()
+        self.assertIn("'scripts/shared_original_claim.py'", workflow)
+
+    def test_worker_preserves_first_shared_receipt_and_uncertain_second(self):
+        import tempfile
+        import test_approved_report_batch as tb
+        import approved_report_batch as batch
+        password=b'synthetic-test-password'
+        ports=tb.Ports(fail_create_at=2)
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(ValueError):
+                w.run_general_preserving_receipts(Path(directory), [c[0] for c in tb.shared_batch()], ports, ports.claim,
+                    ports.reconcile, ports.guard, 'synthetic-run', password, groups=tb.shared_groups())
+            receipt=ReceiptPreservationTest().decrypt((Path(directory)/'result.json.enc').read_bytes(),password)
+        self.assertEqual(len(receipt['reports']),1)
+        self.assertEqual(receipt['reports'][0]['state'],'complete')
+        aggregate=ports.saved[tb.SHARED_SHA][-1]
+        self.assertEqual(aggregate['cases'][tb.shared_batch()[0][0]['report']['reportId']]['state'],'complete')
+        self.assertEqual(aggregate['cases'][tb.shared_batch()[1][0]['report']['reportId']]['state'],'creating')
 
 if __name__=='__main__':unittest.main()

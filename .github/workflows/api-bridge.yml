@@ -27,6 +27,7 @@ on:
       - 'scripts/approved_batch*'
       - 'scripts/test_approved_batch*'
       - 'scripts/approved_report_batch.py'
+      - 'scripts/shared_original_claim.py'
       - 'scripts/test_approved_report_batch.py'
       - 'scripts/build_report_batch_package.py'
       - 'scripts/test_build_report_batch_package.py'
@@ -35,6 +36,8 @@ on:
       - 'scripts/submission_branch.py'
       - 'scripts/source_diagnostics.py'
       - 'scripts/test_source_diagnostics.py'
+      - 'scripts/approved_report_preflight.py'
+      - 'scripts/test_approved_report_preflight.py'
       - 'scripts/approved_report.py'
       - 'scripts/test_approved_report.py'
       - 'scripts/test_submission_branch.py'
@@ -80,6 +83,7 @@ jobs:
           python3 scripts/test_approved_report.py
           python3 scripts/test_approved_report_batch.py
           python3 scripts/test_build_report_batch_package.py
+          python3 scripts/test_approved_report_preflight.py
           python3 scripts/test_cable_hazard.py
           python3 scripts/test_abandoned_bicycle.py
           python3 scripts/test_two_car_ci.py

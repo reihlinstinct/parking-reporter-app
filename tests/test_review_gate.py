@@ -161,6 +161,153 @@ class ReviewGateTest(unittest.TestCase):
         self.assertNotIn('uses:', notifier)
 
 
+class IssueLinkedReviewTest(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.json = json
+        self.r = review(state='CHANGES_REQUESTED', body='One nonmaterial test gap')
+        self.inline = [dict(id=99, pull_request_review_id=1, body='Add test', path='synthetic.py', line=1)]
+        self.fix = 'Add a deterministic synthetic regression for the documented edge case.'
+        self.repo = 'reihlinstinct/parking-reporter-app'
+        self.issues = {42: dict(number=42, state='open', body=self.fix,
+            repository_url='https://api.github.com/repos/' + self.repo)}
+        self.record = dict(head=HEAD, review_id=1, evidence_sha256=gate.evidence_hash(self.r, self.inline),
+            complete_inventory=True, all_nonmaterial=True, findings=[dict(id='body-1', source='body',
+                summary='Test coverage note', material=False, issue=42, proposed_fix=self.fix),
+                dict(id='inline-1', source='99', summary='Inline test coverage note', material=False,
+                     issue=42, proposed_fix=self.fix)])
+
+    def result(self, login='reihlinstinct', reviews=None):
+        comment = dict(id=200, user=dict(login=login, type='User'),
+            body=gate.DISPOSITION_PREFIX + self.json.dumps(self.record))
+        return gate.evaluate(HEAD, reviews or [self.r], 'reihlinstinct', self.inline,
+            [comment], self.issues, self.repo)[0]
+
+    def test_changes_requested_and_commented_accept_only_verified_mapping(self):
+        self.assertTrue(self.result())
+        self.r['state'] = 'COMMENTED'
+        self.record['evidence_sha256'] = gate.evidence_hash(self.r, self.inline)
+        self.assertTrue(self.result())
+
+    def test_material_incomplete_or_stale_records_block(self):
+        for field, value in [('all_nonmaterial', False), ('complete_inventory', False),
+                             ('head', 'b' * 40), ('review_id', 2), ('evidence_sha256', 'stale')]:
+            with self.subTest(field=field):
+                old = self.record[field]; self.record[field] = value
+                self.assertFalse(self.result()); self.record[field] = old
+        self.record['findings'][0]['material'] = True
+        self.assertFalse(self.result())
+
+    def test_issue_without_review_or_untrusted_attestation_never_passes(self):
+        self.assertFalse(self.result(login='attacker'))
+        self.assertFalse(gate.evaluate(HEAD, [], 'reihlinstinct', [], [], self.issues, self.repo)[0])
+        self.assertFalse(self.result(reviews=[review(user={'login': 'reihlinstinct'})]))
+        self.assertFalse(self.result(reviews=[review(user={'login': 'attacker'})]))
+
+    def test_every_inline_source_and_unique_finding_required(self):
+        self.record['findings'].pop()
+        self.assertFalse(self.result())
+        self.record['findings'].append(copy.deepcopy(self.record['findings'][0]))
+        self.assertFalse(self.result())
+
+    def test_review_edit_or_new_inline_comment_invalidates_hash(self):
+        self.r['body'] += ' New material concern'
+        self.assertFalse(self.result())
+        self.record['evidence_sha256'] = gate.evidence_hash(self.r, self.inline)
+        self.inline.append(dict(id=100, pull_request_review_id=1, body='new concern'))
+        self.assertFalse(self.result())
+
+    def test_foreign_closed_pull_request_or_missing_fix_issue_rejected(self):
+        for field, value in [('repository_url', 'https://api.github.com/repos/elsewhere/repo'),
+                             ('state', 'closed'), ('pull_request', {}), ('body', 'No proposed correction'),
+                             ('number', 43)]:
+            with self.subTest(field=field):
+                old = copy.deepcopy(self.issues[42]); self.issues[42][field] = value
+                self.assertFalse(self.result()); self.issues[42] = old
+
+    def test_another_unmapped_blocking_review_prevents_pass(self):
+        rows = [self.r, review(id=2, user={'login': 'reihl-poke'}, state='CHANGES_REQUESTED')]
+        self.assertFalse(self.result(reviews=rows))
+
+    def test_plain_pass_cannot_turn_changes_requested_into_pass(self):
+        self.r['body'] = 'Verdict: PASS'
+        self.assertFalse(self.result())
+
+    def test_no_arbitrary_url_empty_fix_or_invalid_issue_number(self):
+        for field, value in [('issue', 'https://example.com/42'), ('issue', True),
+                             ('proposed_fix', ''), ('summary', ''), ('source', 'made-up')]:
+            with self.subTest(field=field):
+                old = self.record['findings'][0][field]; self.record['findings'][0][field] = value
+                self.assertFalse(self.result()); self.record['findings'][0][field] = old
+
+
+class DispositionRevocationRegression(IssueLinkedReviewTest):
+    def test_malformed_or_nonobject_trusted_record_revokes_earlier(self):
+        good = dict(id=200, user=dict(login='reihlinstinct', type='User'),
+            body=gate.DISPOSITION_PREFIX + self.json.dumps(self.record))
+        for malformed in ['{bad', 'null', '[]', '"text"', '42']:
+            bad = dict(id=201, user=good['user'], body=gate.DISPOSITION_PREFIX + malformed)
+            self.assertFalse(gate.issue_linked(self.r, HEAD, self.inline, [good, bad], self.issues, self.repo))
+            repaired = dict(good, id=202)
+            self.assertTrue(gate.issue_linked(self.r, HEAD, self.inline, [good, bad, repaired], self.issues, self.repo))
+            bad['user'] = dict(login='attacker', type='User')
+            self.assertTrue(gate.issue_linked(self.r, HEAD, self.inline, [good, bad], self.issues, self.repo))
+
+    def test_findings_inventory_101_refuses_and_100_accepts(self):
+        first = self.record['findings'][0]
+        self.record['findings'] = [dict(first, id='f' + str(n)) for n in range(99)] + [self.record['findings'][1]]
+        self.assertTrue(self.result())
+        self.record['findings'].append(dict(first, id='f100'))
+        self.assertFalse(self.result())
+
+    def test_live_snapshot_101_distinct_issues_refuses_before_issue_reads(self):
+        outer = self
+        record = dict(self.record, findings=[dict(issue=n) for n in range(1, 102)])
+        class Client:
+            statuses = []
+            def status(self, head, state, reason): self.statuses.append((head, state))
+            def api(self, path):
+                if path.startswith('/issues/'): raise AssertionError('No fetch above ceiling')
+                return dict(state='open', user={'login': 'reihlinstinct'}, base={'ref': 'main'}, head={'sha': HEAD})
+            def pages(self, path):
+                if path.endswith('/reviews'): return [outer.r]
+                if path == '/pulls/123/comments': return outer.inline
+                return [dict(id=200, user=dict(login='reihlinstinct'),
+                    body=gate.DISPOSITION_PREFIX + outer.json.dumps(record))]
+        client = Client()
+        with self.assertRaisesRegex(RuntimeError, 'issue limit'):
+            gate.update(client, 123)
+        self.assertEqual(client.statuses[-1], (HEAD, 'failure'))
+
+
+class DispositionLiveSnapshotTest(IssueLinkedReviewTest):
+    def test_live_mapping_reads_actual_issue_and_revokes_changed_fix(self):
+        outer = self
+        class Client:
+            def __init__(self, mutate=False):
+                self.statuses = []; self.issue_reads = 0; self.mutate = mutate
+            def status(self, head, state, reason): self.statuses.append((head, state))
+            def api(self, path):
+                if path == '/issues/42':
+                    self.issue_reads += 1
+                    issue = copy.deepcopy(outer.issues[42])
+                    if self.mutate and self.issue_reads > 1: issue['body'] = 'Changed fix'
+                    return issue
+                return dict(state='open', user={'login': 'reihlinstinct'}, base={'ref': 'main'}, head={'sha': HEAD})
+            def pages(self, path):
+                if path.endswith('/reviews'): return [outer.r]
+                if path == '/pulls/123/comments': return outer.inline
+                return [dict(id=200, user=dict(login='reihlinstinct', type='User'),
+                    body=gate.DISPOSITION_PREFIX + outer.json.dumps(outer.record))]
+        from unittest.mock import patch
+        with patch.dict('os.environ', GITHUB_REPOSITORY=self.repo):
+            stable = Client(); gate.update(stable, 123)
+            self.assertEqual(stable.issue_reads, 2)
+            self.assertEqual(stable.statuses[-1], (HEAD, 'success'))
+            changed = Client(mutate=True); gate.update(changed, 123)
+            self.assertEqual(changed.statuses[-1], (HEAD, 'failure'))
+
+
 class Fake:
     def __init__(self, move=False, dismiss=False):
         self.move, self.dismiss = move, dismiss

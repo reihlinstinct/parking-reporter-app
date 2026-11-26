@@ -136,7 +136,7 @@ class ApprovedReportCiBridge(
             val plateText = plate as? String ?: ""
             if (plateText.isNotEmpty()) {
                 val kind = PlateClass.fromCode(report["plateClass"] as? String)
-                require(PlateClasses.ready(plateText, kind) && PlateClasses.mentions(text, plateText, kind))
+                require(PlateClasses.validDescription(plateText, kind, text))
             } else require(!report.containsKey("plateClass"))
             fun coordinate(key: String, range: IntRange): Int {
                 val value = report[key]

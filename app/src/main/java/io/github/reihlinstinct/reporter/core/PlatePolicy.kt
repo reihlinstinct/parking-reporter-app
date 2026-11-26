@@ -16,5 +16,5 @@ object PlatePolicy {
     }
     /** Review-visible check. No transport silently appends a plate. */
     fun descriptionContainsPlate(draft: ReviewDraft): Boolean = !draft.needsPlate() ||
-        PlateClasses.ready(draft.plate, draft.plateClass) && PlateClasses.mentions(draft.exactHebrewText, draft.plate, draft.plateClass)
+        PlateClasses.validDescription(draft.plate, draft.plateClass, draft.exactHebrewText)
 }

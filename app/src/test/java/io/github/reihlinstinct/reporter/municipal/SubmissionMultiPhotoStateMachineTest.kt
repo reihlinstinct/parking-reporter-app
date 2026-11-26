@@ -112,7 +112,7 @@ class SubmissionMultiPhotoStateMachineTest {
         )
         assertEquals(1, client.calls.count { it == "create" })
         assertEquals(
-            listOf("prepared", "creating", "created", "attaching", "attaching", "attaching", "attaching", "attaching", "attaching", "complete"),
+            listOf("prepared", "contact_writing", "contact_ready", "creating", "created", "attaching", "attaching", "attaching", "attaching", "attaching", "attaching", "complete"),
             store.writes,
         )
         assertEquals(2, store.stored!!["version"])
@@ -319,7 +319,7 @@ class SubmissionMultiPhotoStateMachineTest {
             machine(client).submitPhotos(store, contact, report, threePhotos)
         }
         assertEquals("creating", store.stored!!["status"])
-        assertEquals(listOf("prepared", "creating"), store.writes)
+        assertEquals(listOf("prepared", "contact_writing", "contact_ready", "creating"), store.writes)
         assertEquals(listOf("login", "contact", "create"), client.calls)
     }
 

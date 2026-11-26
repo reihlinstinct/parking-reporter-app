@@ -3,6 +3,7 @@
 A GitHub Actions status is NOT a distinct trust identity from other workflows.
 Do not enable auto-merge on the strength of this check alone. See #518.
 """
+import hashlib
 import json
 import os
 import re
@@ -46,8 +47,92 @@ def verdict(body):
     return 'pass' if found_pass else None
 
 
-def evaluate(head, reviews, author):
+# Only this repository's coordinator may attest a complete manual inventory.
+# This is an evidence verifier, not a semantic classifier of arbitrary prose.
+DISPOSITION_AUTHORS = {'reihlinstinct'}
+DISPOSITION_PREFIX = 'Review finding disposition v1\n'
+
+
+def evidence_hash(review, comments):
+    evidence = {'review': {k: review.get(k) for k in
+                ('id', 'commit_id', 'state', 'body')},
+                'comments': [{k: c.get(k) for k in
+                    ('id', 'body', 'path', 'line', 'original_line', 'commit_id')}
+                    for c in sorted(comments, key=lambda c: c['id'])
+                    if c.get('pull_request_review_id') == review['id']]}
+    return hashlib.sha256(json.dumps(evidence, sort_keys=True,
+        separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
+
+def issue_linked(review, head, comments, attestations, issues, repo):
+    """Verify maintainer's explicit complete, nonmaterial finding inventory.
+
+    Arbitrary prose cannot be exhaustively classified by regex. The maintainer
+    must read the full review and attest completeness/materiality. Every inline
+    comment plus the review body must have an inventory entry. Multiple findings
+    in one source need separate entries, a responsibility kept with that human
+    classification step rather than falsely claimed as automatic detection.
+    """
+    if review.get('state') not in ('COMMENTED', 'CHANGES_REQUESTED'):
+        return False
+    expected = {'body'} | {str(c['id']) for c in comments
+                          if c.get('pull_request_review_id') == review['id']}
+    fingerprint = evidence_hash(review, comments)
+    candidates = []
+    for comment in attestations:
+        user = comment.get('user') or {}
+        body = comment.get('body') or ''
+        if (user.get('login') not in DISPOSITION_AUTHORS or user.get('type') == 'Bot'
+                or not body.startswith(DISPOSITION_PREFIX)):
+            continue
+        try:
+            record = json.loads(body[len(DISPOSITION_PREFIX):])
+        except (ValueError, TypeError):
+            record = None
+        # A malformed trusted record cannot name its intended review/head safely.
+        # Treat it as revoking all earlier dispositions in this PR, until replaced
+        # by a newer valid record. Untrusted comments cannot revoke anything.
+        if not isinstance(record, dict) or (record.get('review_id') == review['id'] and record.get('head') == head):
+            candidates.append((comment['id'], record))
+    if not candidates:
+        return False
+    record = max(candidates, key=lambda item: item[0])[1]
+    if (not isinstance(record, dict) or record.get('evidence_sha256') != fingerprint
+            or record.get('complete_inventory') is not True
+            or record.get('all_nonmaterial') is not True):
+        return False
+    findings = record.get('findings')
+    if not isinstance(findings, list) or not findings or len(findings) > 100:
+        return False
+    sources, identifiers = set(), set()
+    for finding in findings:
+        if not isinstance(finding, dict):
+            return False
+        identifier, source = finding.get('id'), finding.get('source')
+        if (not isinstance(identifier, str) or not identifier.strip()
+                or identifier in identifiers or source not in expected
+                or finding.get('material') is not False
+                or not isinstance(finding.get('summary'), str)
+                or not finding['summary'].strip()):
+            return False
+        identifiers.add(identifier)
+        sources.add(source)
+        number, fix = finding.get('issue'), finding.get('proposed_fix')
+        if (type(number) is not int or number <= 0 or not isinstance(fix, str)
+                or len(fix.strip()) < 20):
+            return False
+        issue = issues.get(number) or {}
+        if (issue.get('pull_request') is not None or issue.get('number') != number
+                or issue.get('repository_url') != 'https://api.github.com/repos/' + repo
+                or issue.get('state') != 'open'
+                or fix not in (issue.get('body') or '')):
+            return False
+    return sources == expected
+
+
+def evaluate(head, reviews, author, comments=(), attestations=(), issues=None, repo=""):
     """Keep each trusted account's latest decision, not its latest incidental note."""
+    issues = issues or {}
     latest = {}
     for r in sorted(reviews, key=lambda r: r.get('id', 0)):
         user = r.get('user') or {}
@@ -57,7 +142,7 @@ def evaluate(head, reviews, author):
             continue
         decision = verdict(r.get('body'))
         state = r.get('state')
-        if state not in ('CHANGES_REQUESTED', 'APPROVED', 'DISMISSED') and decision is None:
+        if state not in ('CHANGES_REQUESTED', 'APPROVED', 'DISMISSED') and decision is None and not issue_linked(r, head, comments, attestations, issues, repo):
             continue
         latest[user['login']] = (r, decision)
     passed = []
@@ -65,15 +150,17 @@ def evaluate(head, reviews, author):
         state = r.get('state')
         if state == 'DISMISSED':
             continue
-        if state == 'CHANGES_REQUESTED' or decision == 'block':
-            return False, 'Blocking independent review at this head'
-        if state not in ('COMMENTED', 'APPROVED'):
+        if state not in ('COMMENTED', 'APPROVED', 'CHANGES_REQUESTED'):
             continue
         if re.search(r'not independent|Instinct task agent', r.get('body') or '', re.I):
             continue
-        if decision == 'pass':
+        if issue_linked(r, head, comments, attestations, issues, repo):
             passed.append(login)
-    return (True, 'Independent exact-head PASS verified') if passed else (False, 'No valid independent PASS at this head')
+        elif state == 'CHANGES_REQUESTED' or decision == 'block':
+            return False, 'Independent findings lack verified nonmaterial issue mapping'
+        elif decision == 'pass':
+            passed.append(login)
+    return (True, 'Independent exact-head review and disposition verified') if passed else (False, 'No valid independent PASS at this head')
 
 
 class Client:
@@ -115,16 +202,43 @@ def update(client, number):
     head = pr['head']['sha']
     client.status(head, 'pending', 'Checking the current independent review state')
     try:
-        reviews = client.pages(path + '/reviews')
-        ok, reason = evaluate(head, reviews, pr['user']['login'])
-        # A stale event or push during evaluation may never green the current new head.
+        def snapshot():
+            reviews = client.pages(path + '/reviews')
+            needs_mapping = any(r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED')
+                and (r.get('state') == 'CHANGES_REQUESTED' or verdict(r.get('body')) != 'pass')
+                for r in reviews)
+            if not needs_mapping:
+                return reviews, [], [], {}
+            comments = client.pages(path + '/comments')
+            attestations = client.pages('/issues/' + str(number) + '/comments')
+            numbers = set()
+            for c in attestations:
+                if ((c.get('user') or {}).get('login') not in DISPOSITION_AUTHORS
+                        or not (c.get('body') or '').startswith(DISPOSITION_PREFIX)):
+                    continue
+                try:
+                    record = json.loads(c['body'][len(DISPOSITION_PREFIX):])
+                    if isinstance(record, dict) and record.get('head') == head:
+                        numbers.update(f['issue'] for f in record.get('findings', [])
+                            if isinstance(f, dict) and type(f.get('issue')) is int and f['issue'] > 0)
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    continue
+            if len(numbers) > 100:
+                raise RuntimeError('Disposition issue limit exceeded')
+            issues = {n: client.api('/issues/' + str(n)) for n in sorted(numbers)}
+            return reviews, comments, attestations, issues
+        evidence = snapshot()
         if client.api(path)['head']['sha'] != head:
             client.status(head, 'failure', 'Head changed during evaluation; awaiting a fresh run')
             return
-        # Re-read review state to catch a dismissal/edit arriving during evaluation.
-        fresh = client.pages(path + '/reviews')
-        if fresh != reviews:
-            ok, reason = evaluate(head, fresh, pr['user']['login'])
+        fresh = snapshot()
+        # Edits/dismissals/finding comments/issue changes all invalidate this sweep.
+        # A later event starts a new evaluation using the current evidence.
+        if evidence != fresh:
+            client.status(head, 'failure', 'Review or issue evidence changed; awaiting a fresh run')
+            return
+        ok, reason = evaluate(head, evidence[0], pr['user']['login'],
+            *evidence[1:], repo=os.environ.get('GITHUB_REPOSITORY', ''))
         if client.api(path)['head']['sha'] != head:
             client.status(head, 'failure', 'Head changed during evaluation; awaiting a fresh run')
             return

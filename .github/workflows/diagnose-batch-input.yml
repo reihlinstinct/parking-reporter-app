@@ -1,0 +1,48 @@
+name: Diagnose immutable encrypted batch input (read only)
+on:
+  workflow_dispatch:
+    inputs:
+      private_ref:
+        required: true
+        type: string
+      private_path:
+        required: true
+        type: string
+      outer_sha256:
+        required: true
+        type: string
+      expires_at:
+        required: true
+        type: string
+permissions:
+  contents: read
+  checks: read
+jobs:
+  batch-source:
+    name: batch-source
+    if: github.repository_id == '1411863751' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    # Existing private contents credential is environment-scoped.
+    # This read-only probe must use the same authorized secret boundary.
+    environment: submission-no-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install locked parsing dependencies
+        run: |
+          python3 -m venv /tmp/batch-input-check-venv
+          /tmp/batch-input-check-venv/bin/pip install --require-hashes -r requirements-lock.txt
+      - name: Read, decrypt and validate only. Never submit.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
+          BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
+          BATCH_APPROVED_OUTER_SHA256: ${{ inputs.outer_sha256 }}
+          SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
+          TRIAL_OTHER_WRITERS_FENCED: CONFIRMED
+          BATCH_CONFIRM: FILE_APPROVED_ISSUE_BATCH_ONCE
+          PRIVATE_LOOKUP_READ_TOKEN: ${{ secrets.BATCH_PRIVATE_CONTENTS_TOKEN }}
+          TRIAL_DATA_KEY: ${{ secrets.TRIAL_DATA_KEY }}
+        run: /tmp/batch-input-check-venv/bin/python scripts/diagnose_batch_input.py

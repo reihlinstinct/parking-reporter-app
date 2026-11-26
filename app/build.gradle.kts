@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 37
         if (providers.gradleProperty("previewArm64").isPresent) { ndk { abiFilters += "arm64-v8a" } }
-        versionCode = 203
-        versionName = "0.56.0"
+        versionCode = 206
+        versionName = "0.58.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
@@ -115,7 +115,7 @@ ksp {
     arg("appfunctions:generateV1Xml", "true")
 }
 dependencies {
-    implementation("androidx.appfunctions:appfunctions:1.0.0-rc01")
+    implementation("androidx.appfunctions:appfunctions:1.0.0")
     ksp("androidx.appfunctions:appfunctions-compiler:1.0.0-rc01")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.ai.edge.litert:litert:2.3.2")

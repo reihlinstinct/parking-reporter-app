@@ -6,6 +6,14 @@ on:
         description: READ_ONLY_LOGIN
         required: true
         type: string
+      source_sha:
+        description: Exact reviewed main commit, not a branch
+        required: true
+        type: string
+      expires_at:
+        description: UTC expiry for this single diagnostic attempt
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -16,7 +24,7 @@ jobs:
     # Activation and actual dispatch require separate review and user authority.
     # A disabled job cannot receive environment secrets or make requests.
     if: ${{ false }}
-    environment: m0-trial-submit
+    environment: city-login-diagnostic
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -26,10 +34,13 @@ jobs:
       - name: Validate immutable execution boundary before secrets
         env:
           CONFIRM_INPUT: ${{ inputs.confirm }}
+          PROBE_SOURCE_SHA: ${{ inputs.source_sha }}
+          PROBE_EXPIRES_AT: ${{ inputs.expires_at }}
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
           test "$CONFIRM_INPUT" = READ_ONLY_LOGIN
+          python3 scripts/vpn_login_admission.py
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
           distribution: temurin
@@ -45,19 +56,19 @@ jobs:
           sudo apt-get install -y strongswan xl2tpd ppp > /dev/null 2>&1
       - name: Establish bounded VPN first, no direct login fallback
         env:
-          VPN_L2TP_SERVER: ${{ secrets.VPN_L2TP_SERVER }}
-          VPN_L2TP_PSK: ${{ secrets.VPN_L2TP_PSK }}
-          VPN_L2TP_USERNAME: ${{ secrets.VPN_L2TP_USERNAME }}
-          VPN_L2TP_PASSWORD: ${{ secrets.VPN_L2TP_PASSWORD }}
+          VPN_L2TP_SERVER: ${{ secrets.LOGIN_DIAG_VPN_L2TP_SERVER }}
+          VPN_L2TP_PSK: ${{ secrets.LOGIN_DIAG_VPN_L2TP_PSK }}
+          VPN_L2TP_USERNAME: ${{ secrets.LOGIN_DIAG_VPN_L2TP_USERNAME }}
+          VPN_L2TP_PASSWORD: ${{ secrets.LOGIN_DIAG_VPN_L2TP_PASSWORD }}
         run: |
           sudo --preserve-env=VPN_L2TP_SERVER,VPN_L2TP_PSK,VPN_L2TP_USERNAME,VPN_L2TP_PASSWORD python3 trial/l2tp.py up-bounded
           python3 -c 'from trial.l2tp import verify_municipal_routes; verify_municipal_routes()'
       - name: Login once through final VPN egress, never create a case
         env:
           API_VPN_PROBE_CONFIRM: ${{ inputs.confirm }}
-          J106_SUBSCRIPTION_KEY: ${{ secrets.J106_SUBSCRIPTION_KEY }}
-          J106_APP_USERNAME: ${{ secrets.J106_APP_USERNAME }}
-          J106_APP_PASSWORD: ${{ secrets.J106_APP_PASSWORD }}
+          J106_SUBSCRIPTION_KEY: ${{ secrets.LOGIN_DIAG_J106_SUBSCRIPTION_KEY }}
+          J106_APP_USERNAME: ${{ secrets.LOGIN_DIAG_J106_APP_USERNAME }}
+          J106_APP_PASSWORD: ${{ secrets.LOGIN_DIAG_J106_APP_PASSWORD }}
         run: |
           set -euo pipefail
           # Route metadata is checked again immediately before credentials are used.

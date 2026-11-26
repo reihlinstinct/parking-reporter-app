@@ -1,15 +1,23 @@
-name: Read own Nov22 day records, encrypted evidence only
+name: Read own selected current-day records, encrypted evidence only
 on:
   workflow_dispatch:
     inputs:
       confirm:
         type: string
         required: true
-        description: READ_OWN_NOV22_CASES_ONCE
+        description: READ_OWN_CURRENT_DAY_CASES_ONCE
       source_sha:
         type: string
         required: true
         description: Exact independently reviewed source commit
+      read_day:
+        type: string
+        required: true
+        description: Current Jerusalem date YYYY-MM-DD
+      expires_at:
+        type: string
+        required: true
+        description: Aware expiry today, at most six hours
 permissions:
   contents: read
 concurrency:
@@ -17,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   category-read:
-    if: ${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' && github.ref == 'refs/heads/submission/readonly-nov22' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'READ_OWN_NOV22_CASES_ONCE' }}
+    if: ${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' && github.ref == 'refs/heads/submission/readonly-own-cases' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'READ_OWN_CURRENT_DAY_CASES_ONCE' }}
     environment: submission-no-review
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -29,6 +37,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           READ_SOURCE_SHA: ${{ inputs.source_sha }}
+          READ_DAY: ${{ inputs.read_day }}
+          READ_EXPIRES_AT: ${{ inputs.expires_at }}
         run: python3 scripts/case_readonly_source_guard.py
       - name: Install existing private VPN transport
         run: |
@@ -47,7 +57,9 @@ jobs:
           J106_APP_USERNAME: ${{ secrets.J106_APP_USERNAME }}
           J106_APP_PASSWORD: ${{ secrets.J106_APP_PASSWORD }}
           REPORTER_ID_NUMBER: ${{ secrets.REPORTER_ID_NUMBER }}
-        run: python3 scripts/case_readonly_20261122.py
+          READ_DAY: ${{ inputs.read_day }}
+          READ_EXPIRES_AT: ${{ inputs.expires_at }}
+        run: python3 scripts/case_readonly.py
       - name: Encrypt own day evidence before any upload
         env:
           TRIAL_DATA_KEY: ${{ secrets.TRIAL_DATA_KEY }}
@@ -60,7 +72,7 @@ jobs:
       - name: Encrypted own day evidence only
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: encrypted-nov22-day-records
+          name: encrypted-own-day-records
           path: /tmp/city-readonly/day-records.json.enc
           if-no-files-found: error
           retention-days: 1
