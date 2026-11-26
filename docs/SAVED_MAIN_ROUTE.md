@@ -1,0 +1,13 @@
+# Saved main-derived submission route
+
+This saved test branch is derived from main commit `cc03ca2120096e8a1561e7742ea929c2ae5c521a`.
+It replaces the older saved route only after technical qualification. It is not merged into main merely to file a case.
+
+Branch: `submission/stable-main-20261126`.
+Workflow: existing `approved-case-batch.yml`, using `saved_main_route.py` only on this exact branch. The original main workflow path stays intact.
+
+Only five files differ from the fixed base: admission module, its synthetic tests, this document, workflow routing, and wiring those tests into repository checks. All municipal bridge, identity, input, history, reservation, no-replay, attachment and receipt code is byte-identical to the base. The adapter checks complete recursive trees, ancestry, exact current branch head, and all technical checks for both base and branch at every admission phase. Main may advance independently after the snapshot is saved.
+
+Operational requirements are unchanged: authenticated owner, new manual attempt, exact fixed branch, immutable encrypted input, approved confirmation, expiry within six hours, writer fence, enabled route, VPN before municipal requests, sequential effects, encrypted artifacts and cleanup. This branch does not grant permission to submit anything. Qualification uses synthetic tests and builds only, never a live test complaint.
+
+Do not remove the older saved route or move `Stable` until this replacement has passed its own qualification. Keep historical immutable pins for reconciliation; do not replay accepted cases. Once replacement is qualified, update the saved-route pointer and remove only the superseded execution branch after checking for active runs and outstanding work.

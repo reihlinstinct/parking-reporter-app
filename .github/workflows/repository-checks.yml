@@ -51,6 +51,8 @@ jobs:
         run: bash scripts/test-stage-live-files.sh
       - name: Test encrypted live process diagnostics (mock adb only)
         run: python3 scripts/test_live_instrumentation_capture.py
+      - name: Saved main-derived admission tests (synthetic, no municipal writes)
+        run: python3 scripts/test_saved_main_route.py
       - name: Minimal batch manifest derivation tests (offline only)
         run: |
           python3 scripts/test_case_readonly.py
