@@ -37,6 +37,16 @@ def correlate_accepted_archive(report, receipt, authenticated_record, original_s
         'source_commit','source_message_id','noReplay','numeric_receipt_email_id',
         'numeric_receipt_body','municipal_status','numeric_receipt_candidates',
         'numeric_previous_mapping_superseded'}
+    nested=isinstance(report,dict) and report.get('status')=='filed_photos_attached'
+    address=dict(street=r['streetName'],house_number=r['houseNumber'])
+    if nested:
+        allowed |= {'photos','originals','numeric_receipt_message_id','numeric_receipt_city_time'}
+        address['location_description']=r['locationDescription']
+        need(report.get('photos')==photos and report.get('originals')==originals and
+             report.get('photo')==originals[0]['path'] and
+             all(k not in report or (isinstance(report[k],str) and 0<len(report[k])<=1000)
+                 for k in ('numeric_receipt_message_id','numeric_receipt_city_time')),
+             'accepted nested archive evidence binding differs')
     need(isinstance(report,dict) and set(report)<=allowed and
          type(report.get('schema_version')) is int and report['schema_version']==1 and
          isinstance(report.get('id'),str) and bool(report['id']) and
@@ -45,9 +55,9 @@ def correlate_accepted_archive(report, receipt, authenticated_record, original_s
          report.get('outgoing_sha256')==photos[0]['sha256'] and
          report.get('plate')==r.get('plate') and report.get('subject_code')==r['subjectCode'] and
          report.get('approved_description')==r['text'] and
-         report.get('address')==dict(street=r['streetName'],house_number=r['houseNumber']),
+         report.get('address')==address,
          'accepted archive report binding differs')
-    need(report.get('status')=='filed_photo_attached' and report.get('noReplay') is True and
+    need(report.get('status')==('filed_photos_attached' if nested else 'filed_photo_attached') and report.get('noReplay') is True and
          report.get('municipalCreateAccepted') is True and report.get('photosAttached') is True and
          authenticated_record.get('schemaVersion')==1 and authenticated_record.get('noReplay') is True and
          authenticated_record.get('state')=='complete' and authenticated_record.get('municipalCreateAccepted') is True and

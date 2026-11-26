@@ -51,4 +51,26 @@ class AcceptedArchiveTests(unittest.TestCase):
    with self.subTest(receipt_key=key),self.assertRaises(ValueError):self.correlate(self.report,changed,changed,self.sha)
   with self.assertRaises(ValueError):self.correlate(self.report,dict(self.receipt,runId='other'),self.receipt,self.sha)
 
+class NestedAcceptedArchiveTests(AcceptedArchiveTests):
+ def setUp(self):
+  super().setUp()
+  self.report.update(status='filed_photos_attached',photo=self.receipt['manifest']['originals'][0]['path'],
+      originals=copy.deepcopy(self.receipt['manifest']['originals']),
+      photos=copy.deepcopy(self.receipt['manifest']['report']['photos']),
+      numeric_receipt_message_id='synthetic-message',numeric_receipt_city_time='2026-01-01T12:00:00+00:00')
+  self.report['address']['location_description']=self.receipt['manifest']['report']['locationDescription']
+ def test_nested_evidence_mutations_refuse(self):
+  for key in ['photos','originals']:
+   for field in ['path','sha256']:
+    changed=copy.deepcopy(self.report);changed[key][0][field]='other'
+    with self.subTest(key=key,field=field),self.assertRaises(ValueError):
+     self.correlate(changed,self.receipt,self.receipt,self.sha)
+  for key,value in [('photo','../original.png'),('photos',[]),('originals',[]),
+                    ('numeric_receipt_message_id',{}),('numeric_receipt_city_time',123),
+                    ('unknown',True),('status','filed_photo_attached')]:
+   with self.subTest(key=key),self.assertRaises(ValueError):
+    self.correlate(dict(self.report,**{key:value}),self.receipt,self.receipt,self.sha)
+  changed=copy.deepcopy(self.report);changed['address']['location_description']='other'
+  with self.assertRaises(ValueError):self.correlate(changed,self.receipt,self.receipt,self.sha)
+
 if __name__=='__main__':unittest.main()

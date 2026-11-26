@@ -93,8 +93,9 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
         value=json.loads(decrypt_claim(snapshot.read(path,1024*1024),password),object_pairs_hook=no_duplicates)
         authenticated.extend(value['cases'].values() if value.get('schemaVersion')==2 else [value])
     for index,path,value in relevant:
-        parent=PurePosixPath(path).parent
-        need(str(parent).startswith('reports/') and len(parent.parts)==2,
+        parts=PurePosixPath(path).parts
+        parent=PurePosixPath(*parts[:2])
+        need(len(parts)>=3 and parts[0]=='reports' and len(parent.parts)==2,
              'legacy archive aliases unresolved')
         snapshot=snapshots[index]
         report_path=str(parent/'report.json')
@@ -112,7 +113,10 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
             report,receipt,matching[0],original_sha)
         if accepted:
             photo_path=str(parent/report['photo']) if isinstance(report.get('photo'),str) else ''
-            need(report.get('photo') in {'original.png','original.jpg','original.jpeg'} and
+            permitted={'original.png','original.jpg','original.jpeg'}
+            if report.get('status')=='filed_photos_attached':
+                permitted={receipt['manifest']['originals'][0]['path']}
+            need(report.get('photo') in permitted and
                  photo_path in snapshot.entries and
                  hashlib.sha256(snapshot.read(photo_path,25*1024*1024)).hexdigest()==original_sha,
                  'accepted archive original photo binding differs')
@@ -126,7 +130,12 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
         originals={x['sha256'] for x in receipt['manifest']['originals']}
         outgoing={x['sha256'] for x in receipt['manifest']['report']['photos']}
         for photo_path,entry in snapshot.entries.items():
-            if PurePosixPath(photo_path).parent!=parent or not photo_path.lower().endswith(PHOTOS): continue
+            if not PurePosixPath(photo_path).is_relative_to(parent) or not photo_path.lower().endswith(PHOTOS): continue
+            if accepted and report.get('status')=='filed_photos_attached':
+                relative=str(PurePosixPath(photo_path).relative_to(parent))
+                expected={p['path']:p['sha256'] for p in receipt['manifest']['originals']+receipt['manifest']['report']['photos']}
+                need(relative in expected and hashlib.sha256(snapshot.read(photo_path,25*1024*1024)).hexdigest()==expected[relative],
+                     'nested archive photo not authenticated')
             need(hashlib.sha256(snapshot.read(photo_path,25*1024*1024)).hexdigest() in originals|outgoing,
                  'archive photo not authenticated')
     need(bool(claim_results),'authenticated original claim missing')
