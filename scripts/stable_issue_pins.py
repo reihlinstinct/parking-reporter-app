@@ -5,7 +5,7 @@ BLOBS = {
     '.github/workflows/approved-case-batch.yml':
         '7645db67c3ec7f97b563b62f8a3be56d556fcde0',
     'scripts/approved_batch_worker.py':
-        '04d29840941a9a6f488954569e6b8685654f55ba',
+        '65c40417ae3e7beec8503bbb5686b0adec129070',
     'scripts/bound_issue_input.py':
         'b61b39ffb1ac85b05fe40ea4a2941ba861afd1f9',
     'scripts/ci_issue_batch.py':
@@ -70,4 +70,5 @@ BLOBS = {
         '437b08f80cf50e076431e6dca19f78b4347101b5',
     '.gitleaksignore':
         '42404179a95615e2812ff32939b9fa1abb43ae1d',
+    'scripts/test_approved_batch_worker.py': '43dd96f20eac13b187c54e8743d373a9212cb84c',
 }

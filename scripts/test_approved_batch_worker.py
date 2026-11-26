@@ -128,6 +128,33 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual(child['GIT_TERMINAL_PROMPT'],'0')
 
 
+class NestedHistoryFetchTest(unittest.TestCase):
+    def test_issue_second_pass_fetches_nested_only_with_bounds(self):
+        import tempfile, io, json
+        sha='a'*64
+        env=dict(PATH='/synthetic/bin',BATCH_PRIVATE_CONTENTS_TOKEN='synthetic-token',
+                 BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE')
+        def row(path, oid, size=10):
+            return dict(path=path,mode='100644',type='blob',sha=oid*40,size=size)
+        rows=[row('reports/synthetic/report.json','c'),
+              row('reports/synthetic/originals/photo-1.jpg','d'),
+              row('reports/synthetic/photos/approved-1.jpg','e'),
+              row('reports/other/photos/approved-1.jpg','f')]
+        def run(size=10):
+            rows[2]['size']=size
+            with tempfile.TemporaryDirectory() as directory, patch.object(w.subprocess,'run') as execute, \
+                 patch.object(w.urllib.request,'build_opener') as opener, \
+                 patch.object(w.Snapshot,'read',return_value=json.dumps(dict(photo_sha256=sha)).encode()):
+                opener.return_value.open.side_effect=lambda *a,**k:io.BytesIO(json.dumps(dict(truncated=False,tree=rows)).encode())
+                w.history_snapshot(Path(directory),env,['1'*40,'2'*40],{sha:'d'*40})
+                fetched=execute.call_args_list[-1].kwargs['input'].decode().splitlines()
+                self.assertEqual(fetched,['e'*40])
+                self.assertNotIn('f'*40,fetched)
+        run()
+        with self.assertRaisesRegex(ValueError,'historical object refused'):run(25*1024*1024+1)
+        with patch('approved_batch_history.MAX_TOTAL',15), self.assertRaisesRegex(ValueError,'history capacity refused'):run()
+
+
 
 class ReceiptPreservationTest(unittest.TestCase):
     """Worker-level: completed receipts persist in result.json.enc even when a later case stops."""
