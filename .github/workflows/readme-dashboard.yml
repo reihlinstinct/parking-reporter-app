@@ -29,6 +29,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s scripts/metrics -p 'test_*.py' -v
+      - name: Read-only API preflight with this workflow token
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          METRICS_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/metrics/dashboard.py --repo "$METRICS_REPOSITORY" --platform android --api-preflight
   publish:
     needs: test
     if: >-

@@ -196,7 +196,7 @@ def history_snapshot(root, env, heads, photo_oids):
     additional = set()
     for index, parent in folders:
         for path, (mode, kind, oid, size) in snapshots[index].entries.items():
-            if PurePosixPath(path).parent != parent or not path.lower().endswith(PHOTOS): continue
+            if not PurePosixPath(path).is_relative_to(parent) or not path.lower().endswith(PHOTOS): continue
             need(mode in ('100644', '100755') and kind == 'blob' and 0 <= size <= 25*1024*1024,
                  'historical object refused')
             if oid not in objects:
