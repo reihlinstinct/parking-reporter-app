@@ -325,3 +325,37 @@ class Fake:
 
     def status(self, head, state, description):
         self.statuses.append((head, state))
+
+class MappingReadBudgetTest(unittest.TestCase):
+    def test_stale_or_untrusted_findings_do_not_fetch_mappings(self):
+        for extra in [review(id=2, commit_id='b'*40, state='CHANGES_REQUESTED'),
+                      review(id=2, user={'login':'attacker'}, state='CHANGES_REQUESTED'),
+                      review(id=2, user={'login':'reihl', 'type':'Bot'}, state='CHANGES_REQUESTED'),
+                      review(id=2, user={'login':'reihlinstinct'}, state='CHANGES_REQUESTED')]:
+            class BudgetFake(Fake):
+                def pages(self, path):
+                    if not path.endswith('/reviews'):
+                        raise AssertionError('Unneeded mapping API read')
+                    self.review_reads += 1
+                    return [review(), extra]
+            client = BudgetFake()
+            gate.update(client, 123)
+            self.assertEqual(client.review_reads, 2)
+            self.assertEqual(client.statuses[-1], (HEAD, 'success'))
+
+    def test_current_trusted_findings_still_fetch_twice_and_block(self):
+        class BudgetFake(Fake):
+            def __init__(self):
+                super().__init__()
+                self.mapping_reads = 0
+            def pages(self, path):
+                if path.endswith('/reviews'):
+                    self.review_reads += 1
+                    return [review(), review(id=2, user={'login':'reihl-poke'}, state='CHANGES_REQUESTED')]
+                self.mapping_reads += 1
+                return []
+        client = BudgetFake()
+        gate.update(client, 123)
+        self.assertEqual(client.review_reads, 2)
+        self.assertEqual(client.mapping_reads, 4)
+        self.assertEqual(client.statuses[-1], (HEAD, 'failure'))

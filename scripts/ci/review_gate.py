@@ -204,7 +204,13 @@ def update(client, number):
     try:
         def snapshot():
             reviews = client.pages(path + '/reviews')
-            needs_mapping = any(r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED')
+            # evaluate() ignores old-head, untrusted and self-authored reviews.
+            # Do not fetch their comments/disposition issues twice per sweep.
+            needs_mapping = any(r.get('commit_id') == head
+                and (r.get('user') or {}).get('login') in REVIEWERS
+                and (r.get('user') or {}).get('type') != 'Bot'
+                and (r.get('user') or {}).get('login') != pr['user']['login']
+                and r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED')
                 and (r.get('state') == 'CHANGES_REQUESTED' or verdict(r.get('body')) != 'pass')
                 for r in reviews)
             if not needs_mapping:
