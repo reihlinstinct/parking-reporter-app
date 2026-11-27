@@ -98,6 +98,34 @@ class MultiTests(unittest.TestCase):
    snap=Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip());oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)}
    with self.assertRaisesRegex(ValueError,'unmatched issue evidence alias'):
     scan_manifest(m,a,snapshots=[snap,snap],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+ def test_complete_multi_archive_correlates_every_original_and_unknown_alias_holds(self):
+  from test_issue_archive_alias import MultiNestedAcceptedArchiveTests
+  helper=MultiNestedAcceptedArchiveTests();helper.setUp();receipt=helper.receipt;m=receipt['manifest'];report=helper.report
+  with tempfile.TemporaryDirectory() as td:
+   p=Path(td);subprocess.run(['git','init','-q',td],check=True);(p/'api-issues').mkdir();folder=p/'reports'/'synthetic';folder.mkdir(parents=True)
+   (p/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   from test_approved_report_batch import case
+   real,_,files=case(1,'1280',2)
+   # Bind all archived evidence to exact synthetic fixture bytes.
+   receipt['manifest']=real;receipt['photos']=[dict(sha256=x['sha256'],state='attached') for x in real['report']['photos']]
+   r=real['report'];report.update(photo=real['originals'][0]['path'],originals=real['originals'],photos=r['photos'],photo_sha256=real['originals'][0]['sha256'],outgoing_sha256=r['photos'][0]['sha256'],approved_description=r['text'],address=dict(street=r['streetName'],house_number=r['houseNumber'],location_description=r['locationDescription']))
+   oldbind=bind(real,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-old')
+   (p/'api-issues'/(oldbind['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(dict(schemaVersion=3,noReplay=True,issue=dict(oldbind,keyId=KEY,stableIssueId='synthetic-old'),record=receipt),PW))
+   (folder/'report.json').write_text(json.dumps(report));(folder/'accepted-claim.json').write_text(json.dumps(receipt))
+   for path,data in files.items():
+    if not path.startswith(('originals/','photos/')):continue
+    target=folder/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+   current=copy.deepcopy(real);current['report']['reportId']='synthetic-new'
+   a=dict(kind='nonvehicle',stableIssueId='synthetic-new',admission=bind(current,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-new'))
+   def snap():
+    subprocess.run(['git','-C',td,'add','.'],check=True);subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+    return Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   snapshot=snap();oids={x['sha256']:snapshot.entries['reports/synthetic/'+x['path']][2] for x in real['originals']+r['photos']}
+   state=scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+   self.assertTrue(state['reused']);self.assertFalse(state['sameIssueHeld'])
+   (folder/'unknown.json').write_text(json.dumps(dict(evidence=real['originals'][1]['sha256'])))
+   snapshot=snap()
+   with self.assertRaises(ValueError):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
  def exercise(self,fail_save=0,fail_attach=0,mutate=False):
   m,a=self.make();events=[];saves=[];evidence=dict(snapshot='f'*64,reused=True,sameIssueHeld=False)
   a['admission']['acknowledgment']=warning(m['originals'][0]['sha256'],a['admission']['issueIdentity'],a['admission']['manifestSha256'],evidence['snapshot'])

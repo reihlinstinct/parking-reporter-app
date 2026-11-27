@@ -57,3 +57,10 @@ classification is cached for immutable snapshots, not freshly rescanned per effe
 live private-tree WriterFence is the actual movement guard. Synthetic tests cover both
 single/multi historical directions, reordered evidence hold, both mixed-batch orderings and
 real-worker second-attachment uncertainty with durable accepted-case/first-photo progress.
+
+Nested accepted archives support complete nonvehicle multi-original manifests only when
+all ordered originals/photos and every attached-progress entry match the authenticated
+complete issue record. Legacy scalar photo/hash fields remain anchors for the first pair;
+each history scan validates the exact current original's nested bytes. Flat legacy archive
+and vehicle shapes remain single-original. Missing/reordered progress, unknown aliases,
+extra evidence or conflicting hashes remain held, never treated as harmless reuse.
