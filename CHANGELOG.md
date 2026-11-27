@@ -6,6 +6,114 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.58.2] - 2026-11-26
+
+### Fixes
+
+- fix(metrics): diagnose API refusal without leaking response data (#912) (a15bc48)
+- fix(ci): qualify exact historical public Git inventory fingerprint (a1ab5c4)
+- fix(ci): revoke earlier disposition after malformed trusted record (3119708)
+
+### Other changes
+
+- Merge pull request #909: bind accepted archive and nested photo evidence (6dd973e)
+- Merge pull request #881 from reihlinstinct/dependabot/gradle/com.android.application-9.5.2 (cc03ca2)
+- Merge current main into dependency PR881 qualification (735bd0f)
+- Merge pull request #880 from reihlinstinct/dependabot/github_actions/ossf/scorecard-action-2.6.0 (70faee2)
+- Merge pull request #877 from reihlinstinct/dependabot/github_actions/github/codeql-action/upload-sarif-4.39.4 (8584e92)
+- Merge pull request #790 from reihlinstinct/security/official-wrapper-validation (db6f9e9)
+- Merge remote-tracking branch 'origin/main' into fix/main-reuse-archive-compat-20261126 (4f686ec)
+- Merge pull request #905 from reihlinstinct/fix/main-exact-public-inventory-fingerprint (37cde32)
+- Merge pull request #843 from reihlinstinct/fix-review-disposition-revocation (ab90028)
+- Merge pull request #886 from reihlinstinct/prep/vpn-login-proof-boundary (649c217)
+- Merge pull request #875 from reihlinstinct/dependabot/github_actions/github/codeql-action/init-4.39.4 (18ee28e)
+- Merge pull request #882 from reihlinstinct/dependabot/github_actions/github/codeql-action/analyze-4.39.4 (c7e92f7)
+- Bind accepted archive aliases and nested photo evidence on main (#908) (cd6b475)
+- prep: isolate inactive VPN login diagnostic admission boundary (d106d47)
+- build(deps): bump github/codeql-action/analyze from 4.39.3 to 4.39.4 (ca03e0f)
+- build(deps): bump com.android.application from 9.5.1 to 9.5.2 (67fa7da)
+- build(deps): bump ossf/scorecard-action from 2.5.0 to 2.6.0 (b6ef726)
+- build(deps): bump github/codeql-action/upload-sarif (8eace32)
+- build(deps): bump github/codeql-action/init from 4.39.3 to 4.39.4 (c7e38cd)
+- Validate the tracked wrapper using official Gradle checksums (4f76c16)
+
+## [0.58.1] - 2026-11-25
+
+### Fixes
+
+- fix(ci): run checksum-pinned Gitleaks CLI without licensed wrapper (#900) (6c9aa88)
+- fix: contain preflight classpath errors and prove real builder admission (a023c79)
+- fix(preflight): call shared production plate validation before packaging (1ff41a6)
+- fix: bound read-only private-tree JSON recovery without replaying held issues (8b47e38)
+
+### Other changes
+
+- build(deps): bump androidx.appfunctions:appfunctions (#883) (e0a9202)
+- build(deps): bump filelock from 4.2.10 to 4.2.12 (#873) (58b9f24)
+- Merge pull request #888 from reihlinstinct/fix/shared-production-preflight (8fa0f6c)
+- Merge pull request #887 from reihlinstinct/fix/reusable-own-case-read (eb6440f)
+- refactor(readonly): reuse bounded own-day case reader (2f4d824)
+- Merge pull request #869: bounded private-tree read recovery (6a94cbb)
+- test: distinguish pre-create history refusal from later held effects (9948576)
+
+## [0.58.0] - 2026-11-24
+
+### Features
+
+- feat: explicit journaled attachment-only continuation for accepted case (dc2666c)
+- feat: add main-only read-only encrypted input diagnosis (651f890)
+- feat: classify authenticated old claim slots without releasing logical holds (1d93d4c)
+- feat: bind inactive CI issue admission to actual normalized report inputs (b3986d0)
+- feat: additive durable logical issue reservations for native and CI (675eab3)
+- feat: define plate-aware issue identity and nonparking reuse Warning policy (6631bd2)
+
+### Fixes
+
+- fix: retain encrypted attachment preparation phase diagnostics (0abbfe2)
+- fix: load VPN module and retain acknowledged partial append evidence (6c5b601)
+- fix: recheck expiry and route after durable append intent (d465b89)
+- fix: bind read-only diagnosis to existing credential environment (37aaddc)
+- fix: admit authenticated issue reuse and fetch complete relevant photo folders (8c2e4e6)
+- fix: stage explicit shared nonparking issue evidence without vehicle-only grouping (19926b1)
+- fix: preflight actual batch bridge once before per-issue reservations (fb22a38)
+- fix: complete held reservation persistence barrier on retry (3436b18)
+- fix: sync reservation root parent and expand identity regressions (31db4fe)
+- fix: reject noncanonical municipal category identity aliases (698b280)
+- fix(submission): fail closed on journal and contact uncertainty (#751) (8cd5cab)
+
+### Other changes
+
+- Merge pull request #867 from reihlinstinct/fix/append-preparation-diagnostics (1ab1bc9)
+- Merge pull request #863 from reihlinstinct/feat/approved-late-photo-append (bf97056)
+- Merge pull request #859 from reihlinstinct/fix/diagnostic-environment-scope (d4c7fbc)
+- Merge pull request #845 from reihlinstinct/diagnose-bound-batch-input (1bf6050)
+- Merge pull request #837 from reihlinstinct/report-ci-bound-issue-input (4c7acc9)
+- merge: qualify guarded issue correction on reviewed current main (9db0610)
+- Merge pull request #834 from reihlinstinct/integrate-reviewed-identity-core (5ecd4b3)
+- Merge pull request #836 from reihlinstinct/review-finding-issue-gate (4c6e39f)
+- test: restore process umask after actual worker entrypoint regression (f85a256)
+- test: qualify actual worker entrypoint through shared staging batch protocol and receipts (3d521e6)
+- docs: bound CI issue route custody history and activation requirements (32af3fb)
+- ci: verify nonmaterial review findings against proposed-fix issues (01a32a8)
+- Merge commit '3436b187be75c1cd86453e3798b4fa9369b9ca84' into report-ci-bound-issue-input (caa185a)
+- test: authenticate uncertain issue holds and refuse changed stable identities (4c69aae)
+- test: require all batch warnings settled before effects and run CI issue regressions (6ac7009)
+- wip: persist and recompute historical issue key and stable-id bindings (610634d)
+- wip: wire explicit CI issue package through existing guarded VPN batch worker (0bea1e8)
+- merge: qualify reviewed identity core with durable journal main (ec635dc)
+- wip: exercise real snapshot to fenced issue CAS controller end to end offline (1fe460a)
+- wip: fence complete private tree identities around exact acknowledged issue writes (eb576ac)
+- test: additive issue journal exact CAS and uncertainty poison (a19d789)
+- wip: validate explicit versioned CI issue packages using exact photo checks (282a614)
+- Merge pull request #815 from reihlinstinct/fix/journal-schema-751 (ece60d3)
+- wip: bind CI controller and fail closed on incomplete history states (0719c13)
+- wip: domain-separate existing CI custody and additive issue journal transport (5e6a4c7)
+- wip: require photo object correlation and validate legacy ledger shape (2ce3b57)
+- wip: correlate exact authenticated archive pairs and refuse unknown aliases (ee1cdc0)
+- wip: correlate exact archive receipts with authenticated canonical claim slots (dbf97a5)
+- wip: fail closed over immutable snapshot aliases pending exact correlation (52ab4d0)
+- test: distinguish normalize rejection from canonical guard refusal (37825a4)
+
 ## [0.57.0] - 2026-11-23
 
 ### Features

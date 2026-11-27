@@ -68,7 +68,7 @@ class SubmissionStateMachineTest {
         val store = InMemorySubmissionStateStore()
         store.write(mapOf("version" to 1, "status" to "created", "photo_sha256" to "a".repeat(64)))
         assertThrows(MunicipalReviewNeededException::class.java) {
-            machine(client).submit(store, contact, report, byteArrayOf(1), photoSha256 = "b".repeat(64))
+            machine(client).submit(store, contact, report, jpeg, photoSha256 = io.github.reihlinstinct.reporter.intake.EncryptedPackage.sha256(jpeg))
         }
         assertTrue(client.calls.isEmpty())
     }
@@ -119,7 +119,7 @@ class SubmissionStateMachineTest {
         val result = machine(client).submit(store, contact, report, jpeg)
         assertTrue(result is SubmissionResult.Submitted)
         assertEquals("synthetic-case-id", result.case["CaseIdInCRM"])
-        assertEquals(listOf("prepared", "creating", "created", "attaching", "complete"), store.writes)
+        assertEquals(listOf("prepared", "contact_writing", "contact_ready", "creating", "created", "attaching", "complete"), store.writes)
         assertEquals(listOf("login", "contact", "create", "attach"), client.calls)
         assertEquals("synthetic-file-name.jpg", store.stored!!["file_name"])
     }
@@ -128,7 +128,7 @@ class SubmissionStateMachineTest {
     fun completedStateShortCircuitsWithoutNetwork() {
         val client = FakeClient()
         val store = InMemorySubmissionStateStore()
-        store.write(mutableMapOf("status" to "complete", "case" to mapOf("CaseIdInCRM" to "synthetic-case-id")))
+        store.write(mutableMapOf("version" to 1, "status" to "complete", "case" to mapOf("CaseIdInCRM" to "synthetic-case-id")))
         val result = machine(client).submit(store, contact, report, jpeg)
         assertTrue(result is SubmissionResult.AlreadySubmitted)
         assertEquals("synthetic-case-id", result.case["CaseIdInCRM"])
@@ -139,7 +139,7 @@ class SubmissionStateMachineTest {
     fun creatingStateIsRefusedAsUncertain() {
         val client = FakeClient()
         val store = InMemorySubmissionStateStore()
-        store.write(mutableMapOf("status" to "creating"))
+        store.write(mutableMapOf("version" to 1, "status" to "creating"))
         assertThrows(MunicipalReviewNeededException::class.java) {
             machine(client).submit(store, contact, report, jpeg)
         }
@@ -150,7 +150,7 @@ class SubmissionStateMachineTest {
     fun unknownStateIsRefused() {
         val client = FakeClient()
         val store = InMemorySubmissionStateStore()
-        store.write(mutableMapOf("status" to "half-done"))
+        store.write(mutableMapOf("version" to 1, "status" to "half-done"))
         assertThrows(MunicipalReviewNeededException::class.java) {
             machine(client).submit(store, contact, report, jpeg)
         }
@@ -162,7 +162,10 @@ class SubmissionStateMachineTest {
         val client = FakeClient()
         val store = InMemorySubmissionStateStore()
         val case = mapOf("CaseIdInCRM" to "synthetic-case-id", "WebCaseIdInCRM" to "synthetic-webcase-id")
-        store.write(mutableMapOf("status" to "attaching", "case" to case, "file_name" to "synthetic-file-name.jpg"))
+        store.write(mutableMapOf("version" to 1, "status" to "attaching", "case" to case,
+            "file_name" to "synthetic-file-name.jpg",
+            "photo_sha256" to io.github.reihlinstinct.reporter.intake.EncryptedPackage.sha256(jpeg),
+            "text_sha256" to submissionTextIdentity(contact, report)))
         assertThrows(MunicipalReviewNeededException::class.java) {
             machine(client).submit(store, contact, report, jpeg)
         }
@@ -191,7 +194,7 @@ class SubmissionStateMachineTest {
             machine(client).submit(store, contact, report, jpeg)
         }
         assertEquals("creating", store.stored!!["status"])
-        assertEquals(listOf("prepared", "creating"), store.writes)
+        assertEquals(listOf("prepared", "contact_writing", "contact_ready", "creating"), store.writes)
         assertEquals(listOf("login", "contact", "create"), client.calls)
     }
 
@@ -227,7 +230,7 @@ class SubmissionStateMachineTest {
     fun missingContactIdFailsBeforeCreate() {
         val client = FakeClient(contactId = null)
         val store = InMemorySubmissionStateStore()
-        assertThrows(MunicipalApiException::class.java) {
+        assertThrows(MunicipalReviewNeededException::class.java) {
             machine(client).submit(store, contact, report, jpeg)
         }
         assertEquals(listOf("login", "contact"), client.calls)

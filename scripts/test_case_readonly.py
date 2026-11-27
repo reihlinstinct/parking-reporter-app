@@ -10,7 +10,7 @@ import unittest
 from datetime import datetime, timezone
 NOW = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-import case_readonly_20261123 as r
+import case_readonly as r
 
 class Fake:
     def __init__(self, replies): self.replies=list(replies);self.calls=[]
@@ -20,7 +20,7 @@ class Fake:
         return io.BytesIO(v if isinstance(v,bytes) else json.dumps(v).encode())
 class ReadOnly(unittest.TestCase):
     # Conventional invented fixture, never read from reporter secrets or records.
-    env=dict(REPORTER_ID_NUMBER='123456782',J106_SUBSCRIPTION_KEY='key',J106_APP_USERNAME='user',J106_APP_PASSWORD='password')
+    env=dict(REPORTER_ID_NUMBER='123456782',J106_SUBSCRIPTION_KEY='key',J106_APP_USERNAME='user',J106_APP_PASSWORD='password', READ_DAY='2026-11-23', READ_EXPIRES_AT='2026-11-23T18:00:00+02:00')
     def read(self, env, opener, clock=None):
         return r.run(env, opener, clock=clock or (lambda: NOW))
     def fake(self,cases):return Fake([dict(Success=True,Token='private/token'),dict(is_success=True,incidents=cases)])
@@ -28,6 +28,32 @@ class ReadOnly(unittest.TestCase):
         x=self.fake([dict(description='synthetic record A',case_number='TEST-A',createdon='2026-11-23T12:00:00'),dict(description='synthetic record B',createdon='2026-11-23T13:00:00')]);got=self.read(self.env,x)
         self.assertEqual(len(got['day_records']),2);self.assertEqual(got['total_records'],2)
         self.assertEqual([c.method for c in x.calls],['POST','GET']);self.assertTrue(x.calls[0].full_url.endswith('/Login'));self.assertIn('/GetContactCases/private%2Ftoken/100000000/123456782?from=2026-11-23&caseType=2',x.calls[1].full_url)
+    def test_explicit_current_day_is_reusable_without_source_changes(self):
+        now=datetime(2026,11,25,8,tzinfo=timezone.utc)
+        env=dict(self.env,READ_DAY='2026-11-25',READ_EXPIRES_AT='2026-11-25T12:00:00+02:00')
+        transport=self.fake([dict(createdon='2026-11-25T10:00:00+02:00'),dict(createdon='2026-11-23T10:00:00+02:00')])
+        got=self.read(env,transport,clock=lambda:now)
+        self.assertEqual(got['date'],'2026-11-25')
+        self.assertEqual(got['day_records'],[dict(createdon='2026-11-25T10:00:00+02:00')])
+        self.assertIn('?from=2026-11-25&caseType=2',transport.calls[1].full_url)
+    def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
+        bad=[{},dict(READ_DAY='2026-11-24'),dict(READ_DAY='2026-11-22'),
+             dict(READ_DAY='2026-11-23junk'),dict(READ_EXPIRES_AT='2026-11-23T12:00:00'),
+             dict(READ_EXPIRES_AT='2026-11-23T12:00:00Z'),
+             dict(READ_EXPIRES_AT='2026-11-24T12:00:00Z'),dict(READ_EXPIRES_AT='2026-11-23T20:00:00Z')]
+        for changes in bad:
+            env=dict(self.env,**changes)
+            if not changes:env.pop('READ_DAY')
+            transport=self.fake([])
+            with self.assertRaises(r.ReadFailure):self.read(env,transport)
+            self.assertEqual(transport.calls,[])
+    def test_selected_day_filters_actual_aware_dates_not_old_constant(self):
+        from datetime import date
+        for stamp,expected in [('2026-11-25T10:00:00+02:00',True),('2026-11-25T08:00:00Z',True),('2026-11-23T10:00:00+02:00',False),('2026-11-24T21:59:59Z',False),('2026-11-24T22:00:00Z',True),('2026-11-25T22:00:00Z',False)]:
+            self.assertEqual(r.on_authorized_day(dict(createdon=stamp),date(2026,11,25)),expected,stamp)
+    def test_reader_source_contains_no_fixed_calendar_date(self):
+        source=Path(r.__file__).read_text()
+        self.assertNotRegex(source,r'2026|Nov23|20261123')
     def test_empty_day_has_no_records(self):
         self.assertEqual(self.read(self.env,self.fake([]))['day_records'],[])
     def test_bad_identity_no_network(self):
@@ -47,17 +73,17 @@ class ReadOnly(unittest.TestCase):
     def test_expired_read_entry_has_no_login(self):
         for stamp in ['2026-11-22T21:59:59+00:00','2026-11-23T22:00:00+00:00']:
             x=self.fake([])
-            with self.assertRaisesRegex(ValueError,'fixed-day'):
+            with self.assertRaisesRegex(ValueError,'current-day'):
                 self.read(self.env,x,clock=lambda:datetime.fromisoformat(stamp))
             self.assertEqual(x.calls,[])
     def test_login_crossing_midnight_has_no_get(self):
         x=self.fake([]);times=iter([NOW,datetime(2026,11,24,tzinfo=timezone.utc)])
-        with self.assertRaisesRegex(ValueError,'fixed-day'):
+        with self.assertRaisesRegex(ValueError,'current-day'):
             self.read(self.env,x,clock=lambda:next(times))
         self.assertEqual([c.method for c in x.calls],['POST'])
     def test_get_crossing_midnight_does_not_retain_records(self):
         x=self.fake([]);times=iter([NOW,NOW,datetime(2026,11,24,tzinfo=timezone.utc)])
-        with self.assertRaisesRegex(ValueError,'fixed-day'):
+        with self.assertRaisesRegex(ValueError,'current-day'):
             self.read(self.env,x,clock=lambda:next(times))
         self.assertEqual([c.method for c in x.calls],['POST','GET'])
     def test_cases_need_explicit_success(self):
@@ -98,7 +124,7 @@ class ReadOnly(unittest.TestCase):
 
 class CleanupFailure(unittest.TestCase):
     def test_staging_removal_is_independent_of_failed_vpn_teardown(self):
-        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly-nov23.yml').read_text()
+        workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text()
         steps=re.split(r'^      - name: ', workflow, flags=re.M)[1:]
         tunnel=next(step for step in steps if step.startswith('Always remove tunnel\n'))
         staging=next(step for step in steps if step.startswith('Always remove private staging independently\n'))
@@ -159,7 +185,7 @@ class SafeDiagnostics(unittest.TestCase):
                 self.assertEqual(messages,['READ_ONLY_FAILED_LOGIN_RESPONSE_'+code+'_NO_CASE_WRITES'])
                 self.assertEqual((status,len(calls),saved),(1,1,False))
     def test_configuration_and_identity_fail_before_network(self):
-        for env,code in [({},'CONFIG_MISSING'),(dict(self.env,REPORTER_ID_NUMBER='invalid'),'IDENTITY')]:
+        for env,code in [({},'DAY_SCOPE'),(dict(self.env,REPORTER_ID_NUMBER='invalid'),'IDENTITY')]:
             status,messages,calls,saved=self.invoke([],env=env)
             self.assertEqual(messages,['READ_ONLY_FAILED_PREFLIGHT_'+code+'_NO_CASE_WRITES'])
             self.assertEqual((status,calls,saved),(1,[],False))
@@ -212,14 +238,14 @@ class SafeDiagnostics(unittest.TestCase):
 class SourceReview(unittest.TestCase):
     def test_exact_head_pass_only(self):
         from case_readonly_source_guard import verify
-        sha='a'*40;env=dict(READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
+        sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
         verify(env,lambda path,env:dict(total_count=1,statuses=[dict(context='Independent review gate',state='success')]),now=NOW)
         for response in [dict(total_count=0,statuses=[]),dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
             with self.assertRaises(ValueError):verify(env,lambda path,env:response,now=NOW)
         with self.assertRaises(ValueError):verify(dict(env,GITHUB_SHA='b'*40),lambda *x:self.fail('network before source binding'),now=NOW)
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
-        sha='a'*40;env=dict(READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
+        sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
         for stamp, allowed in [
             ('2026-11-22T21:59:59+00:00',False),
             ('2026-11-22T22:00:00+00:00',True),
@@ -231,20 +257,20 @@ class SourceReview(unittest.TestCase):
                     calls.append(path)
                     return dict(total_count=1,statuses=[dict(context='Independent review gate',state='success')])
                 if allowed:
-                    verify(env,success_reader,now=datetime.fromisoformat(stamp))
+                    verify(dict(env, READ_EXPIRES_AT=('2026-11-23T01:00:00+02:00' if '22T22:' in stamp else '2026-11-23T23:59:59.999999+02:00')),success_reader,now=datetime.fromisoformat(stamp))
                     self.assertEqual(len(calls),1)
                 else:
-                    with self.assertRaisesRegex(ValueError,'fixed-day'):
-                        verify(env,success_reader,now=datetime.fromisoformat(stamp))
+                    with self.assertRaisesRegex(ValueError,'current-day'):
+                        verify(dict(env, READ_EXPIRES_AT=('2026-11-23T01:00:00+02:00' if '22T22:' in stamp else '2026-11-23T23:59:59.999999+02:00')),success_reader,now=datetime.fromisoformat(stamp))
                     self.assertEqual(calls,[])
     def test_workflow_private_payload_only_encrypted_and_shared_fence(self):
-        s=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly-nov23.yml').read_text()
+        s=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text()
         self.assertIn('persist-credentials: false',s)
         self.assertIn('group: live-emulator-e2e',s);self.assertIn('environment: submission-no-review',s)
         self.assertIn('path: /tmp/city-readonly/day-records.json.enc',s)
         self.assertNotIn('path: /tmp/city-readonly/day-records.json\n',s)
         self.assertLess(s.index('case_readonly_source_guard.py'),s.index('up-bounded'))
         self.assertLess(s.index('openssl enc'),s.index('actions/upload-artifact@'))
-        ci=(Path(__file__).resolve().parents[1]/'.github/workflows/repository-checks.yml').read_text();self.assertIn('scripts/test_case_readonly_20261123.py',ci)
+        ci=(Path(__file__).resolve().parents[1]/'.github/workflows/repository-checks.yml').read_text();self.assertIn('scripts/test_case_readonly.py',ci)
 
 if __name__=='__main__':unittest.main()

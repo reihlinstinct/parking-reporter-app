@@ -29,6 +29,11 @@ class SourceTest(unittest.TestCase):
 
     def test_main_new_owner_dispatch_requires_exact_green_source_no_branch_or_pr(self):self.guard()
 
+    def test_issue_dispatch_keeps_main_source_and_writer_fence(self):
+        self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE'})
+        with self.assertRaises(ValueError):self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE','TRIAL_OTHER_WRITERS_FENCED':'NO'})
+        with self.assertRaises(ValueError):self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE','GITHUB_REF':'refs/heads/feature'})
+
     def test_fork_pr_mirror_rerun_wrong_actor_and_unfenced_refused(self):
         for k,v in [('GITHUB_REPOSITORY','other/fork'),('GITHUB_REPOSITORY_ID','other'),
                     ('GITHUB_EVENT_NAME','pull_request'),('GITHUB_EVENT_NAME','workflow_run'),
@@ -129,6 +134,34 @@ class WorkerTest(unittest.TestCase):
 
 
 
+class NestedHistoryFetchTest(unittest.TestCase):
+    def test_issue_second_pass_fetches_nested_only_with_bounds(self):
+        import tempfile, io, json
+        sha='a'*64
+        env=dict(PATH='/synthetic/bin',BATCH_PRIVATE_CONTENTS_TOKEN='synthetic-token',
+                 BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE')
+        def row(path, oid, size=10):
+            return dict(path=path,mode='100644',type='blob',sha=oid*40,size=size)
+        rows=[row('reports/synthetic/report.json','c'),
+              row('reports/synthetic/originals/photo-1.jpg','d'),
+              row('reports/synthetic/photos/approved-1.jpg','e'),
+              row('reports/other/photos/approved-1.jpg','f')]
+        def run(size=10):
+            rows[2]['size']=size
+            with tempfile.TemporaryDirectory() as directory, patch.object(w.subprocess,'run') as execute, \
+                 patch.object(w.urllib.request,'build_opener') as opener, \
+                 patch.object(w.Snapshot,'read',return_value=json.dumps(dict(photo_sha256=sha)).encode()):
+                opener.return_value.open.side_effect=lambda *a,**k:io.BytesIO(json.dumps(dict(truncated=False,tree=rows)).encode())
+                w.history_snapshot(Path(directory),env,['1'*40,'2'*40],{sha:'d'*40})
+                fetched=execute.call_args_list[-1].kwargs['input'].decode().splitlines()
+                self.assertEqual(fetched,['e'*40])
+                self.assertNotIn('f'*40,fetched)
+        run()
+        with self.assertRaisesRegex(ValueError,'historical object refused'):run(25*1024*1024+1)
+        with patch('approved_batch_history.MAX_TOTAL',15), self.assertRaisesRegex(ValueError,'history capacity refused'):run()
+
+
+
 class ReceiptPreservationTest(unittest.TestCase):
     """Worker-level: completed receipts persist in result.json.enc even when a later case stops."""
 
@@ -165,6 +198,14 @@ class ReceiptPreservationTest(unittest.TestCase):
 
 
 class HistoryReadinessTest(unittest.TestCase):
+    def test_private_fence_tree_refuses_truncation_before_comparison(self):
+        import io,json
+        tree=dict(truncated=True,tree=[dict(path='synthetic',mode='100644',type='blob',sha='a'*40)])
+        with patch.object(w,'private_heads',return_value=['b'*40,'c'*40]), patch.object(w.urllib.request,'build_opener') as opener:
+            opener.return_value.open.side_effect=lambda *a,**k:io.BytesIO(json.dumps(tree).encode())
+            with self.assertRaisesRegex(ValueError,'history metadata refused'):
+                w.private_trees(dict(BATCH_PRIVATE_CONTENTS_TOKEN='synthetic'))
+
     def parse(self, raw):
         import contextlib,io
         out=io.StringIO()

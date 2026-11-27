@@ -30,7 +30,10 @@ from live_batch_input import need
 H = lambda data: hashlib.sha256(data).hexdigest()
 
 
-def build(spec, out_path, base=Path('.')):
+def build(spec, out_path, base=Path('.'), preflight=None):
+    from approved_report_preflight import validate_reports
+    preflight = validate_reports if preflight is None else preflight
+    reports = []
     cases = spec.get('cases') if isinstance(spec, dict) and set(spec) in (
         {'cases'}, {'cases', 'sharedOriginals'}) else None
     need(isinstance(cases, list) and 1 <= len(cases) <= LIMIT, 'case list invalid')
@@ -54,6 +57,7 @@ def build(spec, out_path, base=Path('.')):
         report = dict(item['report'])
         need('photos' not in report, 'photos are derived, not supplied')
         report['photos'] = [dict(path=f'photos/approved-{i + 1}.jpg', sha256=H(d)) for i, d in enumerate(outgoing_data)]
+        reports.append(report)
         manifest = dict(schemaVersion=1, report=report, originals=[
             dict(path=f'originals/photo-{i + 1}.' + ('png' if d.startswith(PNG_MAGIC) else 'jpg'), sha256=H(d))
             for i, d in enumerate(original_data)])
@@ -70,6 +74,8 @@ def build(spec, out_path, base=Path('.')):
         # validator re-read below; never trusted or repaired here.
         head['sharedOriginals'] = spec['sharedOriginals']
     entries['manifest.json'] = json.dumps(head, sort_keys=True).encode()
+    # Shared production-JVM semantics before any package is written or published.
+    preflight(reports)
     out = Path(out_path)
     need(not out.exists(), 'refusing to overwrite an existing package')
     # 'x' makes the no-overwrite guarantee atomic: no check-then-open window.

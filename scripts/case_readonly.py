@@ -1,4 +1,4 @@
-"""One bounded read of this reporter's Nov23 cases. No municipal write API."""
+"""One bounded read of this reporter's explicitly selected current-day cases. No municipal write API."""
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 import json
@@ -44,14 +44,34 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
 
-def assert_read_day(now=None):
+def assert_read_day(now=None, env=None):
+    """One current-day read, bounded by explicit invocation day and expiry.
+
+    This validates invocation scope; it is not a grant of permission. The caller
+    still needs owner authority and the exact-source independent review guard.
+    """
+    env = os.environ if env is None else env
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ReadFailure('DAY_SCOPE', 'aware time required')
-    if now.astimezone(ZoneInfo('Asia/Jerusalem')).date() != date(2026, 11, 23):
-        raise ReadFailure('DAY_SCOPE', 'fixed-day read authority expired')
+    try:
+        raw_day, raw_expiry = env['READ_DAY'], env['READ_EXPIRES_AT']
+        if not isinstance(raw_day, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw_day):
+            raise ValueError()
+        day = date.fromisoformat(raw_day)
+        expiry = datetime.fromisoformat(raw_expiry.replace('Z', '+00:00'))
+        if expiry.tzinfo is None or expiry.utcoffset() is None:
+            raise ValueError()
+        if not 0 < (expiry - now).total_seconds() <= 21600:
+            raise ValueError()
+        local = now.astimezone(ZoneInfo('Asia/Jerusalem'))
+        if local.date() != day or expiry.astimezone(ZoneInfo('Asia/Jerusalem')).date() != day:
+            raise ValueError()
+        return day
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+        raise ReadFailure('DAY_SCOPE', 'current-day invocation scope refused') from None
 
-def on_authorized_day(record):
+def on_authorized_day(record, day):
     # The established app history contract uses createdon. Unzoned provider
     # timestamps have no proven zone. Keep only dates that agree under both
     # UTC and Jerusalem interpretations; explicit offsets are converted.
@@ -62,16 +82,16 @@ def on_authorized_day(record):
     try:
         stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
         if stamp.tzinfo is None:
-            if stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date() != date(2026,11,23):
+            if stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date() != day:
                 return False
             stamp = stamp.replace(tzinfo=ZoneInfo('Asia/Jerusalem'))
-        return stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() == date(2026, 11, 23)
+        return stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() == day
     except (ValueError, OverflowError):
         return False
 
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))
-    assert_read_day(clock())
+    day = assert_read_day(clock(), env)
     identity = env['REPORTER_ID_NUMBER']
     if not re.fullmatch(r'[0-9]{9}', identity):
         raise ReadFailure('IDENTITY', 'identity refused')
@@ -96,17 +116,17 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('LOGIN_RESULT', 'login refused')
     if not isinstance(token,str) or not token or len(token)>4096:
         raise ReadFailure('LOGIN_TOKEN', 'login refused')
-    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from=2026-11-23&caseType=2'
+    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from='+day.isoformat()+'&caseType=2'
     request = urllib.request.Request(endpoint, method='GET', headers=headers)
     # Recheck after Login as well: even that request may cross midnight.
-    assert_read_day(clock())
+    assert_read_day(clock(), env)
     phase('CASES_REQUEST')
     with opener.open(request, timeout=45) as response:
         raw = response.read(MAX_BYTES+1)
     phase('CASES_RESPONSE')
     # The API has only a documented lower bound. Never retain a response that
     # crossed the authorized day; do not invent an undocumented upper parameter.
-    assert_read_day(clock())
+    assert_read_day(clock(), env)
     if len(raw)>MAX_BYTES:
         raise ReadFailure('CASES_SIZE', 'cases size refused')
     data = json.loads(raw)
@@ -123,8 +143,8 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('CASES_ITEM', 'case shape refused')
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
-    day_records = [record for record in incidents if on_authorized_day(record)]
-    return {'date':'2026-11-23', 'day_records':day_records,
+    day_records = [record for record in incidents if on_authorized_day(record, day)]
+    return {'date':day.isoformat(), 'day_records':day_records,
             'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}
 
 def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-readonly')):
