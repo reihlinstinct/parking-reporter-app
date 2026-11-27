@@ -2,6 +2,11 @@
 
 Preparation only. This branch is not activated, dispatched or merged.
 
+The existing registered approved-case-batch.yml path is changed only on this
+isolated branch. Original main-only jobs are preserved byte-for-byte alongside the fixed-branch
+carrier jobs. The default branch itself remains unchanged. A new workflow
+filename cannot be dispatched before default-branch registration. This execution branch is not proposed for main merge by this preparation.
+
 The fixed submission/issue-v3-carrier-20261127 branch uses the version-3 issue
 controller from 934 base 2e1fef28273b458cddbcc963dfc7ebee58911ad0. It accepts
 exactly one nonvehicle issue with two through six ordered original/photo pairs.

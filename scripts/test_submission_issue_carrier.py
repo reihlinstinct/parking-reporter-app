@@ -77,10 +77,13 @@ class GuardTests(unittest.TestCase):
        patch.object(w,'take_bridge_identity') as identity,patch('fetch_live_batch.stage') as stage:
    self.assertEqual(1,c.main());identity.assert_not_called();stage.assert_not_called()
  def test_workflow_exact_source_and_secret_custody(self):
-  text=(Path(__file__).resolve().parents[1]/'.github/workflows/issue-submission-carrier.yml').read_text()
+  text=(Path(__file__).resolve().parents[1]/'.github/workflows/approved-case-batch.yml').read_text()
   self.assertIn("github.ref == '"+c.BRANCH+"'",text)
   self.assertEqual(2,text.count('ISSUE_CARRIER_QUALIFIED_SHA: ${{ vars.ISSUE_CARRIER_QUALIFIED_SHA }}'))
   self.assertNotIn('inputs.qualified',text)
+  import subprocess
+  base=subprocess.check_output(['git','show',c.BASE+':.github/workflows/approved-case-batch.yml'],cwd=Path(__file__).resolve().parents[1],text=True)
+  self.assertTrue(text.endswith(base.split('jobs:\n',1)[1]))
   for token in ['submission-no-review','cancel-in-progress: false','up-bounded','Always remove VPN and private staging','scripts/submission_issue_carrier.py --source-only']:
    self.assertIn(token,text)
 

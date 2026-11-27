@@ -97,8 +97,13 @@ class WorkerTest(unittest.TestCase):
         bridge=(Path(__file__).resolve().parents[1]/'app/src/test/java/io/github/reihlinstinct/reporter/municipal/ApprovedCaseBatchBridge.kt').read_text()
         self.assertNotIn('response.body',bridge)  # An echo cannot put reporter identity into diagnostics.
         workflow=(Path(__file__).resolve().parents[1]/'.github/workflows/approved-case-batch.yml').read_text()
-        self.assertEqual(workflow.count('REPORTER_ID_NUMBER:'),1)
-        self.assertEqual(workflow.count('secrets.REPORTER_ID_NUMBER'),1)
+        self.assertEqual(workflow.split('  submit-batch:',1)[1].count('REPORTER_ID_NUMBER:'),1)
+        if '  submit-issue-carrier:' in workflow:
+            carrier_job=workflow.split('  submit-issue-carrier:',1)[1].split('  batch-source:',1)[0]
+            self.assertEqual(carrier_job.count('REPORTER_ID_NUMBER:'),1)
+        self.assertEqual(workflow.split('  submit-batch:',1)[1].count('secrets.REPORTER_ID_NUMBER'),1)
+        if '  submit-issue-carrier:' in workflow:
+            self.assertEqual(carrier_job.count('secrets.REPORTER_ID_NUMBER'),1)
         self.assertNotIn('set -x',workflow)
         upload=workflow.split('uses: actions/upload-artifact@',1)[1]
         self.assertIn('path: /tmp/approved-case-batch-evidence.tgz.enc',upload)

@@ -31,8 +31,9 @@ def pin_inputs(env, now=None):
 def _source_guard_once(env, read):
     pin_inputs(env)
     sha = env['GITHUB_SHA']
-    # Only the immutable carrier workflow maps this repository variable. No
-    # dispatch input can choose its value. Unset is the default refusal.
+    # The event-SHA workflow maps this mutable repository variable. No
+    # dispatch input can choose its value. Branch/SHA are rechecked at every
+    # guard; unset is the default refusal. Qualification custody is operational.
     need(env.get('ISSUE_CARRIER_QUALIFIED_SHA') == sha,
          'carrier source has not been qualified')
     branch = read('/git/ref/heads/' + BRANCH.removeprefix('refs/heads/'), env)
