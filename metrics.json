@@ -3,14 +3,14 @@
   "repository": "reihlinstinct/parking-reporter-app",
   "platform": "android",
   "revision": "cd8deaa7dc1487fdf22695596c8c0ffbe67ca15c",
-  "updated_at": "2026-11-27T04:32:29Z",
+  "updated_at": "2026-11-27T13:57:35Z",
   "source": {
     "application": 10107,
     "tests": 20304
   },
   "source_scope": "cloc 2.08: app/src/main Kotlin/Java; tests app/src/test + androidTest; tracked code only; excludes comments/blank/data/debug/tools/config/docs",
   "issues": {
-    "open": 156,
+    "open": 160,
     "closed": 263
   },
   "coverage": {
@@ -71,7 +71,7 @@
       "revision": "cd8deaa7dc1487fdf22695596c8c0ffbe67ca15c",
       "application": 10107,
       "tests": 20304,
-      "issues_open": 156,
+      "issues_open": 160,
       "issues_closed": 263
     }
   ]
