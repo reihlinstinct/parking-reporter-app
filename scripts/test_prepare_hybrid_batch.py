@@ -54,6 +54,49 @@ class PreparePinsTest(unittest.TestCase):
                     self.assertEqual(command[command.index('-iter') + 1], '200000')
                     self.assertIn('-pbkdf2', command)
 
+    def test_partial_encryption_failure_and_timeout_remove_output_without_leaks(self):
+        import io, subprocess
+        from contextlib import redirect_stdout, redirect_stderr
+        for failure in ('returncode', 'timeout', 'exception'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / 'private'
+                data = b'synthetic input'
+                env = dict(BATCH_APPROVED_OUTER_SHA256=hashlib.sha256(data).hexdigest(),
+                           BATCH_APPROVED_INNER_SHA256='1' * 64,
+                           BATCH_APPROVED_ADDRESSES_SHA256='2' * 64,
+                           BATCH_VERIFIED_TOPIC_POLICY='{"9000": {"plateRequired": false}}')
+                def encrypt(command, **kwargs):
+                    Path(command[command.index('-out') + 1]).write_bytes(b'partial ciphertext')
+                    self.assertNotIn('-in', command)
+                    self.assertIn(b'PRIVATE_SYNTHETIC_MARKER', kwargs['input'])
+                    if failure == 'timeout':
+                        raise subprocess.TimeoutExpired(command, 60, output=b'PRIVATE_SYNTHETIC_MARKER')
+                    if failure == 'exception':
+                        raise OSError('PRIVATE_SYNTHETIC_MARKER')
+                    return SimpleNamespace(returncode=1)
+                capture = io.StringIO()
+                with patch.dict(os.environ, env, clear=True), patch.object(preparation, 'stage', lambda path, **kwargs: path.write_bytes(data)), patch.object(preparation, 'validate_zip', return_value={'x': 'PRIVATE_SYNTHETIC_MARKER'}), patch.object(preparation.subprocess, 'run', side_effect=encrypt), redirect_stdout(capture), redirect_stderr(capture):
+                    self.assertEqual(preparation.main(root), 1)
+                for name in ('input', 'input.zip', 'effective.json', 'effective.json.enc'):
+                    self.assertFalse((root / name).exists())
+                self.assertNotIn('PRIVATE_SYNTHETIC_MARKER', capture.getvalue())
+
+    def test_success_keeps_encrypted_output_and_preexisting_root_is_not_owned(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'private'
+            data = b'synthetic'
+            env = dict(BATCH_APPROVED_OUTER_SHA256=hashlib.sha256(data).hexdigest(), BATCH_APPROVED_INNER_SHA256='1' * 64, BATCH_APPROVED_ADDRESSES_SHA256='2' * 64, BATCH_VERIFIED_TOPIC_POLICY='{"9000": {"plateRequired": false}}')
+            def encrypt(command, **kwargs):
+                Path(command[command.index('-out') + 1]).write_bytes(b'complete ciphertext')
+                return SimpleNamespace(returncode=0)
+            with patch.dict(os.environ, env, clear=True), patch.object(preparation, 'stage', lambda path, **kwargs: path.write_bytes(data)), patch.object(preparation, 'validate_zip', return_value={}), patch.object(preparation.subprocess, 'run', side_effect=encrypt):
+                self.assertEqual(preparation.main(root), 0)
+            self.assertEqual((root / 'effective.json.enc').read_bytes(), b'complete ciphertext')
+            (root / 'effective.json').write_bytes(b'not owned by this attempt')
+            self.assertEqual(preparation.main(root), 1)
+            self.assertEqual((root / 'effective.json').read_bytes(), b'not owned by this attempt')
+            self.assertEqual((root / 'effective.json.enc').read_bytes(), b'complete ciphertext')
+
     def test_wrong_outer_pin_refuses_before_validation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / 'private'
