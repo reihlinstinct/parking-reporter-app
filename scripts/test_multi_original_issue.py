@@ -57,6 +57,47 @@ class MultiTests(unittest.TestCase):
     for photo in m['report']['photos']:
      self.assertEqual(c[2][photo['path']],(Path(td)/'reports'/m['report']['reportId']/photo['path']).read_bytes())
   finally:shutil.rmtree(package_path.parent)
+ def test_batch_single_multi_same_stable_issue_refuses_before_preflight(self):
+  from unittest.mock import patch
+  import ci_issue_batch as batch
+  m,a=self.make();single=copy.deepcopy(m);single['originals']=single['originals'][:1];single['report']['photos']=single['report']['photos'][:1];single['report']['reportId']='synthetic-single'
+  b=bind(single,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id=a['stableIssueId'])
+  approval=dict(kind='nonvehicle',stableIssueId=a['stableIssueId'],admission=b)
+  self.assertNotEqual(b['issueIdentity'],a['admission']['issueIdentity'])
+  class Snap:entries={}
+  with patch.object(batch,'scan_manifest',return_value=dict(snapshot='f'*64,reused=False,sameIssueHeld=False)) as scan:
+   for manifests,approvals in [([m,single],[a,approval]),([single,m],[approval,a])]:
+    with self.assertRaisesRegex(ValueError,'duplicate stable nonvehicle issue'):
+     batch.execute(manifests,approvals,snapshots=[Snap(),Snap()],photo_oids={},key_id=KEY,seed=SEED,password=PW,token='synthetic',api=None,guard=None,current_trees=None,run_id='synthetic')
+ def test_single_multi_history_both_directions_and_reordered_evidence_hold(self):
+  m,a=self.make();single=copy.deepcopy(m);single['originals']=single['originals'][:1];single['report']['photos']=single['report']['photos'][:1]
+  single_a=dict(kind='nonvehicle',stableIssueId=a['stableIssueId'],admission=bind(single,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id=a['stableIssueId']))
+  reordered=copy.deepcopy(m)
+  for field in ('originals',):reordered[field].reverse()
+  reordered['report']['photos'].reverse()
+  for i,(o,p) in enumerate(zip(reordered['originals'],reordered['report']['photos']),1):o['path']=f'originals/photo-{i}.jpg';p['path']=f'photos/approved-{i}.jpg'
+  reorder_a=dict(kind='nonvehicle',stableIssueId=a['stableIssueId'],admission=bind(reordered,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id=a['stableIssueId']))
+  for prior,old_a,current,current_a in [(single,single_a,m,a),(m,a,single,single_a),(m,a,reordered,reorder_a)]:
+   with self.subTest(prior=len(prior['originals']),current=len(current['originals'])),tempfile.TemporaryDirectory() as td:
+    p=Path(td);subprocess.run(['git','init','-q',td],check=True);(p/'api-issues').mkdir();(p/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+    record=dict(schemaVersion=3,noReplay=True,issue=dict(old_a['admission'],keyId=KEY,stableIssueId=a['stableIssueId']),record=dict(schemaVersion=1,noReplay=True,state='attaching',manifest=prior))
+    (p/'api-issues'/(old_a['admission']['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(record,PW))
+    subprocess.run(['git','-C',td,'add','.'],check=True);subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+    snap=Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+    oids={x['sha256']:str(i%10)*40 for i,x in enumerate(current['originals']+current['report']['photos'],1)}
+    state=scan_manifest(current,current_a,snapshots=[snap,snap],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+    self.assertTrue(state['sameIssueHeld'])
+ def test_outgoing_only_alias_is_intentionally_unresolved(self):
+  m,a=self.make();prior=copy.deepcopy(m);prior['originals'][1]['sha256']='c'*64
+  prior_a=bind(prior,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-other')
+  with tempfile.TemporaryDirectory() as td:
+   p=Path(td);subprocess.run(['git','init','-q',td],check=True);(p/'api-issues').mkdir();(p/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   record=dict(schemaVersion=3,noReplay=True,issue=dict(prior_a,keyId=KEY,stableIssueId='synthetic-other'),record=dict(schemaVersion=1,noReplay=True,state='attaching',manifest=prior))
+   (p/'api-issues'/(prior_a['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(record,PW))
+   subprocess.run(['git','-C',td,'add','.'],check=True);subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+   snap=Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip());oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)}
+   with self.assertRaisesRegex(ValueError,'unmatched issue evidence alias'):
+    scan_manifest(m,a,snapshots=[snap,snap],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
  def exercise(self,fail_save=0,fail_attach=0,mutate=False):
   m,a=self.make();events=[];saves=[];evidence=dict(snapshot='f'*64,reused=True,sameIssueHeld=False)
   a['admission']['acknowledgment']=warning(m['originals'][0]['sha256'],a['admission']['issueIdentity'],a['admission']['manifestSha256'],evidence['snapshot'])

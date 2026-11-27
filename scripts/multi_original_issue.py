@@ -51,7 +51,9 @@ def execute_one(manifest, approval, *, key_id, seed, history, claim_factory, api
         need(canonical(approved)==frozen and canonical(approval)==expected,'issue input changed')
         verify(approved,approval['admission'],**args)
         guard()
-        need(history(approved,binding['issueIdentity'])==evidence,'historical evidence changed')
+        # Caller history is an immutable-snapshot classification. The caller guard
+        # checks full live trees; this comparison detects classification/input drift only.
+        need(history(approved,binding['issueIdentity'])==evidence,'historical classification changed')
         need(canonical(approved)==frozen and canonical(approval)==expected,'issue input changed during guard')
     check();api.preflight([copy.deepcopy(approved['report'])]);check()
     claim=claim_factory(binding['issueIdentity'])

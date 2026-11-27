@@ -8,7 +8,6 @@ from bound_issue_input import verify
 from multi_original_issue import scan_manifest, execute_one
 from ci_issue_controller import run
 from issue_claim_store import IssueClaim
-from issue_history_snapshot import scan
 from issue_writer_fence import WriterFence
 from live_batch_input import need
 from report_issue_identity import admit
@@ -19,16 +18,20 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
     need(len(manifests)==len(approvals) and 1<=len(manifests)<=10,'issue batch shape refused')
     trees=[{p:e[2] for p,e in s.entries.items()} for s in snapshots]
     need(len(trees)==2,'both snapshots required')
-    fence=WriterFence(*trees);states=[];seen=set()
+    fence=WriterFence(*trees);states=[];seen=set();stable_ids=set()
     # All identities and complete evidence snapshots checked before ANY case effects.
     for m,a in zip(manifests,approvals):
         binding=verify(m,a['admission'],key_id=key_id,seed=seed,kind=a['kind'],stable_issue_id=a['stableIssueId'])
         identity=binding['issueIdentity'];need(identity not in seen,'duplicate batch issue');seen.add(identity)
-        original=m['originals'][0]['sha256'];out=m['report']['photos'][0]['sha256']
+        if a['kind']=='nonvehicle':
+            need(a['stableIssueId'] not in stable_ids,'duplicate stable nonvehicle issue')
+            stable_ids.add(a['stableIssueId'])
         state=scan_manifest(m, a, snapshots=snapshots, photo_oids=photo_oids,
             key_id=key_id, seed=seed, password=password)
         states.append(state)
     def current_guard():
+        # History is a cached classification of immutable snapshots, not a fresh rescan.
+        # Compare the full live private trees before every effect; any movement holds.
         guard();fence.check(*current_trees())
     done=results if results is not None else []
     # Do not partially file a batch whose later case still needs a conscious Warning choice.

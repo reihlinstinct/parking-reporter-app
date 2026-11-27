@@ -49,3 +49,11 @@ Synthetic package/byte-staging/history/actual-worker tests cover a previously us
 plus a fresh second original, changed evidence binding, unknown aliases, same stable issue
 with changed evidence, one logical claim, complete attachments and second-attachment
 uncertainty preserving the first receipt. This is not live service or saved-source proof.
+
+Review fixback: batch admission also rejects repeated nonvehicle stable IDs even across
+single/multi identity domains, before preflight. Outgoing-only references without the matching
+original are intentionally unresolved aliases, not automatically harmless reuse. History
+classification is cached for immutable snapshots, not freshly rescanned per effect; the full
+live private-tree WriterFence is the actual movement guard. Synthetic tests cover both
+single/multi historical directions, reordered evidence hold, both mixed-batch orderings and
+real-worker second-attachment uncertainty with durable accepted-case/first-photo progress.
