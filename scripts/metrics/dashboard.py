@@ -28,8 +28,28 @@ def request(url, token=None, data=None, method=None):
         headers['Authorization'] = 'Bearer ' + token
     payload = None if data is None else json.dumps(data).encode()
     req = urllib.request.Request(url, data=payload, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=60) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        # No response body, URL, reason string or credentials enter diagnostics.
+        # Keep HTTPError so existing 404-only recovery remains exact.
+        status = error.code if type(error.code) is int and 100 <= error.code <= 599 else 0
+        fields = {"status": status}
+        for header, name in (("X-RateLimit-Remaining", "remaining"),
+                             ("X-RateLimit-Reset", "reset"),
+                             ("Retry-After", "retry_after")):
+            value = error.headers.get(header, "") if error.headers else ""
+            if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 12:
+                fields[name] = int(value)
+        resource = error.headers.get("X-RateLimit-Resource", "") if error.headers else ""
+        if resource in {"core", "search", "graphql", "integration_manifest", "code_search"}:
+            fields["resource"] = resource
+        fields["category"] = ("primary_rate_limit" if status in {403, 429} and fields.get("remaining") == 0
+                              else "retry_after" if status in {403, 429} and "retry_after" in fields
+                              else "forbidden_unclassified" if status == 403 else "http_error")
+        print("METRICS_API_FAILURE " + json.dumps(fields, sort_keys=True), flush=True)
+        raise
 
 
 def api(repo, path, token=None, data=None, method=None):
@@ -298,17 +318,24 @@ def main():
     parser.add_argument('--repo', required=True, choices=['reihlinstinct/parking-reporter-app', 'reihlinstinct/parking-reporter-ios'])
     parser.add_argument('--platform', required=True, choices=['android','ios'])
     parser.add_argument('--publish', action='store_true')
+    parser.add_argument('--api-preflight', action='store_true')
     parser.add_argument('--output', default='/tmp/readme-metrics')
     args = parser.parse_args()
     expected = 'android' if args.repo.endswith('-app') else 'ios'
     if args.platform != expected:
         parser.error('Repository/platform mismatch')
+    if args.api_preflight and args.publish:
+        parser.error('Read-only API preflight cannot publish')
     if args.publish:
         event_path = os.environ.get('GITHUB_EVENT_PATH')
         event = json.loads(Path(event_path).read_text()) if event_path else {}
         if not publication_allowed(args.platform, args.repo, os.environ.get('GITHUB_EVENT_NAME'), os.environ.get('GITHUB_REF'), event):
             parser.error('Publication requires an allowed public-repository main event')
     token = os.environ.get('GITHUB_TOKEN')
+    if args.api_preflight:
+        previous(args.repo, token)
+        print('METRICS_PREVIOUS_READ_OK')
+        return
     old = previous(args.repo, token)
     data = measure(args.repo, args.platform, token, old)
     svg = render(data)
@@ -321,4 +348,8 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except urllib.error.HTTPError:
+        # The bounded diagnostic above is sufficient. A traceback includes URLs.
+        raise SystemExit(1) from None

@@ -6,6 +6,37 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.58.2] - 2026-11-26
+
+### Fixes
+
+- fix(metrics): diagnose API refusal without leaking response data (#912) (a15bc48)
+- fix(ci): qualify exact historical public Git inventory fingerprint (a1ab5c4)
+- fix(ci): revoke earlier disposition after malformed trusted record (3119708)
+
+### Other changes
+
+- Merge pull request #909: bind accepted archive and nested photo evidence (6dd973e)
+- Merge pull request #881 from reihlinstinct/dependabot/gradle/com.android.application-9.5.2 (cc03ca2)
+- Merge current main into dependency PR881 qualification (735bd0f)
+- Merge pull request #880 from reihlinstinct/dependabot/github_actions/ossf/scorecard-action-2.6.0 (70faee2)
+- Merge pull request #877 from reihlinstinct/dependabot/github_actions/github/codeql-action/upload-sarif-4.39.4 (8584e92)
+- Merge pull request #790 from reihlinstinct/security/official-wrapper-validation (db6f9e9)
+- Merge remote-tracking branch 'origin/main' into fix/main-reuse-archive-compat-20261126 (4f686ec)
+- Merge pull request #905 from reihlinstinct/fix/main-exact-public-inventory-fingerprint (37cde32)
+- Merge pull request #843 from reihlinstinct/fix-review-disposition-revocation (ab90028)
+- Merge pull request #886 from reihlinstinct/prep/vpn-login-proof-boundary (649c217)
+- Merge pull request #875 from reihlinstinct/dependabot/github_actions/github/codeql-action/init-4.39.4 (18ee28e)
+- Merge pull request #882 from reihlinstinct/dependabot/github_actions/github/codeql-action/analyze-4.39.4 (c7e92f7)
+- Bind accepted archive aliases and nested photo evidence on main (#908) (cd6b475)
+- prep: isolate inactive VPN login diagnostic admission boundary (d106d47)
+- build(deps): bump github/codeql-action/analyze from 4.39.3 to 4.39.4 (ca03e0f)
+- build(deps): bump com.android.application from 9.5.1 to 9.5.2 (67fa7da)
+- build(deps): bump ossf/scorecard-action from 2.5.0 to 2.6.0 (b6ef726)
+- build(deps): bump github/codeql-action/upload-sarif (8eace32)
+- build(deps): bump github/codeql-action/init from 4.39.3 to 4.39.4 (c7e38cd)
+- Validate the tracked wrapper using official Gradle checksums (4f76c16)
+
 ## [0.58.1] - 2026-11-25
 
 ### Fixes
