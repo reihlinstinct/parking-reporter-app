@@ -23,6 +23,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Validate tracked Gradle wrapper against official checksums
+        uses: gradle/actions/wrapper-validation@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+        with:
+          min-wrapper-count: 1
+          allow-snapshots: false
       - name: Check public address geometry and snapshot consumer contracts
         run: |
           python3 -m unittest discover -s tests -p 'test_address_shards.py' -v
@@ -48,7 +53,9 @@ jobs:
         run: python3 scripts/test_live_instrumentation_capture.py
       - name: Minimal batch manifest derivation tests (offline only)
         run: |
-          python3 scripts/test_case_readonly_20261122.py
+          python3 scripts/test_case_readonly.py
+          python3 scripts/test_approved_photo_append.py
+          python3 scripts/test_photo_append_diagnostics.py
           python3 scripts/test_recovery_activation_boundary.py
           python3 scripts/test_recovery_copy.py
           python3 scripts/test_approved_copy_batch.py
@@ -106,7 +113,14 @@ jobs:
           /tmp/venv/bin/python scripts/test_approved_case_batch.py
           /tmp/venv/bin/python scripts/test_approved_batch_package.py
           /tmp/venv/bin/python scripts/test_approved_batch_history.py
+          /tmp/venv/bin/python scripts/test_report_issue_identity.py
+          /tmp/venv/bin/python scripts/test_issue_reservation.py
+          /tmp/venv/bin/python -m unittest discover -s scripts -p 'test_issue_*.py'
+          /tmp/venv/bin/python -m unittest discover -s scripts -p 'test_ci_issue*.py'
+          /tmp/venv/bin/python scripts/test_bound_issue_input.py
           /tmp/venv/bin/python scripts/test_approved_batch_worker.py
+          /tmp/venv/bin/python scripts/test_private_tree_read.py
+          /tmp/venv/bin/python scripts/test_issue_precreate_boundary.py
           /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_api_intake_journal_contract.py
       - name: Approved batch archive inventory and failure cleanup (synthetic only)
         run: python3 -m unittest discover -s tests -p 'test_approved_batch_evidence_archive.py' -v

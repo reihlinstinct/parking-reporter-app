@@ -6,6 +6,8 @@ import java.text.Normalizer
 class AddressShardIndex(json: String) {
     @Suppress("UNCHECKED_CAST")
     private val root = PythonJson.loads(json) as Map<String, Any?>
+    private val indexSha256 = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(json.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     @Suppress("UNCHECKED_CAST")
     val streets = root["streets"] as List<Any?>
     data class Shard(val id: String, val sha256: String, val bbox: List<Double>?, val codes: Set<String>)
@@ -36,7 +38,12 @@ class AddressShardIndex(json: String) {
             require(matching.size == 1) { "Street has no unique address-data match" }
             matching.single()
         }.toSet()
-        val selected = shards.filter { it.codes.any { code -> code in codes } }.map { it.id }.toSet()
+        // This immutable index predates the verified street-name binding. Its point rows
+        // are present but their two regions omit this code. Only the exact reviewed index
+        // bytes may use this supplement; normal per-file hash checks still apply.
+        val supplemental = if (indexSha256 == "3d56c9386db6d48d655ce72141bc224da1233f6ba90374ba7f2471f084ef5dd8" && "823" in codes)
+            setOf("cbs-30001223", "cbs-30001444") else emptySet()
+        val selected = shards.filter { it.codes.any { code -> code in codes } }.map { it.id }.toSet() + supplemental
         require(selected.isNotEmpty()) { "Street has no address data" }
         return selected
     }

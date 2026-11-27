@@ -39,6 +39,60 @@ class InstrumentationStatusTest(unittest.TestCase):
         self.assertEqual(self.parse(0).status, "passed")
 
 
+class IncompleteInstrumentationTest(unittest.TestCase):
+    """A crashed run with passing tests above it must not pass the gate (API 29 crash seen on a PR run)."""
+    def case(self, n, total, code=0):
+        return (f"INSTRUMENTATION_STATUS: numtests={total}\nINSTRUMENTATION_STATUS: class=example.Suite\n"
+                f"INSTRUMENTATION_STATUS: test=t{n}\nINSTRUMENTATION_STATUS_CODE: 1\n"
+                f"INSTRUMENTATION_STATUS: numtests={total}\nINSTRUMENTATION_STATUS: class=example.Suite\n"
+                f"INSTRUMENTATION_STATUS: test=t{n}\nINSTRUMENTATION_STATUS_CODE: {code}\n")
+    OK_END = "INSTRUMENTATION_RESULT: stream=\n\nOK (2 tests)\n\nINSTRUMENTATION_CODE: -1\n"
+    def gate(self, raw):
+        import os, subprocess, sys
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "instrumentation.txt"
+            p.write_text(raw)
+            return subprocess.run([sys.executable, str(Path(__file__).parents[1] / "scripts/test_summary.py"), "--title", "t",
+                                   "--instrumentation", str(p), "--check"], capture_output=True, text=True,
+                                  env={**os.environ, "GITHUB_STEP_SUMMARY": ""})
+
+    def test_complete_run_still_passes(self):
+        r = self.gate(self.case(1, 2) + self.case(2, 2) + self.OK_END)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_process_crash_with_earlier_passes_fails(self):
+        raw = self.case(1, 3) + self.case(2, 3) + "INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nINSTRUMENTATION_CODE: 0\n"
+        r = self.gate(raw)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("incomplete instrumentation run", r.stderr)
+        self.assertIn("Process crashed", r.stderr)
+
+    def test_system_crash_abort_marker_fails_even_with_all_tests_counted(self):
+        # The marker seen on a real API 29 run: the system restarted and am instrument printed only this.
+        raw = self.case(1, 1) + "onError: commandError=false message=INSTRUMENTATION_ABORTED: System has crashed.\nINSTRUMENTATION_ABORTED: System has crashed.\n"
+        r = self.gate(raw)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("System has crashed", r.stderr)
+
+    def test_missing_terminal_record_fails(self):
+        r = self.gate(self.case(1, 2) + self.case(2, 2))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("did not finish", r.stderr)
+
+    def test_started_test_that_never_finished_fails(self):
+        started_only = ("INSTRUMENTATION_STATUS: numtests=2\nINSTRUMENTATION_STATUS: class=example.Suite\n"
+                        "INSTRUMENTATION_STATUS: test=t2\nINSTRUMENTATION_STATUS_CODE: 1\n")
+        r = self.gate(self.case(1, 2) + started_only + self.OK_END)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("1 of 2 tests finished", r.stderr)
+
+    def test_ordinary_test_failure_still_fails_as_before(self):
+        raw = self.case(1, 2) + self.case(2, 2, code=-2) + "INSTRUMENTATION_CODE: -1\n"
+        r = self.gate(raw)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("1 failed", r.stderr)
+
+
 class JacocoRequirementTest(unittest.TestCase):
     def run_main(self, xml, *flags):
         import os, subprocess, sys

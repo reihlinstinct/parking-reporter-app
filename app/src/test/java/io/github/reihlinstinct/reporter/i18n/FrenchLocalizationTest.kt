@@ -49,6 +49,14 @@ class FrenchLocalizationTest {
         assertTrue(hasNonBlankForms(JSONObject("""{"one":"un","other":"plusieurs","many":"millions"}""")))
     }
 
+    @Test fun regionalAddressCopyExplainsInternetOrCacheAndUnavailableData() {
+        val note = catalog.t(fr, "review.location.offline_note")
+        val failure = catalog.t(fr, "review.location.lookup_failed")
+        assertTrue(note.contains("Internet") && note.contains("cache"))
+        assertTrue(failure.contains("données régionales") && failure.contains("connexion"))
+        assertFalse(note.contains("install") || failure.contains("install"))
+    }
+
     @Test fun passportDeletionNamesTheFieldEvenWithoutItsTitle() {
         assertTrue(catalog.t(fr, "settings.passport.delete_body").contains("passeport"))
         assertTrue(catalog.t(fr, "settings.passport.deleted").contains("passeport"))

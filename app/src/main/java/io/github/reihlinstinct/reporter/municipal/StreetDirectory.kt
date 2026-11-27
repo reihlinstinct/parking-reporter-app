@@ -216,6 +216,28 @@ class StreetDirectory private constructor(
         private const val TAIL_MAX_DISTANCE_M = 300.0
         private const val INTERSECTION_PAIR_MAX_M = 60.0
         private const val INTERSECTION_SINGLE_AREA_M = 150.0
+        // One documented alias, not fuzzy matching. The same property is named both ways
+        // on pages1/2/4 of government plan101-0838219:
+        // https://apps.land.gov.il/IturTabotData/takanonim/jerus/1053253.pdf
+        // Municipal street names are bundled data, not translated UI text. A classpath
+        // resource keeps the pure-JVM loader and the Android app on the same bytes.
+        private val VERIFIED_STREET_ALIASES: Map<String, String> by lazy {
+            val resource = StreetDirectory::class.java.getResourceAsStream(
+                "/municipal/verified-street-aliases.json",
+            ) ?: throw MunicipalInputException("Verified street alias data is unavailable.")
+            val json = resource.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val data = PythonJson.loads(json) as? Map<*, *>
+                ?: throw MunicipalInputException("Unsupported verified street alias data.")
+            data.entries.associate { entry ->
+                val alias = entry.key as? String
+                val canonical = entry.value as? String
+                if (alias.isNullOrBlank() || canonical.isNullOrBlank()) {
+                    throw MunicipalInputException("Unsupported verified street alias data.")
+                }
+                alias to canonical
+            }
+        }
+
         private val HEBREW_FINALS = mapOf('ך' to 'כ', 'ם' to 'מ', 'ן' to 'נ', 'ף' to 'פ', 'ץ' to 'צ')
 
         private fun words(text: String): List<String> =
@@ -261,6 +283,17 @@ class StreetDirectory private constructor(
                 for (n in names) {
                     val key = StreetDirectoryHolder.normalizeStatic(n)
                     if (key.isNotEmpty()) aliases.getOrPut(key) { mutableSetOf() }.add(code)
+                }
+            }
+            // Bind only a unique official canonical name. Never override another official
+            // street or an ambiguous alias already present in the input registry.
+            for ((alias, canonical) in VERIFIED_STREET_ALIASES) {
+                val canonicalKey = StreetDirectoryHolder.normalizeStatic(canonical)
+                val codes = streets.filterValues { StreetDirectoryHolder.normalizeStatic(it) == canonicalKey }.keys
+                val aliasKey = StreetDirectoryHolder.normalizeStatic(alias)
+                val existing = aliases[aliasKey]
+                if (codes.size == 1 && (existing == null || existing == codes)) {
+                    aliases.getOrPut(aliasKey) { mutableSetOf() }.add(codes.single())
                 }
             }
             val streetWords = streets.map { (c, n) -> c to words(n) }

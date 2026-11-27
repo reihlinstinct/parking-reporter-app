@@ -138,6 +138,48 @@ class SourceTest(unittest.TestCase):
         for change in [dict(GITHUB_ACTOR_ID='other'),dict(GITHUB_RUN_ATTEMPT='2'),dict(TRIAL_OTHER_WRITERS_FENCED='NO'),dict(SUBMISSION_EXPIRES_AT=self.now.isoformat())]:
             with self.assertRaises(ValueError):self.guard(dict(env,**change))
 
+    def test_pending_then_green_reruns_whole_submission_guard(self):
+        pending = [dict(name='build', status='queued', conclusion=None) if row['name'] == 'build'
+                   else dict(row) for row in self.checks]
+        counts = dict(main=0, branch=0, checks=0)
+        def read(path, env):
+            if path == '/git/ref/heads/main':
+                counts['main'] += 1
+                return {'object': {'sha': 'a'*40}}
+            if path.startswith('/git/ref/heads/submission/'):
+                counts['branch'] += 1
+                return {'object': {'sha': 'a'*40}}
+            if path.startswith('/compare/'):
+                return dict(behind_by=0, status='ahead', merge_base_commit={'sha': 'a'*40})
+            if path.endswith('/status?per_page=100'):
+                return dict(total_count=1, statuses=[dict(context='Independent review gate', state='success')])
+            rows = pending if counts['checks'] == 0 else self.checks
+            counts['checks'] += 1
+            return dict(total_count=len(rows), check_runs=rows)
+        sleeps = []
+        with patch.object(s, 'pin_inputs', wraps=lambda e: s._real_pin(e, self.now)):
+            result = s.source_guard(self.env, read, wait=90, sleep=sleeps.append)
+        self.assertEqual(result['originalSha256'], 'b'*64)
+        self.assertEqual(sleeps, [10])
+        # The retry re-ran the WHOLE guard: main ref, branch ref and checks each read twice.
+        self.assertEqual(counts, dict(main=2, branch=2, checks=2))
+
+    def test_main_source_only_prints_exact_verified_and_refused_lines(self):
+        import io, sys, contextlib
+        import source_diagnostics as d
+        cases = [(None, 0, 'SUBMISSION_SOURCE_VERIFIED\n'),
+                 (d.SourceRefusal('m', 'CHECKS_FAILED', 'failed=1 pending=0 names=build'), 1,
+                  'SUBMISSION_SOURCE_REFUSED reason=CHECKS_FAILED failed=1 pending=0 names=build\n')]
+        for side, code, line in cases:
+            with patch.object(s, 'source_guard') as guard, \
+                    patch.object(sys, 'argv', ['submission_branch.py', '--source-only']):
+                if side is not None:
+                    guard.side_effect = side
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(s.main(), code)
+                self.assertEqual(out.getvalue(), line)
+
     def test_red_pending_missing_or_truncated_main_evidence_refused(self):
         for kw in [dict(checks=self.checks[:-1]),dict(total=101),
                    dict(checks=self.checks+[dict(name='extra',status='in_progress',conclusion=None)]),

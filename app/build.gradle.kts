@@ -32,8 +32,8 @@ android {
         minSdk = 26
         targetSdk = 37
         if (providers.gradleProperty("previewArm64").isPresent) { ndk { abiFilters += "arm64-v8a" } }
-        versionCode = 202
-        versionName = "0.55.0"
+        versionCode = 207
+        versionName = "0.58.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
@@ -115,7 +115,7 @@ ksp {
     arg("appfunctions:generateV1Xml", "true")
 }
 dependencies {
-    implementation("androidx.appfunctions:appfunctions:1.0.0-rc01")
+    implementation("androidx.appfunctions:appfunctions:1.0.0")
     ksp("androidx.appfunctions:appfunctions-compiler:1.0.0-rc01")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.ai.edge.litert:litert:2.3.2")
@@ -168,6 +168,7 @@ tasks.register("writeBatchBridgeClasspath") {
             layout.buildDirectory.dir("intermediates/built_in_kotlinc/debugUnitTest/classes").get().asFile,
             layout.buildDirectory.dir("intermediates/javac/debug/compileDebugJavaWithJavac/classes").get().asFile,
             layout.buildDirectory.dir("batch-bridge/photo-classes").get().asFile,
+            file("src/main/resources"),
         )
         val deps = configurations.getByName("debugUnitTestRuntimeClasspath").files
         val output = layout.buildDirectory.file("batch-bridge/classpath.txt").get().asFile

@@ -10,7 +10,7 @@ Kotlin, Jetpack Compose, CameraX and Room. Preserve original photo bytes under n
 
 Reporter settings contain first name, last name, phone, ID and email. Keystore AES-GCM, recent device credential authentication and AtomicFile protect storage. No plaintext fallback or backup; the default ML Kit engine (Tesseract is a Settings-only choice) sends disclosed API usage/performance metrics to Google. Municipal API credentials are not part of the build: they are entered manually on the settings screen and stored only inside the same encrypted envelope (never logged, never backed up, omitted when blank, masked with password keyboard options). Live submission stays disabled until separately approved. Sensitive production screens use FLAG_SECURE.
 
-A revision-checked Room ledger reserves stable report IDs and original hashes. Manual review binds an exact content digest; editing clears review. This is a local review gate, not a submission receipt. Recovery checks original hashes.
+A revision-checked Room ledger reserves stable report IDs and original hashes. Manual review binds an exact content digest; editing clears review. This is a local review gate, not a submission receipt. Recovery checks original hashes. Additional camera/gallery photos are stored and reviewed as one draft with revision-checked ownership; edits invalidate review. The Android sender refuses secondary-photo sets before network activity rather than sending only the primary photo. See [native multi-photo limits](NATIVE_MULTI_PHOTO.md).
 
 ## Planned stages
 

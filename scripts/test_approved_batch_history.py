@@ -93,4 +93,13 @@ class HistoryTest(unittest.TestCase):
                 reconcile([snapshot, snapshot], self.trials, self.password, self.oids)
 
 
+
+
+    def test_nested_shared_aggregate_alias_is_held_without_history_relaxation(self):
+        record=dict(schemaVersion=1, sharedOriginalSha256='a'*64, noReplay=True,
+                    cases={'synthetic-case': dict(state='complete',
+                        manifest={'report':{'photos':[{'sha256':self.trials[0]['outgoingSha256']}]}})})
+        self.write('api-trials/'+'a'*64+'.aesgcm',encrypt_record(record,self.password))
+        with self.assertRaises(ValueError):self.scan()
+
 if __name__=='__main__':unittest.main()

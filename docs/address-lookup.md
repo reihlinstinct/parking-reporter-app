@@ -208,3 +208,16 @@ python tools/address-lookup/build_address_shards.py \
 The output index must match `app/src/main/assets/address-index.json`, SHA-256 `3d56c9386db6d48d655ce72141bc224da1233f6ba90374ba7f2471f084ef5dd8`. Every other output must match the corresponding file under `tools/address-lookup/data/v1/`. All 244 shard files and the index were reproduced byte-for-byte from these checked-in inputs.
 
 The compressed source is a disclosed technical derivative of the official CBS source linked in `licenses/CBS.txt`: select locality code 3000 from the 2022 geodatabase, convert EPSG:2039 to WGS84, normalize ring orientation, remove demographic columns, preserve all geometry without repair. The original ZIP hash is recorded with that attribution. Rebuilding this converted snapshot from the original geodatabase requires the same GIS conversion environment and is separate from the deterministic shard build above.
+
+
+## Verified street aliases
+
+The loader recognizes one recorded alternate street name, rather than guessing missing words. Government planning document101-0838219 uses the short street name in its title and formal address table, and the full street name for the same property in its explanatory page (pages1,2,4):
+
+https://apps.land.gov.il/IturTabotData/takanonim/jerus/1053253.pdf
+
+The alias is applied only when the canonical official name identifies exactly one street code. It cannot overwrite a conflicting official name or an existing ambiguous alias. Existing point-distance and multiple-location checks remain unchanged. The pinned bundled data and immutable regional version files are not edited. Tests use synthetic house numbers and points. This change does not authorize or activate a municipal submission.
+
+The regional index predates this name binding: its existing point rows are present, but their regions omit the canonical code. A supplement for this exact pinned index selects both existing regions for the selected canonical street. All original index and shard bytes remain unchanged, and each downloaded shard still needs its pinned hash. Different index bytes cannot use the supplement. The coverage regression scans every pinned shard to prove the two selected regions include all matching point rows.
+
+This qualifies canonical full-street selection through `AddressShardIndex.loadForStreets`, used by the normal exact-address UI lookup. It does not add the abbreviation as a manual input alias to the regional index. Direct abbreviated manual entry can still be refused before the loader; select the canonical street. There is no fuzzy regional expansion or claim that every input path is fixed.

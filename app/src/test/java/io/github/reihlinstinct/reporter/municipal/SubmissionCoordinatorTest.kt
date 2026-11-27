@@ -183,6 +183,88 @@ class SubmissionCoordinatorTest {
         assertTrue(!PassportSubmission.hasReviewedDisclosure(line + "\n" + line, profile))
     }
 
+    @Test fun reviewedDisclosureAcceptsLeadingInvisiblesWithoutChangingSubmittedText() {
+        val profiles = listOf(
+            settings.copy(passportMode = true, passportNumber = "SYNTHETIC-PASSPORT"),
+            settings.copy(phone = "+12025550123"),
+            settings.copy(passportMode = true, passportNumber = "SYNTHETIC-PASSPORT", phone = "+12025550123"),
+        )
+        for (profile in profiles) for (prefix in listOf("", " ", "\t", "\u200f", "\u200e", "\ufeff", "\u2066 ", " \t\u200f\u2066", "\u00a0")) {
+            val lines = PassportSubmission.disclosure(profile).lines().joinToString("\n") { prefix + it }
+            val text = readyDraft().exactHebrewText + "\n\n" + lines
+            assertTrue(PassportSubmission.hasReviewedDisclosure(text, profile))
+            val client = RecordingClient()
+            assertTrue(coordinator(client).submitOriginalForWorkflow(readyDraft().edit(text = text), profile, jpegFile()) is SubmissionCoordinator.Outcome.Submitted)
+            assertEquals(text, client.seenReport?.get("CaseDescription"))
+        }
+    }
+
+    @Test fun leadingInvisibleNormalizationStillRejectsStaleExtraAndChangedDisclosureLines() {
+        val old = settings.copy(passportMode = true, passportNumber = "SYNTHETIC-OLD", phone = "+12025550123")
+        val oldLines = PassportSubmission.disclosure(old).lines().joinToString("\n") { "\u200f " + it }
+        for (current in listOf(old.copy(phone = "+12025550124"), old.copy(passportNumber = "SYNTHETIC-NEW"), settings)) {
+            val client = RecordingClient()
+            val outcome = coordinator(client).submitOriginalForWorkflow(readyDraft().edit(text = oldLines), current, jpegFile())
+            assertEquals(SubmissionCoordinator.Reason.PASSPORT_DISCLOSURE_REQUIRED, (outcome as SubmissionCoordinator.Outcome.Blocked).reason)
+            assertEquals(0, client.logins)
+            val canonical = PassportSubmission.disclosure(current)
+            assertTrue(!PassportSubmission.hasReviewedDisclosure(canonical + "\n" + oldLines, current))
+        }
+        val canonical = PassportSubmission.disclosure(old)
+        assertTrue(!PassportSubmission.hasReviewedDisclosure(canonical + " ", old))
+        assertTrue(!PassportSubmission.hasReviewedDisclosure(canonical.replace("xxxxx", "xx\u200fxxx"), old))
+    }
+
+    private fun bidiPrefixes(): List<String> = ('\u202a'..'\u202e').flatMap {
+        listOf(it.toString(), " \t\u200f${it}\u2066 ")
+    }
+
+    @Test fun embeddingAndOverrideDisclosurePrefixesAreBlockedBeforeLogin() {
+        val profiles = listOf(
+            settings.copy(passportMode = true, passportNumber = "SYNTHETIC-PASSPORT"),
+            settings.copy(phone = "+12025550123"),
+            settings.copy(passportMode = true, passportNumber = "SYNTHETIC-PASSPORT", phone = "+12025550123"),
+        )
+        for (profile in profiles) for (prefix in bidiPrefixes()) {
+            val canonical = PassportSubmission.disclosure(profile).lines()
+            for (changed in canonical.indices) {
+                val lines = canonical.mapIndexed { index, line -> if (index == changed) prefix + line else line }
+                val text = readyDraft().exactHebrewText + "\n\n" + lines.joinToString("\n")
+                assertTrue(!PassportSubmission.hasReviewedDisclosure(text, profile))
+                val client = RecordingClient()
+                val outcome = coordinator(client).submitOriginalForWorkflow(readyDraft().edit(text = text), profile, jpegFile())
+                assertEquals(SubmissionCoordinator.Reason.PASSPORT_DISCLOSURE_REQUIRED, (outcome as SubmissionCoordinator.Outcome.Blocked).reason)
+                assertEquals(0, client.logins)
+                assertEquals(null, client.seenReport)
+            }
+        }
+    }
+
+    @Test fun reconciliationRemovesBidiPrefixedStaleShadowLinesBesideCurrentDisclosure() {
+        val profiles = listOf(
+            settings.copy(passportMode = true, passportNumber = "SYNTHETIC-NEW"),
+            settings.copy(phone = "+12025550124"),
+            settings.copy(passportMode = true, passportNumber = "SYNTHETIC-NEW", phone = "+12025550124"),
+        )
+        for (profile in profiles) for (prefix in bidiPrefixes()) {
+            val old = profile.copy(passportNumber = "SYNTHETIC-OLD",
+                phone = if (PassportSubmission.isIsraeliPhone(profile.phone)) profile.phone else "+12025550123")
+            val current = PassportSubmission.disclosure(profile)
+            val shadow = PassportSubmission.disclosure(old).lines().joinToString("\n") { prefix + it }
+            val original = readyDraft().edit(text = readyDraft().exactHebrewText + "\n\n" + current + "\n" + shadow)
+            val client = RecordingClient()
+            val outcome = coordinator(client).submitOriginalForWorkflow(original, profile, jpegFile())
+            assertEquals(SubmissionCoordinator.Reason.PASSPORT_DISCLOSURE_REQUIRED, (outcome as SubmissionCoordinator.Outcome.Blocked).reason)
+            assertEquals(0, client.logins)
+            val fixed = PassportSubmission.reconcileDisclosure(original.exactHebrewText, profile)
+            assertEquals(readyDraft().exactHebrewText + "\n\n" + current, fixed)
+            assertEquals(fixed, PassportSubmission.reconcileDisclosure(fixed, profile))
+            assertTrue(PassportSubmission.hasReviewedDisclosure(fixed, profile))
+            // Changed reviewed bytes have a different digest, so an old approval cannot carry over.
+            assertTrue(original.digest() != original.edit(text = fixed).digest())
+        }
+    }
+
     @Test fun happyPathSubmitsWithPipelinePayloadShape() {
         val client = RecordingClient()
         val outcome = coordinator(client).submitOriginalForWorkflow(readyDraft(), settings, jpegFile())

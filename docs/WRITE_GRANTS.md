@@ -77,3 +77,11 @@ Scorecard may still report Token-Permissions findings #9 and #14 because it
 penalizes job-level writes too. Documenting these retained grants does not
 remove those findings, dismiss alerts or prove the repository has no other
 security gaps. No live release or wiki dispatch is part of this verification.
+
+## Separate README metrics publisher
+
+The new data-only dashboard publisher has its own narrow permission record and
+regression checks in [README metrics writes](README_METRICS_WRITES.md). Its token
+permission is repository-wide; the data-branch destination is a reviewed-code
+restriction, not a branch-scoped token. The release/wiki findings above are
+unchanged and do not authorize that new publisher.

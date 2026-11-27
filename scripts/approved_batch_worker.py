@@ -10,9 +10,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 
 from live_batch_input import need
+import source_diagnostics as diagnostics
 from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, NoRedirect
 from approved_batch_package import validate, stage_photos
 from approved_batch_history import reconcile
@@ -29,7 +31,7 @@ def pin_inputs(env, now=None):
          env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
-    need(env.get('BATCH_CONFIRM') == 'FILE_APPROVED_BATCH_ONCE' and
+    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE'} and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'batch approval or fence refused')
     need(re.fullmatch('[0-9a-f]{40}', env.get('GITHUB_SHA', '')), 'batch source SHA refused')
     expiry = datetime.fromisoformat(env.get('SUBMISSION_EXPIRES_AT', ''))
@@ -41,7 +43,13 @@ def pin_inputs(env, now=None):
     need(re.fullmatch('[0-9a-f]{64}', env.get('BATCH_APPROVED_OUTER_SHA256', '')), 'batch outer pin refused')
 
 
-def source_guard(env, read=github_read):
+def source_guard(env, read=github_read, wait=0, sleep=None):
+    """`wait` bounds a re-read of the whole guard while ONLY unfinished checks remain; 0 never waits."""
+    return diagnostics.guard_with_wait(lambda: _source_guard_once(env, read), wait,
+                                       sleep or time.sleep)
+
+
+def _source_guard_once(env, read):
     pin_inputs(env)
     need(read('/git/ref/heads/main', env)['object']['sha'] == env['GITHUB_SHA'],
          'batch source is not exact current main')
@@ -50,8 +58,22 @@ def source_guard(env, read=github_read):
     need(checks.get('total_count') == len(rows) and 0 < len(rows) <= 100, 'batch main checks incomplete')
     rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch'}]
     need(REQUIRED_CHECKS <= {r.get('name') for r in rows}, 'batch technical checks missing')
-    need(all(r.get('status') == 'completed' and r.get('conclusion') in GOOD for r in rows),
-         'batch main technical CI not green')
+    diagnostics.check_green(rows, 'batch main technical CI not green')
+
+
+def admission_guard(source, routes):
+    """Diagnose admission at every phase, including after effects. Never retry or relax it."""
+    try:
+        source()
+    except BaseException as error:
+        print('APPROVED_BATCH_GUARD_SOURCE_REFUSED ' + diagnostics.reason(error))
+        raise
+    try:
+        routes()
+    except BaseException:
+        # VPN exception strings may contain private transport details.
+        print('APPROVED_BATCH_GUARD_ROUTE_REFUSED reason=ROUTE_CHECK_FAILED')
+        raise
 
 
 def private_heads(env):
@@ -112,9 +134,11 @@ def history_snapshot(root, env, heads, photo_oids):
         request = urllib.request.Request('https://api.github.com/repos/reihlinstinct/parking-reports/git/trees/'+sha+'?recursive=1',
             headers={'Authorization':'Bearer '+env['BATCH_PRIVATE_CONTENTS_TOKEN'],
                      'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-            raw = response.read(8*1024*1024+1)
-        tree = bounded_history_tree(raw)
+        from private_tree_read import read_complete_tree
+        def fetch_tree():
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+                return response.read(8*1024*1024+1)
+        tree = read_complete_tree(fetch_tree, bounded_history_tree)
         snapshot = Snapshot.__new__(Snapshot)
         snapshot.repo, snapshot.commit, snapshot.entries = str(destination), sha, {}
         for row in tree['tree']:
@@ -131,7 +155,7 @@ def history_snapshot(root, env, heads, photo_oids):
     for snapshot in snapshots:
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             scope = path.startswith(SCOPES)
-            claim = path.startswith('api-trials/') and path.endswith('.aesgcm')
+            claim = path.startswith(('api-trials/','api-issues/')) and path.endswith('.aesgcm')
             document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
             photo = scope and path.lower().endswith(PHOTOS) and oid in wanted
             if not (claim or document or photo): continue
@@ -140,29 +164,108 @@ def history_snapshot(root, env, heads, photo_oids):
             if oid not in objects:
                 objects.add(oid); size_total += size
     need(size_total <= MAX_TOTAL, 'history capacity refused')
-    # Fetch all needed reachable blobs in ONE bounded Git request, not one
-    # network call per old photograph or JSON. Never fetch unrelated media.
+    # Fetch canonical documents and current-photo candidates first. Folder validation
+    # can require additional authenticated photos, inventoried below before scanning.
     need(all(re.fullmatch('[0-9a-f]{40}', oid) for oid in objects), 'history object identity refused')
     subprocess.run(['git','-C',str(destination),'fetch','--no-tags','--stdin',
                     'https://github.com/reihlinstinct/parking-reports.git'],
                    input=('\n'.join(sorted(objects))+'\n').encode(), env=child, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+    # A matching JSON alias can make its entire report folder relevant even when
+    # the requested photo itself was not archived. Mirror the scanner's relevance
+    # rule, then fetch all recognized sibling photos in one additional bounded batch.
+    from issue_history_snapshot import contains
+    from pathlib import PurePosixPath
+    from live_batch_input import no_duplicates
+    if env.get('BATCH_CONFIRM') != 'FILE_APPROVED_ISSUE_BATCH_ONCE' or not photo_oids: return snapshots
+    folders = set()
+    for index, snapshot in enumerate(snapshots):
+        for path, (_, _, oid, _) in snapshot.entries.items():
+            scope = path.startswith(SCOPES)
+            document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
+            photo = scope and path.lower().endswith(PHOTOS) and oid in wanted
+            hit = photo
+            if document:
+                value = json.loads(snapshot.read(path, 1024*1024), object_pairs_hook=no_duplicates,
+                    parse_constant=lambda _: (_ for _ in ()).throw(ValueError('invalid history')))
+                hit = contains(value, set(photo_oids))
+            if hit:
+                parent = PurePosixPath(path).parent
+                if str(parent).startswith('reports/') and len(parent.parts) == 2:
+                    folders.add((index, parent))
+    additional = set()
+    for index, parent in folders:
+        for path, (mode, kind, oid, size) in snapshots[index].entries.items():
+            if not PurePosixPath(path).is_relative_to(parent) or not path.lower().endswith(PHOTOS): continue
+            need(mode in ('100644', '100755') and kind == 'blob' and 0 <= size <= 25*1024*1024,
+                 'historical object refused')
+            if oid not in objects:
+                objects.add(oid); additional.add(oid); size_total += size
+    need(size_total <= MAX_TOTAL, 'history capacity refused')
+    if additional:
+        subprocess.run(['git','-C',str(destination),'fetch','--no-tags','--stdin',
+                        'https://github.com/reihlinstinct/parking-reports.git'],
+                       input=('\n'.join(sorted(additional))+'\n').encode(), env=child, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
     return snapshots
+
+
+def private_trees(env):
+    """Read both complete current trees. Caller compares exact path/object identities."""
+    result=[]
+    for sha in private_heads(env):
+        request=urllib.request.Request('https://api.github.com/repos/reihlinstinct/parking-reports/git/trees/'+sha+'?recursive=1',
+            headers={'Authorization':'Bearer '+env['BATCH_PRIVATE_CONTENTS_TOKEN'],
+                     'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+        from private_tree_read import read_complete_tree
+        def fetch_tree():
+            with urllib.request.build_opener(NoRedirect()).open(request,timeout=45) as response:
+                return response.read(8*1024*1024+1)
+        tree=read_complete_tree(fetch_tree,bounded_history_tree);rows={}
+        for row in tree['tree']:
+            if row['type']=='tree':continue
+            need(row['mode'] in ('100644','100755') and row['type']=='blob' and
+                 isinstance(row['path'],str) and row['path'] not in rows and
+                 re.fullmatch('[0-9a-f]{40}',row['sha']),'private tree object refused')
+            rows[row['path']]=row['sha']
+        result.append(rows)
+    return result
+
+
+def run_general_preserving_receipts(root, manifests, adapter, claim_factory, reconcile, guard,
+                                    run_id, password, groups=None):
+    """General route: every COMPLETED receipt is persisted even when a later case stops the batch.
+
+    The uncertain case is never written here; its primary claim keeps it for reconcile. The
+    exception propagates so the caller prints the fixed stop line.
+    """
+    import approved_report_batch as general_batch
+    done = []
+    try:
+        general_batch.run_batch(manifests, api=adapter, claim_factory=claim_factory,
+                                reconcile=reconcile, guard=guard, run_id=run_id, results=done, groups=groups)
+    finally:
+        # Completed receipts survive a later stop; claims keep the uncertain case.
+        (Path(root)/'result.json.enc').write_bytes(encrypt_record({'reports': done}, password))
 
 
 def main():
     env = os.environ
     if sys.argv[1:] == ['--source-only']:
         try:
-            source_guard(env); print('APPROVED_BATCH_SOURCE_VERIFIED'); return 0
-        except BaseException:
-            print('APPROVED_BATCH_SOURCE_REFUSED'); return 1
+            source_guard(env, wait=diagnostics.wait_from_env(env, 90)); print('APPROVED_BATCH_SOURCE_VERIFIED'); return 0
+        except BaseException as error:
+            print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error)); return 1
     root = Path('/tmp/approved-case-batch')
     adapter = None
     try:
         need(not sys.argv[1:], 'batch arguments refused')
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
-        source_guard(env)
+        try:
+            source_guard(env, wait=diagnostics.wait_from_env(env, 90))
+        except BaseException as error:
+            print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
+            raise
         child = take_bridge_identity(env)  # Before OpenSSL/Git: identity is JVM-only.
         os.umask(0o077); root.mkdir(mode=0o700, exist_ok=False)
         from fetch_live_batch import stage
@@ -170,20 +273,38 @@ def main():
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
-        cases, trials, photos, photo_oids = validate(root/'input.zip')
-        stage_photos(root, trials, photos)
+        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE'
+        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
+        if issue:
+            from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
+            import approved_report_batch as general_batch
+            manifests,outgoing,trials,photo_oids,issue_approvals=validate_issue_package(root/'input.zip')
+            stage_issue_photos(root,manifests,outgoing)
+        elif general:
+            # General route: any known numeric category, one or more photos per case.
+            import approved_report_batch as general_batch
+            manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package(root/'input.zip')
+            general_batch.stage_photos(root, manifests, outgoing, groups=groups)
+        else:
+            cases, trials, photos, photo_oids = validate(root/'input.zip')
+            stage_photos(root, trials, photos)
         heads = private_heads(env)
         snapshots = history_snapshot(root, env, heads, photo_oids)
         password = env['TRIAL_DATA_KEY'].encode()
-        history = reconcile(snapshots, trials, password, photo_oids)
+        if issue:
+            # Recomputed again by the controller. No new seed or silent acknowledgment.
+            from issue_key_derivation import identity_key
+            issue_seed=identity_key(password)
+            history=dict(archiveCommit=heads[0],ledgerCommit=heads[1],issueMode=True)
+        else:
+            history = reconcile(snapshots, trials, password, photo_oids)
         need(private_heads(env) == heads, 'private history moved during scan')
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         from trial.l2tp import verify_municipal_routes
 
         def guard():
-            source_guard(env)
-            verify_municipal_routes()
+            admission_guard(lambda: source_guard(env), verify_municipal_routes)
 
         def reconcile_current(approved):
             # No prior claim has been created yet. Freshness is checked again
@@ -191,16 +312,33 @@ def main():
             need(approved == trials and private_heads(env) == heads, 'batch history changed before reservation')
 
         guard()
-        child.update(BATCH_CASES_AUTHORIZED='APPROVED_CASES_ONCE', BATCH_PRIVATE_ROOT=str(root))
+        child.update(BATCH_CASES_AUTHORIZED='APPROVED_REPORTS_ONCE' if general or issue else 'APPROVED_CASES_ONCE',
+                     BATCH_PRIVATE_ROOT=str(root))
         cp = Path('app/build/batch-bridge/classpath.txt').read_text().strip()
         need(bool(cp), 'batch production bridge unavailable')
         from live_batch_hybrid import BridgeAdapter
         with (root/'bridge-private.stderr').open('wb') as error:
-            adapter = BridgeAdapter(['java','-cp',cp,'io.github.reihlinstinct.reporter.municipal.ApprovedCaseBatchBridge'],child,error)
-            results = run(cases, api=adapter,
-                          claim_factory=lambda original: PrivateTrialClaim(original,env['BATCH_PRIVATE_CONTENTS_TOKEN'],password),
-                          reconcile=reconcile_current, guard=guard, run_id=env['GITHUB_RUN_ID'])
-            (root/'result.json.enc').write_bytes(encrypt_record({'reports':results}, password))
+            bridge_class = 'ApprovedReportBatchBridge' if general or issue else 'ApprovedCaseBatchBridge'
+            adapter = BridgeAdapter(['java','-cp',cp,'io.github.reihlinstinct.reporter.municipal.'+bridge_class],child,error)
+            claims = lambda original: PrivateTrialClaim(original,env['BATCH_PRIVATE_CONTENTS_TOKEN'],password)
+            if issue:
+                from ci_issue_batch import execute as execute_issues
+                done=[]
+                try:
+                    result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
+                        photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
+                        token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
+                        current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done)
+                    need(result['outcome']=='complete','conscious issue warning acknowledgment required')
+                finally:
+                    (root/'result.json.enc').write_bytes(encrypt_record({'reports':done},password))
+            elif general:
+                run_general_preserving_receipts(root, manifests, adapter, claims,
+                                                reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)
+            else:
+                results = run(cases, api=adapter, claim_factory=claims,
+                              reconcile=reconcile_current, guard=guard, run_id=env['GITHUB_RUN_ID'])
+                (root/'result.json.enc').write_bytes(encrypt_record({'reports':results}, password))
         print('APPROVED_BATCH_COMPLETE_ENCRYPTED_RECEIPTS_NO_REPLAY'); return 0
     except BaseException:
         print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY'); return 1

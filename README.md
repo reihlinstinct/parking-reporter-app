@@ -6,9 +6,36 @@ Open-source Android development preview for local review of sidewalk-parking evi
 
 Hebrew user guide: the [wiki](https://github.com/reihlinstinct/parking-reporter-app/wiki) (source: [docs/wiki/](docs/wiki/), PR-reviewed).
 
+
+## Repository dashboard
+
+[![Source size, measured test coverage and issue statistics](https://raw.githubusercontent.com/reihlinstinct/parking-reporter-app/dashboard-assets/dashboard.svg)](https://github.com/reihlinstinct/parking-reporter-app/tree/dashboard-assets)
+
+Generated from integrated `main`, not open PRs. The image shows its snapshot time,
+source revision and coverage scope. Source size uses **cloc 2.08 code lines**,
+excluding blank and comment-only lines, not executable coverage lines.
+
+Coverage comes from an existing successful main Android CI report: **debug JVM app classes only**, excluding `api-bridge` and emulator/E2E tests. Its own measurement date and revision remain visible, even when main advances. No report means unmeasured, never 0%.
+
+Production source is tracked Kotlin/Java under `app/src/main`; app tests are Kotlin/Java under `app/src/test` and `app/src/androidTest`. Debug code, bridge/support code, tools, config, data and docs are excluded.
+
+Snapshots refresh after successful main Android CI and once daily for issue-only changes.
+GitHub image caching can delay the image. Open/closed issue counts exclude pull
+requests. Trend history starts at the first collection, keeps one snapshot per
+UTC day (up to 180 days), and does not reconstruct or invent older measurements.
+
+The [collector and tests](scripts/metrics/) use Python's standard library plus
+checksum-pinned cloc 2.08 (Perl, already installed on Ubuntu). The
+[dashboard workflow](.github/workflows/readme-dashboard.yml) runs lightweight
+Ubuntu checks only. It reads existing reports, never dispatches native builds or
+municipal calls, and atomically updates SVG/JSON on the data-only
+`dashboard-assets` branch, not protected `main`. There are no third-party stats
+services, new credentials or paid services. Refresh runs have bounded timeouts;
+no runners are started for individual issue events.
+
 ## Current capabilities
 
-CameraX original-byte capture, SHA-256, EXIF metadata, manual corrections, optional geocoder suggestions, encrypted reporter settings, local Room ledger and digest-bound manual review. The captured municipal 106 subject catalog ships as a checksummed offline asset with local-category mapping ([taxonomy parity](docs/MUNICIPAL_TAXONOMY.md)). Public tag/vehicle-registry status is shown independently of Save/Send. Production submission code exists behind explicit approval and staging safeguards; regular CI files no live case. No municipal secrets or cloud photo recognition are bundled. The offline encrypted-package demo uses generated synthetic data and an in-memory sink, never the network.
+CameraX original-byte capture, SHA-256, EXIF metadata, manual corrections, optional geocoder suggestions, regional online address files with a verified cache ([address lookup](docs/address-lookup.md)), encrypted reporter settings, local Room ledger and digest-bound manual review. The captured municipal 106 subject catalog ships as a checksummed offline asset with local-category mapping ([taxonomy parity](docs/MUNICIPAL_TAXONOMY.md)). Public tag/vehicle-registry status is shown independently of Save/Send. Production submission code exists behind explicit approval and staging safeguards; manual dispatch workflows can file approved encrypted-package reports under their distinct [submission gates](ARCHITECTURE.md#ci-and-external-effects). Regular CI files no live case. No municipal secrets or cloud photo recognition are bundled. The offline encrypted-package demo uses generated synthetic data and an in-memory sink, never the network.
 
 ## Build and tests
 

@@ -7,7 +7,7 @@ import java.util.UUID
  * `submit()` (helper 0.6.0, pinned 51dd5c02916b1ebbe62fdd2390132f9f58a39eb8).
  *
  * States (stored lowercase, like the helper's state files):
- * prepared -> creating -> created -> attaching -> complete.
+ * prepared -> contact_writing -> contact_ready -> creating -> created -> attaching -> complete.
  *
  * The rules that protect against duplicate municipal cases:
  * - a saved "creating" state means the previous CreateCase result is uncertain:
@@ -17,12 +17,21 @@ import java.util.UUID
  *   the photo, never the case;
  * - "complete" short-circuits to AlreadySubmitted;
  * - an unknown status refuses with MunicipalReviewNeededException;
+ * - contact_writing refuses another contact POST after an uncertain result;
+ * - contact_ready stores the confirmed contact ID before case creation;
+ * - a legacy prepared journal cannot prove no contact was attempted and holds;
+ * - exact integral versions only, no automatic schema migration;
  * - every state change is persisted before the next network call.
  *
  * The store interface keeps this class pure: M-B wires a durable on-device
  * store; tests use an in-memory one. State JSON uses the helper's shape
  * ({"version": 1, "status": ..., "file_name": ..., "case": {...}}) so
- * cross-tool reconciliation stays possible.
+ * cross-tool reconciliation stays possible. New prepared states carry
+ * contact_intent_version=1; older prepared states hold for manual review.
+ * Existing complete/creating journals remain terminal, without migration.
+ * Recovery of an older created/attaching single-photo journal requires both
+ * saved outgoing-photo and text identities. Missing provenance is not filled
+ * from a replacement attempt.
  *
  * Multi-photo submissions (one CreateCase plus N AddFileToCase calls, #548)
  * use [submitPhotos] with state schema version 2:
@@ -88,29 +97,25 @@ class SubmissionStateMachine(
         photoSha256: String? = null,
         afterSuccessfulSubmission: ((MunicipalClient, String) -> Unit)? = null,
     ): SubmissionResult {
+        val jpeg = jpeg.copyOf()
         var completedToken: String? = null
         val result = store.withSubmissionLock {
         // The helper mutates the caller's contact dict (Token, ContactIdInCRM);
         // the port works on a copy so a caller-side map never changes mid-flight.
         val contact: LinkedHashMap<String, Any?> = LinkedHashMap(contact)
-        val state: MutableMap<String, Any?> = store.read() ?: mutableMapOf<String, Any?>(
+        val savedState = store.read()
+        val state: MutableMap<String, Any?> = savedState ?: mutableMapOf<String, Any?>(
             "version" to 1,
             "status" to "prepared",
         )
-        if (!state.containsKey("file_name")) {
-            state["file_name"] = fileNameGenerator()
-        }
         when (state["status"] as? String) {
-            "prepared", "creating", "created", "attaching", "complete" -> Unit
+            "prepared", "contact_writing", "contact_ready", "creating", "created", "attaching", "complete" -> Unit
             else -> throw MunicipalReviewNeededException(
                 "Unknown saved state; inspect the stored state before continuing."
             )
         }
-        if ((state["version"] as? Number)?.toInt() == 2) {
-            throw MunicipalReviewNeededException(
-                "The saved state belongs to a multi-photo submission; continue it with submitPhotos."
-            )
-        }
+        requireSchema(state, 1)
+        refuseUncertainContact(state)
         if (state["status"] == "creating") {
             throw MunicipalReviewNeededException(
                 "A previous case creation has an uncertain result. Check the municipal app; do not delete the state and resubmit."
@@ -121,7 +126,7 @@ class SubmissionStateMachine(
                 (state["case"] as? Map<String, Any?>) ?: emptyMap()
             )
         }
-        if (retryPhoto && state["status"] == "prepared") {
+        if (retryPhoto && state["status"] in listOf("prepared", "contact_ready")) {
             throw MunicipalInputException(
                 "No existing municipal case in the saved state. retryPhoto will not create one."
             )
@@ -131,26 +136,31 @@ class SubmissionStateMachine(
                 "The report exists but its photo was not confirmed. Use retryPhoto after checking the municipal app."
             )
         }
-        if (photoSha256 != null) {
-            val previous = state["photo_sha256"] as? String
-            if (previous != null && previous != photoSha256) {
-                throw MunicipalReviewNeededException("Outgoing photo differs from the saved submission.")
+        val actualDigest = io.github.reihlinstinct.reporter.intake.EncryptedPackage.sha256(jpeg)
+        if (photoSha256 != null && photoSha256 != actualDigest) {
+            throw MunicipalInputException("Photo bytes do not match their supplied digest.")
+        }
+        if (savedState == null) {
+            if (jpeg.isEmpty()) throw MunicipalInputException("A photo has no bytes.")
+            state["photo_sha256"] = actualDigest
+            state["text_sha256"] = submissionTextIdentity(contact, report)
+            state["file_name"] = fileNameGenerator()
+            state["contact_intent_version"] = 1
+        } else {
+            requireSafePrepared(state)
+            if (state["photo_sha256"] != actualDigest ||
+                state["text_sha256"] != submissionTextIdentity(contact, report) ||
+                (state["file_name"] as? String).isNullOrBlank()) {
+                throw MunicipalReviewNeededException("Saved photo or text identity is absent or differs. Preserve the journal for review.")
             }
-            state["photo_sha256"] = photoSha256
         }
         if (state["status"] == "prepared") {
             store.write(state)
         }
+        validateResumableReferences(state)
         val token = client.login()
-        if (state["status"] == "prepared") {
-            // The helper's contact dict carries the token into CreateCase.
-            contact["Token"] = token
-            val contactResponse = client.upsertContact(token, contact)
-            val contactId = contactResponse["ContactIdInCRM"] as? String
-            if (contactId.isNullOrEmpty()) {
-                throw MunicipalApiException("Contact registration returned no ID.")
-            }
-            contact["ContactIdInCRM"] = contactId
+        prepareContact(store, state, contact, token)
+        if (state["status"] == "contact_ready") {
             state["status"] = "creating"
             store.write(state)
             try {
@@ -208,7 +218,8 @@ class SubmissionStateMachine(
      * AddFileToCase per photo, in list order, against that same case.
      *
      * This path is NOT wired into the app's send flow: the single-photo
-     * submit() above remains the live route and behaves exactly as before.
+     * submit() above remains the live route. Both routes use the same strict
+     * schema admission and durable contact-write checkpoints.
      * The batch intake controller (issue #548) is the intended caller.
      *
      * The v1 refusal rules carry over, with per-photo granularity:
@@ -262,17 +273,17 @@ class SubmissionStateMachine(
         var completedToken: String? = null
         val result = store.withSubmissionLock {
         val contact: LinkedHashMap<String, Any?> = LinkedHashMap(contact)
-        val state: MutableMap<String, Any?> = store.read() ?: mutableMapOf<String, Any?>(
+        val savedState = store.read()
+        val state: MutableMap<String, Any?> = savedState ?: mutableMapOf<String, Any?>(
             "version" to 2,
             "status" to "prepared",
         )
-        if ((state["version"] as? Number)?.toInt() != 2) {
-            throw MunicipalReviewNeededException(
-                "The saved state belongs to a single-photo submission; continue it with submit."
-            )
-        }
+        requireSchema(state, 2)
+        refuseUncertainContact(state)
+        if (savedState != null) requireSafePrepared(state)
+        if (savedState == null) state["contact_intent_version"] = 1
         when (state["status"] as? String) {
-            "prepared", "creating", "created", "attaching", "complete" -> Unit
+            "prepared", "contact_writing", "contact_ready", "creating", "created", "attaching", "complete" -> Unit
             else -> throw MunicipalReviewNeededException(
                 "Unknown saved state; inspect the stored state before continuing."
             )
@@ -287,7 +298,7 @@ class SubmissionStateMachine(
         // report that must never reuse this case.
         val savedPhotos = state["photos"] as? List<*>
         if (savedPhotos == null) {
-            if (state["status"] != "prepared") {
+            if (savedState != null || state["status"] != "prepared") {
                 throw MunicipalReviewNeededException("Saved state lost its photo journal.")
             }
             val names = HashSet<String>()
@@ -329,7 +340,7 @@ class SubmissionStateMachine(
                 (state["case"] as? Map<String, Any?>) ?: emptyMap()
             )
         }
-        if (retryPhotos && state["status"] == "prepared") {
+        if (retryPhotos && state["status"] in listOf("prepared", "contact_ready")) {
             throw MunicipalInputException(
                 "No existing municipal case in the saved state. retryPhotos will not create one."
             )
@@ -343,15 +354,10 @@ class SubmissionStateMachine(
         if (state["status"] == "prepared") {
             store.write(state)
         }
+        validateResumableReferences(state)
         val token = client.login()
-        if (state["status"] == "prepared") {
-            contact["Token"] = token
-            val contactResponse = client.upsertContact(token, contact)
-            val contactId = contactResponse["ContactIdInCRM"] as? String
-            if (contactId.isNullOrEmpty()) {
-                throw MunicipalApiException("Contact registration returned no ID.")
-            }
-            contact["ContactIdInCRM"] = contactId
+        prepareContact(store, state, contact, token)
+        if (state["status"] == "contact_ready") {
             state["status"] = "creating"
             store.write(state)
             try {
@@ -412,6 +418,71 @@ class SubmissionStateMachine(
         }
         completedToken?.let { token -> runCatching { afterSuccessfulSubmission?.invoke(client, token) } }
         return result
+    }
+
+    private fun requireSchema(state: Map<String, Any?>, expected: Int) {
+        val version = state["version"]
+        val exact = when (version) {
+            is Byte -> version.toLong()
+            is Short -> version.toLong()
+            is Int -> version.toLong()
+            is Long -> version
+            else -> null
+        }
+        if (exact != expected.toLong()) {
+            throw MunicipalReviewNeededException("Unsupported journal schema. Preserve the saved state for review.")
+        }
+    }
+
+    private fun refuseUncertainContact(state: Map<String, Any?>) {
+        if (state["status"] == "contact_writing") {
+            throw MunicipalReviewNeededException("Contact registration result is uncertain. No automatic retry; preserve the journal.")
+        }
+    }
+
+    private fun requireSafePrepared(state: Map<String, Any?>) {
+        if (state["status"] in listOf("prepared", "contact_ready") && state["contact_intent_version"] != 1 &&
+            state["contact_intent_version"] != 1L) {
+            throw MunicipalReviewNeededException("Legacy prepared state cannot prove contact was never attempted. Preserve it for review.")
+        }
+    }
+
+    private fun validateResumableReferences(state: Map<String, Any?>) {
+        if (state["status"] == "contact_ready" && (state["contact_id"] as? String).isNullOrBlank()) {
+            throw MunicipalReviewNeededException("Saved contact identity is missing.")
+        }
+        if (state["status"] in listOf("created", "attaching")) {
+            val case = state["case"] as? Map<*, *>
+            if ((case?.get("CaseIdInCRM") as? String).isNullOrBlank() ||
+                (case?.get("WebCaseIdInCRM") as? String).isNullOrBlank()) {
+                throw MunicipalReviewNeededException("Saved state lost the case reference.")
+            }
+        }
+    }
+
+    private fun prepareContact(
+        store: SubmissionStateStore, state: MutableMap<String, Any?>,
+        contact: LinkedHashMap<String, Any?>, token: String,
+    ) {
+        contact["Token"] = token
+        if (state["status"] == "prepared") {
+            state["status"] = "contact_writing"
+            store.write(state)
+            try {
+                val id = client.upsertContact(token, contact)["ContactIdInCRM"] as? String
+                if (id.isNullOrBlank()) throw MunicipalApiException("Contact registration returned no ID.")
+                state["contact_id"] = id
+                state["status"] = "contact_ready"
+                store.write(state)
+            } catch (_: Exception) {
+                throw MunicipalReviewNeededException("Contact registration or its persistence is uncertain. No automatic retry.")
+            }
+        }
+        if (state["status"] == "contact_ready") {
+            val id = state["contact_id"] as? String
+            if (id.isNullOrBlank()) throw MunicipalReviewNeededException("Saved contact identity is missing.")
+            contact["ContactIdInCRM"] = id
+        }
     }
 
     private fun isJpeg(b: ByteArray): Boolean =

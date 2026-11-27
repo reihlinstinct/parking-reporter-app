@@ -6,6 +6,7 @@ on:
       - 'scripts/dependency_cache_size.py'
       - 'scripts/test_dependency_caches.py'
       - 'app/src/main/java/io/github/reihlinstinct/reporter/municipal/**'
+      - 'app/src/main/resources/municipal/**'
       - 'app/src/main/java/io/github/reihlinstinct/reporter/core/**'
       - 'app/src/test/java/io/github/reihlinstinct/reporter/municipal/**'
       - 'app/src/test/java/io/github/reihlinstinct/reporter/core/PlateDetectTest.kt'
@@ -25,9 +26,18 @@ on:
       - 'scripts/approved_case_batch.py'
       - 'scripts/approved_batch*'
       - 'scripts/test_approved_batch*'
+      - 'scripts/approved_report_batch.py'
+      - 'scripts/shared_original_claim.py'
+      - 'scripts/test_approved_report_batch.py'
+      - 'scripts/build_report_batch_package.py'
+      - 'scripts/test_build_report_batch_package.py'
       - '.github/workflows/approved-case-batch.yml'
       - 'scripts/test_approved_case_batch.py'
       - 'scripts/submission_branch.py'
+      - 'scripts/source_diagnostics.py'
+      - 'scripts/test_source_diagnostics.py'
+      - 'scripts/approved_report_preflight.py'
+      - 'scripts/test_approved_report_preflight.py'
       - 'scripts/approved_report.py'
       - 'scripts/test_approved_report.py'
       - 'scripts/test_submission_branch.py'
@@ -69,7 +79,11 @@ jobs:
           sh scripts/verify_bridge_wrapper.sh
           sh gradlew -p api-bridge --no-daemon --dependency-verification strict --info test writeBatchBridgeClasspath
           python3 scripts/test_submission_branch.py
+          python3 scripts/test_source_diagnostics.py
           python3 scripts/test_approved_report.py
+          python3 scripts/test_approved_report_batch.py
+          python3 scripts/test_build_report_batch_package.py
+          python3 scripts/test_approved_report_preflight.py
           python3 scripts/test_cable_hazard.py
           python3 scripts/test_abandoned_bicycle.py
           python3 scripts/test_two_car_ci.py

@@ -1,6 +1,7 @@
 package io.github.reihlinstinct.reporter
 
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -44,6 +45,35 @@ class ReviewAddressTest {
         compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().assertIsNotEnabled()
         val out = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "address-unavailable-disabled.png")
         out.outputStream().use { compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun frenchRegionalLookupCopyIsVisibleWithoutInstalledOnlyClaims() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val catalog = io.github.reihlinstinct.reporter.i18n.AppCatalog.get(context)
+        val french = catalog.languages.single { it.nativeName == "Français" }
+        val labels = io.github.reihlinstinct.reporter.i18n.Strings(catalog, french.code)
+        val note = labels.t("review.location.offline_note")
+        val failed = labels.t("review.location.lookup_failed")
+        org.junit.Assert.assertTrue(note.contains("Internet") && note.contains("cache"))
+        org.junit.Assert.assertTrue(failed.contains("connexion"))
+        org.junit.Assert.assertFalse(note.contains("install") || failed.contains("install"))
+        val initial = draft().copy(
+            evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent {
+            io.github.reihlinstinct.reporter.i18n.ProvideStrings(catalog, french) {
+                AppTheme { ReviewScreen(initial, null, {}, {}, addressDataAvailable = false,
+                    topicSnapshot = syntheticCityTopics(), topicsAvailable = true) }
+            }
+        }
+        compose.onNodeWithText(labels.t("review.location.lookup_failed"))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(labels.t("review.location.offline_note")).assertIsDisplayed()
+        val out = File(context.filesDir, "french-regional-address-copy-synthetic.png")
+        out.outputStream().use {
+            compose.onRoot().captureToImage().asAndroidBitmap()
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
     }
 
     @Test fun failedLookupDisablesUntilInputChanges() {

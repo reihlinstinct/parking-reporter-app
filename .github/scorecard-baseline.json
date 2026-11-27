@@ -72,6 +72,14 @@
       "evidence": "statuses: write",
       "issue": "https://github.com/reihlinstinct/parking-reporter-app/issues/518",
       "reason": "Owner approved 2026-11-16: one trusted-base review-verifier job writes an exact-head status; no PR code checkout, no content changes. Auto-merge remains disabled pending separate proof and approval."
+    },
+    {
+      "path": ".github/workflows/readme-dashboard.yml",
+      "rule": "job-write",
+      "scope": "publish",
+      "evidence": "contents: write",
+      "issue": "https://github.com/reihlinstinct/parking-reporter-app/issues/768",
+      "reason": "Automatic README metrics publication: exact publish job only; Python writes metrics.json/dashboard.svg and updates dashboard-assets, never main. Token is repository-wide, not branch-scoped. Trusted-main/event and destination regression checks apply; see docs/README_METRICS_WRITES.md. No PAT or security-setting change."
     }
   ]
 }

@@ -15,7 +15,7 @@ class ApiVpnProbeTest(unittest.TestCase):
     def test_workflow_remains_disabled_login_only_and_cleans_up(self):
         text = (ROOT / '.github/workflows/api-vpn-login-proof.yml').read_text()
         for required in ('if: ${{ false }}', 'test "$GITHUB_REF" = refs/heads/main',
-                         'environment: m0-trial-submit', 'group: live-emulator-e2e',
+                         'environment: city-login-diagnostic', 'group: live-emulator-e2e',
                          'cancel-in-progress: false', 'persist-credentials: false',
                          'API_VPN_LOGIN_IS_NOT_CREATE_OR_ATTACHMENT_PROOF',
                          'if: always()', 'sudo python3 trial/l2tp.py down'):
@@ -24,10 +24,14 @@ class ApiVpnProbeTest(unittest.TestCase):
                           'BATCH_BRIDGE_AUTHORIZED', 'curl ', 'upload-artifact', 'continue-on-error',
                           'contents: write', 'httpbin'):
             self.assertNotIn(forbidden, text)
-        self.assertLess(text.index('writeBatchBridgeClasspath'), text.index('secrets.VPN_L2TP'))
-        self.assertLess(text.index('trial/l2tp.py up-bounded'), text.index('secrets.J106_APP_PASSWORD'))
+        self.assertLess(text.index('writeBatchBridgeClasspath'), text.index('secrets.LOGIN_DIAG_VPN_L2TP'))
+        self.assertLess(text.index('trial/l2tp.py up-bounded'), text.index('secrets.LOGIN_DIAG_J106_APP_PASSWORD'))
         self.assertEqual(2, text.count('verify_municipal_routes()'))
         self.assertEqual(1, text.count('java -cp'))
+        self.assertIn('python3 scripts/vpn_login_admission.py', text)
+        self.assertNotIn('secrets.J106_', text)
+        self.assertNotIn('secrets.VPN_L2TP_', text)
+        self.assertLess(text.index('vpn_login_admission.py'), text.index('actions/setup-java'))
 
     def test_actual_route_check_refuses_non_vpn_before_any_http(self):
         # Public resolver addresses are synthetic route arguments, no requests made.

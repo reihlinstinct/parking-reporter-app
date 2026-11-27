@@ -3,7 +3,8 @@
 instrumentation raw output (-r), unittest -v text, JaCoCo XML.
 
 Counts first, then failed and skipped with reasons, then a nested
-collapsible per-test list. --check exits 1 on failures or zero tests.
+collapsible per-test list. --check exits 1 on failures, zero tests, or an instrumentation
+run that did not reach its own terminal record (crash, kill, missing tests).
 """
 import argparse, glob, html, os, re, sys, math
 import xml.etree.ElementTree as ET
@@ -87,6 +88,41 @@ def load_instrumentation(path):
                     cases.append(Case(current['class'], current['test'], 0, 'failed', detail=current.get('stack') or current.get('stream') or 'no detail recorded'))
                 current = None
     return cases
+
+def instrumentation_problems(path, finished):
+    """Reasons a raw `am instrument -r` output is NOT a complete run, however many tests passed before it stopped.
+
+    A system crash or a killed process prints a result block such as `shortMsg=Process crashed.` and
+    `INSTRUMENTATION_CODE: 0`, with passing tests above it. A finished run ends with `INSTRUMENTATION_CODE: -1`.
+    Tests that failed are reported by the cases themselves; this only checks that the run reached its own end.
+    """
+    problems, started, expected, final_code, crash = [], None, 0, None, []
+    for line in open(path, encoding='utf-8', errors='replace'):
+        line = line.rstrip('\n')
+        if line.startswith('INSTRUMENTATION_STATUS: numtests='):
+            try:
+                expected = max(expected, int(line.split('=', 1)[1]))
+            except ValueError:
+                pass
+        elif line.startswith('INSTRUMENTATION_STATUS: class='):
+            started = line.split('=', 1)[1]
+        elif line.startswith('INSTRUMENTATION_ABORTED:'):
+            crash.append(line.strip())
+        elif line.startswith('INSTRUMENTATION_RESULT: shortMsg=') or line.startswith('INSTRUMENTATION_RESULT: longMsg='):
+            crash.append(line.split(':', 1)[1].strip())
+        elif line.startswith('INSTRUMENTATION_CODE:'):
+            try:
+                final_code = int(line.split(':', 1)[1].strip())
+            except ValueError:
+                final_code = None
+    if final_code != -1:
+        problems.append('no terminal INSTRUMENTATION_CODE: -1 (the instrumentation did not finish)' if final_code is None
+                        else f'terminal INSTRUMENTATION_CODE is {final_code}, not -1')
+    if crash:
+        problems.append('instrumentation reported ' + '; '.join(crash[:2]))
+    if expected and finished < expected:
+        problems.append(f'only {finished} of {expected} tests finished')
+    return problems
 
 UNITTEST_LINE = re.compile(r'^(\S+)\s+\(([^)]+)\)\s+\.\.\.\s+(ok|FAIL|ERROR|skipped\s+.*|expected failure|unexpected success)\s*$')
 
@@ -207,9 +243,12 @@ def main():
     cases = []
     for pattern in args.junit:
         cases += load_junit(pattern)
+    incomplete = []
     for path in args.instrumentation:
         if os.path.isfile(path):
-            cases += load_instrumentation(path)
+            loaded = load_instrumentation(path)
+            cases += loaded
+            incomplete += [f'{path}: {why}' for why in instrumentation_problems(path, len(loaded))]
     for path in args.unittest:
         if os.path.isfile(path):
             cases += load_unittest(path)
@@ -217,12 +256,17 @@ def main():
     for pattern in args.jacoco:
         coverage = load_jacoco(pattern) or coverage
     summary = render(args.title, cases, coverage, bool(args.jacoco))
+    if incomplete:
+        summary += '\n### Incomplete instrumentation run\n\n' + '\n'.join(f'- {esc(item)}' for item in incomplete) + '\n'
     target = os.environ.get('GITHUB_STEP_SUMMARY')
     if target:
         with open(target, 'a', encoding='utf-8') as handle:
             handle.write(summary)
     else:
         sys.stdout.write(summary)
+    if args.check and incomplete:
+        print('test_summary: incomplete instrumentation run: ' + ' | '.join(incomplete), file=sys.stderr)
+        return 1
     if args.check and (not cases or any(c.status == 'failed' for c in cases)):
         print(f'test_summary: gate failed ({len(cases)} tests, {sum(1 for c in cases if c.status=="failed")} failed)', file=sys.stderr)
         return 1

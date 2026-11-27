@@ -7,6 +7,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.room.Room
@@ -104,6 +108,66 @@ class FullFlowE2eTest {
                     municipalClientFactory = factory,
                     streetDirectoryLoader = { syntheticStreetDirectory() })
             }
+        }
+    }
+
+    @Test fun freshSharedPhotoSidewalkPickerSavesAutomaticDescriptionWithoutTypingText() {
+        claimSyntheticPhoto()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.databaseBuilder(context, ReportDatabase::class.java, "report-ledger.db").build()
+        val clientCreations = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            // Only retained synthetic photo bytes enter the real shell. No ready draft or
+            // template result is injected, and no municipal client may be constructed.
+            launchFlow(ReporterSettings("Synthetic", "Reporter", "+12025550123", "000000018", "synthetic@example.com")) { _ ->
+                clientCreations.incrementAndGet()
+                error("Template-only test must not construct a municipal client")
+            }
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithText("בדיקת הדיווח").fetchSemanticsNodes().isNotEmpty() ||
+                    compose.onAllNodesWithText("נמצא מיקום בתמונה").fetchSemanticsNodes().isNotEmpty()
+            }
+            if (compose.onAllNodesWithText("נמצא מיקום בתמונה").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText("השתמש במיקום").performClick()
+            }
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithText("בדיקת הדיווח").fetchSemanticsNodes().isNotEmpty()
+            }
+            if (compose.onAllNodesWithText("למצוא רחוב ומספר בית?").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithText("לא עכשיו").performClick()
+            }
+            compose.onNodeWithText("בחר נושא מהעירייה").performScrollTo().performClick()
+            compose.onNodeWithTag("picker-search-input").performTextReplacement("1145")
+            val topic = syntheticCityTopics().topics.single { it.code == "1145" }
+            compose.onNodeWithText(topic.name, useUnmergedTree = true).performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("אבקש לשלוח פקח", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            // Supplying a plate through the real field must update the untouched template.
+            // The description field is never typed into, including by FlowDriver.
+            compose.onNodeWithText("ערוך").performScrollTo().performClick()
+            compose.onNodeWithText("מספר לוחית (ספרות בלבד)").performScrollTo()
+                .performTextReplacement("1234567")
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("חונה על המדרכה", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText("הטקסט המדויק לבדיקה").performScrollTo()
+            FlowDriver(compose).screenshot("template-fresh-shell-synthetic.png")
+            compose.onNodeWithText("שמור טיוטה").performScrollTo()
+                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithText("נשמר מקומית, לא נשלח").fetchSemanticsNodes().isNotEmpty()
+            }
+            val row = requireNotNull(runBlocking { db.reports().findPhoto(requireNotNull(ownedPhotoHash)) })
+            val saved = io.github.reihlinstinct.reporter.ledger.DraftCodec.decode(row.draftJson)
+            assertEquals("municipal:1145", saved.subject)
+            assertEquals("1234567", saved.plate)
+            assertTrue(saved.exactHebrewText.contains("חונה על המדרכה"))
+            assertTrue(saved.exactHebrewText.contains("אבקש לשלוח פקח"))
+            assertEquals(0, clientCreations.get())
+        } finally {
+            db.close()
+            cleanOwnedState()
         }
     }
 

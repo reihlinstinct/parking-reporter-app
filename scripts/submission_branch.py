@@ -5,10 +5,12 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 import urllib.request
 from datetime import datetime, timezone
 
 from live_batch_input import need
+import source_diagnostics as diagnostics
 from supervised_api_trial import PrivateTrialClaim, encrypt_record
 from two_car_ci import execute, validate_package
 
@@ -70,7 +72,13 @@ def pin_inputs(env, now=None):
     return pin
 
 
-def source_guard(env, read=github_read):
+def source_guard(env, read=github_read, wait=0, sleep=None):
+    """`wait` bounds a re-read of the whole guard while ONLY unfinished checks remain; 0 never waits."""
+    return diagnostics.guard_with_wait(lambda: _source_guard_once(env, read), wait,
+                                       sleep or time.sleep)
+
+
+def _source_guard_once(env, read):
     pin = pin_inputs(env)
     approved_source = env.get('SUBMISSION_SOURCE_SHA', '')
     policy = env.get('SUBMISSION_SOURCE_POLICY', 'current')
@@ -118,8 +126,7 @@ def source_guard(env, read=github_read):
     rows = [c for c in rows if c.get('name') not in {'submission-source', 'submit-one'}]
     names = {c['name'] for c in rows}
     need(REQUIRED_CHECKS <= names, 'source technical checks missing')
-    need(all(c.get('status') == 'completed' and c.get('conclusion') in GOOD for c in rows),
-         'source technical CI is not green')
+    diagnostics.check_green(rows, 'source technical CI is not green')
     return pin
 
 
@@ -137,17 +144,22 @@ def main():
     env = os.environ
     if sys.argv[1:] == ['--source-only']:
         try:
-            source_guard(env)
+            source_guard(env, wait=diagnostics.wait_from_env(env, 90))
             print('SUBMISSION_SOURCE_VERIFIED')
             return 0
-        except BaseException:
-            print('SUBMISSION_SOURCE_REFUSED')
+        except BaseException as error:
+            print('SUBMISSION_SOURCE_REFUSED ' + diagnostics.reason(error))
             return 1
     root = Path('/tmp/supervised-api-trial')
     api = None
     try:
         need(not sys.argv[1:], 'unsupported arguments')
-        pin = source_guard(env)
+        try:
+            pin = source_guard(env, wait=diagnostics.wait_from_env(env, 90))
+        except BaseException as error:
+            # Before any private staging: a fixed public reason for the early refusal.
+            print('SUBMISSION_SOURCE_REFUSED ' + diagnostics.reason(error))
+            raise
         os.umask(0o077)
         root.mkdir(mode=0o700, exist_ok=False)
         from fetch_live_batch import stage

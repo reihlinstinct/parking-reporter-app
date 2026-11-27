@@ -17,6 +17,7 @@ if args[:3]==['shell','am','instrument']:
   print('INSTRUMENTATION_STATUS: class=synthetic.DiagnosticTest')
   print('INSTRUMENTATION_STATUS: test=syntheticCase')
   print('INSTRUMENTATION_STATUS_CODE: '+('-2' if os.environ.get('FAIL')=='1' else '0'))
+  print('INSTRUMENTATION_CODE: -1')  # a finished run always ends with the terminal record the summary gate requires
  sys.exit(int(os.environ.get('RC','0')))
 elif args and args[0]=='logcat':
  if '-d' in args and os.environ.get('NO_TRACE')!='1':print('API29_MEMORY synthetic metadata')

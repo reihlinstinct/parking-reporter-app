@@ -13,7 +13,14 @@ object PassportSubmission {
         MunicipalPayloads.normalizePhone(phone).matches(Regex("05[0-9]{8}"))
     } catch (_: Exception) { false }
     private val disclosurePrefixes = listOf("הדיווח נשלח על ידי בעל/ת דרכון שמספרו ", "מספר הטלפון של המדווח/ת ליצירת קשר הוא ")
-    private fun isDisclosureLine(line: String): Boolean = disclosurePrefixes.any { prefix -> line.dropWhile { it.isWhitespace() || Character.getType(it) == Character.FORMAT.toInt() }.startsWith(prefix) }
+    private fun isLeadingInvisible(ch: Char): Boolean =
+        ch.isWhitespace() || Character.getType(ch) == Character.FORMAT.toInt()
+    private fun stripLeadingInvisibles(line: String): String =
+        line.dropWhile(::isLeadingInvisible)
+    private fun hasLeadingBidiControl(line: String): Boolean =
+        line.takeWhile(::isLeadingInvisible).any { it in '\u202a'..'\u202e' }
+    private fun isDisclosureLine(line: String): Boolean =
+        disclosurePrefixes.any { prefix -> stripLeadingInvisibles(line).startsWith(prefix) }
     fun reconcileDisclosure(text: String, settings: ReporterSettings): String {
         require(validProfile(settings))
         val base = text.lines().filterNot(::isDisclosureLine).joinToString("\n").trimEnd()
@@ -48,7 +55,10 @@ object PassportSubmission {
     fun hasReviewedDisclosure(text: String, settings: ReporterSettings): Boolean =
         validProfile(settings) && run {
             val expected = disclosure(settings).lines().filter { it.isNotEmpty() }
-            val actual = text.lines().filter(::isDisclosureLine)
-            actual.size == expected.size && actual.toSet() == expected.toSet()
+            // Detection stays broad so reconciliation also removes hidden stale lines.
+            val recognized = text.lines().filter(::isDisclosureLine)
+            val actual = recognized.map(::stripLeadingInvisibles)
+            recognized.none(::hasLeadingBidiControl) &&
+                actual.size == expected.size && actual.toSet() == expected.toSet()
         }
 }

@@ -66,11 +66,13 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     var plates by remember(initial.evidence.stableId) { mutableStateOf<List<String>>(restored?.plates.orEmpty()) }
     var sidewalkScore by remember(initial.evidence.stableId) { mutableStateOf<Float?>(null) }
     LaunchedEffect(initial.evidence.stableId, image) {
-        val scorer = sidewalkScorer
-        if (scorer != null && image != null) {
-            sidewalkScore = try { scorer(image.asAndroidBitmap()) }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { null }
+        withContext(Dispatchers.Main) {
+            val scorer = sidewalkScorer
+            if (scorer != null && image != null) {
+                sidewalkScore = try { scorer(image.asAndroidBitmap()) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { null }
+            }
         }
     }
     // Issue #210: the engine is a Settings-only preference (default Google ML Kit); the review screen has no selector.
@@ -199,9 +201,9 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     fun confirmPendingEvidence() {
         draft = foldedDraft()
     }
-    suspend fun findAddress() {
-        val lat = latitude.toDoubleOrNull() ?: return
-        val lon = longitude.toDoubleOrNull() ?: return
+    suspend fun findAddress() = withContext(Dispatchers.Main) {
+        val lat = latitude.toDoubleOrNull() ?: return@withContext
+        val lon = longitude.toDoubleOrNull() ?: return@withContext
         geocoding = true
         try {
             suggestions = withContext(Dispatchers.IO) {

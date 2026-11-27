@@ -285,6 +285,14 @@
       "am": "በመሣሪያው ላይ ተቀምጧል፣ አልተላከም",
       "fr": "Enregistré sur cet appareil, non envoyé"
     },
+    "shell.status.busy": {
+      "he": "פעולה אחרת מתבצעת, יש לנסות שוב בעוד רגע",
+      "en": "Another action is in progress; try again in a moment",
+      "ar": "هناك إجراء آخر قيد التنفيذ؛ حاول مرة أخرى بعد لحظة",
+      "ru": "Выполняется другое действие; повторите попытку через мгновение",
+      "am": "ሌላ እርምጃ በሂደት ላይ ነው፤ ትንሽ በኋላ እንደገና ይሞክሩ",
+      "fr": "Une autre action est en cours ; réessayez dans un instant"
+    },
     "shell.status.draft_save_failed": {
       "he": "שמירה נכשלה, לא בוצעה שליחה",
       "en": "Saving failed, nothing was sent",
@@ -1915,7 +1923,7 @@
       "ar": "يستخدم البحث بيانات العناوين الإقليمية من الإنترنت أو الذاكرة المؤقتة. لا يستخدم موقع الجهاز ولا يغيّر الصورة.",
       "ru": "Поиск использует адреса районов из интернета или кэша. Местоположение устройства не используется, фото не меняется.",
       "am": "ፍለጋው ከበይነመረብ ወይም ከመሸጎጫ የክልል አድራሻ ውሂብን ይጠቀማል። የመሣሪያውን አካባቢ አይጠቀምም እና ፎቶውን አይቀይርም።",
-      "fr": "La recherche utilise les données d'adresses installées sur cet appareil. Elle n'utilise pas la position de l'appareil et ne modifie pas la photo."
+      "fr": "La recherche utilise les données d'adresses régionales provenant d'Internet ou du cache. Elle n'utilise pas la position de l'appareil et ne modifie pas la photo."
     },
     "review.location.find_address": {
       "he": "חפש כתובת מדויקת",
@@ -1971,7 +1979,7 @@
       "ar": "لم يُعثر على عنوان فريد أو أن بيانات المنطقة غير متاحة. تحقّق من الاتصال والشارع ورقم المنزل. لا تخمّن الموقع.",
       "ru": "Однозначный адрес не найден или данные района недоступны. Проверьте подключение, улицу и номер дома. Не угадывайте местоположение.",
       "am": "አንድ ብቸኛ አድራሻ አልተገኘም ወይም የክልሉ ውሂብ አይገኝም። ግንኙነቱን፣ መንገዱን እና የቤቱን ቁጥር ያረጋግጡ። አካባቢ አይገምቱ።",
-      "fr": "Aucune adresse unique n'a été trouvée, ou les données d'adresses ne sont pas installées. Vérifiez la rue et le numéro. Ne devinez pas un lieu."
+      "fr": "Aucune adresse unique n'a été trouvée, ou les données régionales sont indisponibles. Vérifiez la connexion, la rue et le numéro. Ne devinez pas un lieu."
     },
     "review.location.gps_button": {
       "he": "השתמש במיקום הנוכחי שלי",
@@ -2956,6 +2964,14 @@
       "ru": "Фото добавлены, проверьте обращение снова перед отправкой",
       "am": "ፎቶዎች ተጨምረዋል፣ ከመላክዎ በፊት ሪፖርቱን እንደገና ይመልከቱ",
       "fr": "Photos ajoutées ; relisez le signalement avant l'envoi"
+    },
+    "shell.photos.not_added_retry": {
+      "he": "התמונות לא נוספו, יש לנסות שוב",
+      "en": "The photos were not added; try again",
+      "ar": "لم تُضف الصور؛ حاول مرة أخرى",
+      "ru": "Фотографии не добавлены; попробуйте ещё раз",
+      "am": "ፎቶዎች አልተጨመሩም፤ እንደገና ይሞክሩ",
+      "fr": "Les photos n'ont pas été ajoutées ; réessayez"
     },
     "shell.photos.removed": {
       "he": "התמונה הוסרה, יש לבדוק את הפנייה מחדש לפני שליחה",

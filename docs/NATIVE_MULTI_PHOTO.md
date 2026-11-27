@@ -2,12 +2,20 @@
 
 ## Status
 
-The first slice is an inactive, pure `DraftPhotoSet` model with synthetic tests.
-It is not connected to capture, gallery, Room, review or municipal submission.
-It does not make the installed app support multiple photos or gallery multi-selection.
-The existing single-photo route is unchanged.
+The local draft path is connected to additional CameraX capture, gallery selection,
+review previews and revision-checked Room persistence. `AppShell` binds each result
+to the originating draft, preserves original bytes, and refuses stale results after
+a draft switch. Secondary-photo additions/removals invalidate prior review. The
+primary photo cannot be removed through the secondary strip.
 
-## Intended behavior
+Municipal multi-photo sending is not wired. `submitReport` refuses a report with
+`extraPhotos` before any network submission; it does not silently send only the
+primary photo. Single-photo submission remains a separate guarded path. The CI
+encrypted-package sender is also separate from this Android UI path. Emulator
+camera/gallery tests do not establish physical-device validation or municipal
+attachment delivery.
+
+## Intended behavior and remaining sender scope
 
 - Add another camera photo or select several gallery photos at once for the current draft.
 - Keep the current wording, category, location and report identity. Never group different reports by time, capture order or nearby location.
@@ -31,7 +39,11 @@ identities refuse. This is a commitment, not evidence of actual bytes or human
 approval. The eventual sender must independently recompute the bytes and match
 the final reviewed binding.
 
-## Remaining integration, do not skip
+## Historical integration checklist, recheck before sender activation
+
+Local ownership and review integrations below now exist. This original checklist
+is retained as design context, not a claim that all local steps remain unimplemented.
+The municipal sender and physical-device qualification remain separate gates.
 
 1. Persist photo ownership atomically, including duplicate protection across drafts
    and legacy single-photo rows. The current production `ReportDatabase` is schema1

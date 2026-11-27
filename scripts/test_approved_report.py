@@ -74,6 +74,33 @@ class Ports:
 
 
 class ApprovedReportTests(unittest.TestCase):
+    def test_local_five_photo_cap(self):
+        # User 2026-11-22: five photos per report including the primary, our
+        # local cap to bound city load, not a verified municipal maximum.
+        import io, zipfile, tempfile, os
+        def package(count):
+            manifest, pin, entries = fixture(count=count)
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, 'w') as z:
+                for name, data in entries.items():
+                    z.writestr(name, data)
+            fd, path = tempfile.mkstemp(suffix='.zip')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(buffer.getvalue())
+            return manifest, pin, path
+        manifest, pin, path = package(5)
+        try:
+            actual, photos = a.validate_package(path, pin)
+            self.assertEqual(len(photos), 5)
+        finally:
+            os.unlink(path)
+        _, pin, path = package(6)
+        try:
+            with self.assertRaises(ValueError):
+                a.validate_package(path, pin)
+        finally:
+            os.unlink(path)
+
     def test_arbitrary_category_is_data_and_both_photos_bind(self):
         for category in ['1280', '1145', '7654321', '987654321012']:
             manifest, pin, entries = fixture(category=category)
@@ -184,7 +211,7 @@ class ApprovedReportTests(unittest.TestCase):
 
     def test_write_count_is_linear_in_photo_count(self):
         counts=[]
-        for n in [1,2,5,10,20]:
+        for n in [1,2,3,4,5]:  # local five-photo cap bounds the admitted range
             manifest,_,_=fixture(n);ports=Ports()
             a.execute(manifest,ports.claim,ports,ports.guard,'synthetic-run')
             counts.append(ports.saves)
