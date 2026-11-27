@@ -23,12 +23,12 @@ from approved_case_batch import run
 from supervised_api_trial import PrivateTrialClaim, encrypt_record, take_bridge_identity
 
 
-def pin_inputs(env, now=None):
+def pin_inputs(env, now=None, *, expected_ref='refs/heads/main'):
     now = now or datetime.now(timezone.utc)
     need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
          'batch repository refused')
     need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1' and
-         env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
+         env.get('GITHUB_REF') == expected_ref, 'new exact-ref batch dispatch required')
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
     need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE'} and
@@ -249,11 +249,12 @@ def run_general_preserving_receipts(root, manifests, adapter, claim_factory, rec
         (Path(root)/'result.json.enc').write_bytes(encrypt_record({'reports': done}, password))
 
 
-def main():
+def main(*, source_check=None, issue_package_check=None):
     env = os.environ
+    source_check = source_check or source_guard
     if sys.argv[1:] == ['--source-only']:
         try:
-            source_guard(env, wait=diagnostics.wait_from_env(env, 90)); print('APPROVED_BATCH_SOURCE_VERIFIED'); return 0
+            source_check(env, wait=diagnostics.wait_from_env(env, 90)); print('APPROVED_BATCH_SOURCE_VERIFIED'); return 0
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error)); return 1
     root = Path('/tmp/approved-case-batch')
@@ -262,7 +263,7 @@ def main():
         need(not sys.argv[1:], 'batch arguments refused')
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
         try:
-            source_guard(env, wait=diagnostics.wait_from_env(env, 90))
+            source_check(env, wait=diagnostics.wait_from_env(env, 90))
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
             raise
@@ -279,6 +280,8 @@ def main():
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
             manifests,outgoing,trials,photo_oids,issue_approvals=validate_issue_package(root/'input.zip')
+            if issue_package_check is not None:
+                issue_package_check(manifests, issue_approvals)
             stage_issue_photos(root,manifests,outgoing)
         elif general:
             # General route: any known numeric category, one or more photos per case.
@@ -304,7 +307,7 @@ def main():
         from trial.l2tp import verify_municipal_routes
 
         def guard():
-            admission_guard(lambda: source_guard(env), verify_municipal_routes)
+            admission_guard(lambda: source_check(env), verify_municipal_routes)
 
         def reconcile_current(approved):
             # No prior claim has been created yet. Freshness is checked again

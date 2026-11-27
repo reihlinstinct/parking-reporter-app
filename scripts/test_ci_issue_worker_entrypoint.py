@@ -24,6 +24,8 @@ class EntryTests(unittest.TestCase):
  def test_archive_extra_authenticated_photo_fetched_before_scanning(self):
   self.exercise('extra-photo')
  def exercise(self,mode):
+  carrier=mode.startswith('carrier-')
+  if carrier:mode=mode.removeprefix('carrier-')
   old_umask=os.umask(0o077)
   self.addCleanup(os.umask,old_umask)
   with tempfile.TemporaryDirectory() as td:
@@ -55,6 +57,7 @@ class EntryTests(unittest.TestCase):
    snap=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
    oids={hashlib.sha256(data).hexdigest():hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest() for name,data in files.items() if name.startswith(('originals/','photos/'))}
    manifests=[m,copy.deepcopy(m)];manifests[1]['report']['reportId']='synthetic-second'
+   if carrier:manifests=manifests[:1]
    approvals=[];pins=[];entries={}
    for i,manifest in enumerate(manifests):
     a=bind(manifest,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id=f'synthetic-{i}')
@@ -121,7 +124,11 @@ class EntryTests(unittest.TestCase):
      return real_history(*args)
    env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
    with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    if mode=='multi-fail':
+    if carrier:
+     from submission_issue_carrier import issue_package_check
+     result_code=worker.main(source_check=worker.source_guard,issue_package_check=issue_package_check)
+     self.assertEqual(1 if mode=='multi-fail' else 0,result_code)
+    elif mode=='multi-fail':
      self.assertEqual(1,worker.main())
     else:self.assertEqual(0,worker.main())
    from approved_batch_history import decrypt_claim
@@ -137,6 +144,8 @@ class EntryTests(unittest.TestCase):
     self.assertEqual('attaching',journal['state']);self.assertEqual('attached',journal['photos'][0]['state'])
     self.assertEqual('synthetic-1',journal['case']['WebCaseIdInCRM'])
     return
+   if carrier:
+    self.assertEqual(1,len(result['reports']));self.assertEqual(['preflight','create','attach','attach','close'],events);return
    self.assertEqual(2,len(result['reports']));self.assertTrue(all(r['state']=='complete' for r in result['reports']))
    self.assertEqual(['preflight','create','attach','attach','create','attach','attach','close'] if mode=='multi' else ['preflight','create','attach','create','attach','close'],events)
 
