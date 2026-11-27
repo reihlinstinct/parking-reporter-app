@@ -39,7 +39,7 @@ class ProbeTests(unittest.TestCase):
   text=(Path(__file__).resolve().parents[1]/'.github/workflows/diagnose-batch-input.yml').read_text()
   for absent in ['REPORTER_','J106_','VPN_','contents: write','issues: write','approved_batch_worker.py']:
    self.assertNotIn(absent,text)
-  self.assertIn("github.ref == 'refs/heads/diagnostic/saved-input-20261127'",text)
+  self.assertIn("github.ref == 'refs/heads/submission/input-diagnostic-20261127'",text)
   self.assertIn("environment: submission-no-review",text)
 
 if __name__=='__main__':unittest.main()

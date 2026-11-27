@@ -18,6 +18,8 @@ class DiagnosticTests(unittest.TestCase):
   self.head=dict(self.base,**{p:('100644','blob','f'*40)for p in d.ALLOWED})
   self.rows=[dict(name=n,status='completed',conclusion='success')for n in s.worker.REQUIRED_CHECKS]
  def read(self,path,env):
+  if path == '/environments/submission-no-review':return dict(deployment_branch_policy=dict(protected_branches=False,custom_branch_policies=True),protection_rules=[dict(type='branch_policy')])
+  if path.startswith('/environments/submission-no-review/deployment-branch-policies'):return dict(total_count=1,branch_policies=[dict(type='branch',name='submission/*')])
   if path.startswith('/git/ref/'):return dict(object=dict(sha=self.env['GITHUB_SHA']))
   if path.startswith('/compare/'):return dict(status='ahead',behind_by=0,merge_base_commit=dict(sha=d.BASE))
   if path.startswith('/git/trees/'):
@@ -53,6 +55,21 @@ class DiagnosticTests(unittest.TestCase):
  def test_saved_source_denial_propagates(self):
   with patch.object(s,'guard',side_effect=ValueError('synthetic')):
    with self.assertRaises(ValueError):d.guard(self.env,self.read)
+ def test_environment_actual_branch_policy_required(self):
+  config=dict(deployment_branch_policy=dict(protected_branches=False,custom_branch_policies=True),protection_rules=[dict(type='branch_policy')])
+  for rows in [[],[dict(type='branch',name='main')],[dict(type='tag',name=d.BRANCH)],
+               [dict(type='branch',name='diagnostic/*')]]:
+   with self.subTest(rows=rows),self.assertRaises(ValueError):
+    d.environment_eligible(self.env,lambda path,env: config if path.endswith('submission-no-review') else dict(total_count=len(rows),branch_policies=rows))
+  with self.assertRaises(ValueError):
+   d.environment_eligible(self.env,lambda path,env: config if path.endswith('submission-no-review') else dict(total_count=2,branch_policies=[dict(type='branch',name='submission/*')]))
+  with self.assertRaises(ValueError):
+   d.environment_eligible(self.env,lambda path,env:dict(deployment_branch_policy=None))
+  for extra in ['required_reviewers','wait_timer','custom_deployment_protection_rule']:
+   with self.assertRaises(ValueError):
+    d.environment_eligible(self.env,lambda path,env:dict(config,protection_rules=[dict(type='branch_policy'),dict(type=extra)]))
+  for name in [d.BRANCH,'submission/*']:
+   d.environment_eligible(self.env,lambda path,env: config if path.endswith('submission-no-review') else dict(total_count=1,branch_policies=[dict(type='branch',name=name)]))
  def test_main_uses_only_readonly_existing_probe_general_validator(self):
   with patch.object(d,'diagnose',return_value=7)as probe:
    self.assertEqual(d.main(),7)

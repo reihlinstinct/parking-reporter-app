@@ -20,7 +20,7 @@ permissions:
 jobs:
   batch-source:
     name: batch-source
-    if: github.repository_id == '1411863751' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.ref == 'refs/heads/diagnostic/saved-input-20261127' && github.run_attempt == 1
+    if: github.repository_id == '1411863751' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.ref == 'refs/heads/submission/input-diagnostic-20261127' && github.run_attempt == 1
     # Existing private contents credential is environment-scoped.
     # This read-only probe must use the same authorized secret boundary.
     environment: submission-no-review

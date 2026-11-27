@@ -7,10 +7,41 @@ from diagnose_batch_input import diagnose
 from approved_report_batch import validate_batch_package
 
 BASE = '655fab67949b075d5505bcb760895cb42fbc8a13'
-BRANCH = 'diagnostic/saved-input-20261127'
+BRANCH = 'submission/input-diagnostic-20261127'
 ALLOWED = {'.github/workflows/diagnose-batch-input.yml',
            'scripts/saved_input_diagnostic.py', 'scripts/test_saved_input_diagnostic.py',
            'scripts/test_diagnose_batch_input.py'}
+
+
+def environment_eligible(env, read):
+    """Operator pre-dispatch check using metadata authority, not runner token.
+
+    Runner contents/checks permission cannot read administrative environment
+    metadata. GitHub separately enforces this policy before runner allocation.
+    """
+    # Fail closed on unsupported/custom protection metadata. Read only, never
+    # expand policy or use an administrator bypass to admit a diagnostic.
+    base = '/environments/submission-no-review'
+    config = read(base, env)
+    need(config.get('deployment_branch_policy') ==
+         {'protected_branches': False, 'custom_branch_policies': True},
+         'diagnostic environment policy unsupported')
+    rules = config.get('protection_rules')
+    need(isinstance(rules, list) and len(rules) == 1 and
+         rules[0].get('type') == 'branch_policy',
+         'diagnostic environment extra protection requires review')
+    policies = read(base + '/deployment-branch-policies?per_page=100', env)
+    rows = policies.get('branch_policies', [])
+    need(type(policies.get('total_count')) is int and
+         policies['total_count'] == len(rows) and 0 < len(rows) <= 100,
+         'diagnostic environment policy incomplete')
+    # Only exact branch rules and the established single-segment submission/*
+    # rule are understood. Unknown patterns never grant access by approximation.
+    accepted = {BRANCH}
+    if BRANCH.startswith('submission/') and '/' not in BRANCH[len('submission/'):]:
+        accepted.add('submission/*')
+    need(any(row.get('type') == 'branch' and row.get('name') in accepted
+             for row in rows), 'diagnostic environment branch refused')
 
 
 def guard(env, read=saved.worker.github_read):
