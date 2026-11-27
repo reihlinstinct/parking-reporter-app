@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 from live_batch_input import need
@@ -249,6 +250,18 @@ def run_general_preserving_receipts(root, manifests, adapter, claim_factory, rec
         (Path(root)/'result.json.enc').write_bytes(encrypt_record({'reports': done}, password))
 
 
+class InputReadOnly:
+    """Same fixed redirect-free fetch. Never print exception text or URLs."""
+    def open(self, request, timeout):
+        from fetch_live_batch import NoRedirect as InputNoRedirect
+        try:
+            return urllib.request.build_opener(InputNoRedirect()).open(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            print('APPROVED_BATCH_INPUT_HTTP status=' + str(
+                error.code if error.code in {401, 403, 404, 429, 500, 502, 503, 504} else 0))
+            raise
+
+
 def main():
     env = os.environ
     if sys.argv[1:] == ['--source-only']:
@@ -258,6 +271,7 @@ def main():
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error)); return 1
     root = Path('/tmp/approved-case-batch')
     adapter = None
+    phase = 'ADMISSION'
     try:
         need(not sys.argv[1:], 'batch arguments refused')
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
@@ -266,28 +280,37 @@ def main():
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
             raise
+        phase = 'IDENTITY'
         child = take_bridge_identity(env)  # Before OpenSSL/Git: identity is JVM-only.
+        phase = 'PRIVATE_ROOT'
         os.umask(0o077); root.mkdir(mode=0o700, exist_ok=False)
         from fetch_live_batch import stage
-        stage(root/'input.zip.enc', env=env, encrypted_only=True)
+        phase = 'FETCH'
+        stage(root/'input.zip.enc', env=env, encrypted_only=True, opener=InputReadOnly())
+        phase = 'DECRYPT'
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        phase = 'VALIDATE'
         issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE'
         general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
         if issue:
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
             manifests,outgoing,trials,photo_oids,issue_approvals=validate_issue_package(root/'input.zip')
+            phase = 'PHOTOS'
             stage_issue_photos(root,manifests,outgoing)
         elif general:
             # General route: any known numeric category, one or more photos per case.
             import approved_report_batch as general_batch
             manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package(root/'input.zip')
+            phase = 'PHOTOS'
             general_batch.stage_photos(root, manifests, outgoing, groups=groups)
         else:
             cases, trials, photos, photo_oids = validate(root/'input.zip')
+            phase = 'PHOTOS'
             stage_photos(root, trials, photos)
+        phase = 'AFTER_PHOTOS'
         heads = private_heads(env)
         snapshots = history_snapshot(root, env, heads, photo_oids)
         password = env['TRIAL_DATA_KEY'].encode()
@@ -341,6 +364,10 @@ def main():
                 (root/'result.json.enc').write_bytes(encrypt_record({'reports':results}, password))
         print('APPROVED_BATCH_COMPLETE_ENCRYPTED_RECEIPTS_NO_REPLAY'); return 0
     except BaseException:
+        # All tokens are assigned above, never derived from private input/errors.
+        print('APPROVED_BATCH_STOPPED_PHASE ' + (phase if phase in {
+            'ADMISSION', 'IDENTITY', 'PRIVATE_ROOT', 'FETCH', 'DECRYPT',
+            'VALIDATE', 'PHOTOS', 'AFTER_PHOTOS'} else 'UNKNOWN'))
         print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY'); return 1
     finally:
         if adapter is not None: adapter.close()
