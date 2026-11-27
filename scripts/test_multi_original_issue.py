@@ -1,0 +1,96 @@
+"""Synthetic multi-original issue binding, real snapshot history and durable execution tests."""
+import copy, hashlib, json, subprocess, tempfile, unittest
+from pathlib import Path
+from audit_legacy_history import Snapshot
+from approved_report import canonical
+from bound_issue_input import bind, verify
+from multi_original_issue import execute_one, scan_manifest
+from report_issue_identity import warning
+from supervised_api_trial import encrypt_record
+from test_approved_report import fixture
+
+SEED=bytes(range(32));PW=b'synthetic-password-only';KEY='synthetic'
+class MultiTests(unittest.TestCase):
+ def make(self):
+  m=fixture(count=2,category='1280')[0]
+  a=bind(m,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+  return m,dict(kind='nonvehicle',stableIssueId='synthetic-infra',admission=a)
+ def test_all_ordered_evidence_bound_stable_identity(self):
+  m,a=self.make();changed=copy.deepcopy(m)
+  changed['originals'].reverse();changed['report']['photos'].reverse()
+  # Keep canonical indexed paths while swapping the exact evidence identities.
+  for i,(o,p) in enumerate(zip(changed['originals'],changed['report']['photos']),1):
+   o['path']=f'originals/photo-{i}.jpg';p['path']=f'photos/approved-{i}.jpg'
+  b=bind(changed,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+  self.assertEqual(a['admission']['issueIdentity'],b['issueIdentity'])
+  self.assertNotEqual(a['admission']['manifestSha256'],b['manifestSha256'])
+  with self.assertRaises(ValueError):verify(changed,a['admission'],key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+ def test_real_history_used_original_and_fresh_map_with_unknown_alias_hold(self):
+  m,a=self.make();old=copy.deepcopy(m);old['originals']=old['originals'][:1];old['report']['photos']=old['report']['photos'][:1];old['report'].update(subjectCode='1145',plate='1234567')
+  sha=m['originals'][0]['sha256'];args=dict(key_id=KEY,seed=SEED,password=PW,photo_oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)})
+  with tempfile.TemporaryDirectory() as td:
+   p=Path(td);subprocess.run(['git','init','-q',td],check=True);(p/'api-trials').mkdir();(p/'api-trials'/f'{sha}.aesgcm').write_bytes(encrypt_record(dict(schemaVersion=1,noReplay=True,state='creating',manifest=old),PW));(p/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   def snap():
+    subprocess.run(['git','-C',td,'add','.'],check=True);subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+    return Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   s=snap();result=scan_manifest(m,a,snapshots=[s,s],**args);self.assertTrue(result['reused']);self.assertFalse(result['sameIssueHeld'])
+   prior=copy.deepcopy(m);prior['originals'][1]['sha256']='c'*64;prior['report']['photos'][1]['sha256']='d'*64
+   oldbind=bind(prior,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+   (p/'api-issues').mkdir();(p/'api-issues'/(oldbind['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(dict(schemaVersion=3,noReplay=True,issue=dict(oldbind,keyId=KEY,stableIssueId='synthetic-infra'),record=dict(schemaVersion=1,noReplay=True,state='attaching',manifest=prior)),PW))
+   s=snap();self.assertTrue(scan_manifest(m,a,snapshots=[s,s],**args)['sameIssueHeld'])
+   (p/'unknown.json').write_text(json.dumps(dict(evidence=m['originals'][1]['sha256'])));s=snap()
+   with self.assertRaises(ValueError):scan_manifest(m,a,snapshots=[s,s],**args)
+ def test_real_package_two_originals_stages_every_byte(self):
+  import shutil
+  from test_approved_report_batch import case,package
+  from issue_batch_package import validate,stage_photos
+  c=case(1,'1280',2,png_first=True);m=c[0]
+  a=bind(m,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+  def transform(entries):
+   h=json.loads(entries['manifest.json']);h.update(schemaVersion=3,issueApprovals=[dict(kind='nonvehicle',stableIssueId='synthetic-infra',admission=a)]);entries['manifest.json']=json.dumps(h).encode()
+  package_path=package([c],tamper=transform)
+  try:
+   manifests,photos,_,_,_=validate(package_path);self.assertEqual(m,manifests[0])
+   with tempfile.TemporaryDirectory() as td:
+    import os
+    os.chmod(td,0o700);stage_photos(td,manifests,photos)
+    for photo in m['report']['photos']:
+     self.assertEqual(c[2][photo['path']],(Path(td)/'reports'/m['report']['reportId']/photo['path']).read_bytes())
+  finally:shutil.rmtree(package_path.parent)
+ def exercise(self,fail_save=0,fail_attach=0,mutate=False):
+  m,a=self.make();events=[];saves=[];evidence=dict(snapshot='f'*64,reused=True,sameIssueHeld=False)
+  a['admission']['acknowledgment']=warning(m['originals'][0]['sha256'],a['admission']['issueIdentity'],a['admission']['manifestSha256'],evidence['snapshot'])
+  class Claim:
+   def save(self,r):
+    saves.append(copy.deepcopy(r));events.append('save')
+    if len(saves)==fail_save:raise ValueError('synthetic lost acknowledgment')
+  class Api:
+   def preflight(self,reports):events.append('preflight')
+   def create(self,report):events.append('create');return dict(CaseIdInCRM='00000000-0000-0000-0000-000000000000',WebCaseIdInCRM='synthetic-web')
+   def attach(self,case,report,photo):
+    events.append(photo['path'])
+    if events.count('photos/approved-2.jpg') and fail_attach:raise ValueError('synthetic attachment uncertainty')
+    return True
+  claims=[]
+  def claim(identity):claims.append(identity);return Claim()
+  def guard():
+   if mutate:m['originals'][1]['sha256']='e'*64
+  args=dict(key_id=KEY,seed=SEED,history=lambda *args:copy.deepcopy(evidence),claim_factory=claim,api=Api(),guard=guard,run_id='synthetic')
+  return m,a,args,events,saves,claims
+ def test_all_images_attach_one_logical_claim(self):
+  m,a,args,ev,saves,claims=self.exercise();r=execute_one(m,a,**args)
+  self.assertEqual('complete',r['state']);self.assertEqual(1,len(claims));self.assertEqual(1,ev.count('create'));self.assertIn('photos/approved-1.jpg',ev);self.assertIn('photos/approved-2.jpg',ev);self.assertEqual(m,r['manifest']);self.assertTrue(r['photosAttached'])
+ def test_lost_reservation_ack_causes_zero_city_effects(self):
+  m,a,args,ev,_,_=self.exercise(fail_save=1)
+  with self.assertRaises(ValueError):execute_one(m,a,**args)
+  self.assertNotIn('create',ev)
+ def test_second_attachment_uncertainty_retains_first_receipt(self):
+  m,a,args,ev,saves,_=self.exercise(fail_attach=1)
+  with self.assertRaises(ValueError):execute_one(m,a,**args)
+  self.assertEqual('attaching',saves[-1]['state']);self.assertEqual('attached',saves[-1]['photos'][0]['state']);self.assertEqual('synthetic-web',saves[-1]['case']['WebCaseIdInCRM']);self.assertEqual(1,ev.count('create'))
+ def test_missing_warning_and_same_issue_hold_before_effects(self):
+  m,a,args,ev,_,_=self.exercise();del a['admission']['acknowledgment'];self.assertFalse(execute_one(m,a,**args)['mayReserve']);self.assertEqual([],ev)
+  args['history']=lambda *args:dict(snapshot='f'*64,reused=True,sameIssueHeld=True)
+  with self.assertRaises(ValueError):execute_one(m,a,**args)
+  self.assertEqual([],ev)
+if __name__=='__main__':unittest.main()

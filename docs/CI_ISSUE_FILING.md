@@ -21,3 +21,31 @@ Local full Python discovery: 530 tests, zero failures, one existing skip, using 
 A separate read-only private-history check classified the two intended evidence sets without changing their refs or making a claim or municipal request. Those private identifiers are not included here.
 
 This candidate still requires independent review of complete adapter coverage, key derivation/custody, worker wiring and fault behavior, followed by required exact-head checks and qualified main integration. Parent core changes have their own review and qualification. No local test, acknowledgment file or successful read-only scan is permission to activate or replay an accepted/uncertain case.
+
+## Multi-original nonvehicle issues
+
+Issue packages may contain multiple exact original/approved-photo pairs for a nonvehicle
+request. Vehicle bindings remain single-original. Each pair is classified independently
+against the same two immutable complete history snapshots. A fresh pair is admitted only
+when no relevant alias exists; unknown or mismatched historical aliases refuse. Reuse of
+any member requires the exact warning bound to the entire ordered manifest and combined
+history digest. The primary original is only the warning locator, never the whole evidence.
+
+Multi-original nonvehicle identity uses a separate HMAC domain and the explicit stable issue
+ID. Reordering or extending evidence changes the manifest binding, not that logical issue
+slot. Existing single-original journals with that same stable ID also hold multi-original
+execution, and a later single-original request checks the same historical stable ID. The
+caller must preserve that stable ID and independently establish owner authority. No field in
+the package creates consent.
+
+One create-only encrypted issue journal owns every original/photo and all progress. The
+adapter deliberately does not reserve the same logical journal repeatedly as if each image
+were a separate issue. Every approved image is attached once, in approved order. Unknown
+claim acknowledgment, create or attachment outcomes stop with no automatic resume/retry.
+All unchanged source/private-tree CAS, VPN and receipt/archive checks remain mandatory.
+Legacy single-original paths and schema1/2 vehicle rules are not upgraded implicitly.
+
+Synthetic package/byte-staging/history/actual-worker tests cover a previously used photo
+plus a fresh second original, changed evidence binding, unknown aliases, same stable issue
+with changed evidence, one logical claim, complete attachments and second-attachment
+uncertainty preserving the first receipt. This is not live service or saved-source proof.

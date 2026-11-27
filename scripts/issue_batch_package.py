@@ -34,7 +34,6 @@ def validate(path):
             need(isinstance(pin,dict) and set(pin)=={'trialSha256','originalSha256','outgoingSha256'} and
                  all(isinstance(v,str) and HEX.fullmatch(v) for v in pin.values()),'issue package pin refused')
             manifest,photos=validate_case(archive,indexes,pin,f'cases/{i:03d}/',object_ids)
-            need(len(manifest['originals'])==1,'single original issue integration only')
             report_id=manifest['report']['reportId']
             need(isinstance(report_id,str) and re.fullmatch('[A-Za-z0-9_-]{1,80}',report_id) and
                  report_id not in report_ids,'duplicate or invalid report id')
