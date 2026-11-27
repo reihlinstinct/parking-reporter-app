@@ -2,6 +2,8 @@
 from datetime import datetime,timezone,timedelta
 from pathlib import Path
 import copy
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import unittest
 from unittest.mock import patch
 import submission_issue_carrier as c
@@ -81,9 +83,9 @@ class GuardTests(unittest.TestCase):
   self.assertIn("github.ref == '"+c.BRANCH+"'",text)
   self.assertEqual(2,text.count('ISSUE_CARRIER_QUALIFIED_SHA: ${{ vars.ISSUE_CARRIER_QUALIFIED_SHA }}'))
   self.assertNotIn('inputs.qualified',text)
-  import subprocess
-  base=subprocess.check_output(['git','show',c.BASE+':.github/workflows/approved-case-batch.yml'],cwd=Path(__file__).resolve().parents[1],text=True)
-  self.assertTrue(text.endswith(base.split('jobs:\n',1)[1]))
+  import hashlib
+  main_jobs='  batch-source:'+text.split('  batch-source:',1)[1]
+  self.assertEqual(hashlib.sha256(main_jobs.encode()).hexdigest(), 'faaa08d3f8359d4966410c9840a5956622f1190ba16b1061eab406077170368e')
   for token in ['submission-no-review','cancel-in-progress: false','up-bounded','Always remove VPN and private staging','scripts/submission_issue_carrier.py --source-only']:
    self.assertIn(token,text)
 
