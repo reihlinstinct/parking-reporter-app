@@ -31,7 +31,7 @@ jobs:
   produce:
     # Trusted producer is main. The benchmark may call it from its own branch
     # with allow-trial-ref; GitHub scopes that branch's cache to the branch.
-    if: github.ref == 'refs/heads/main' || inputs.allow-trial-ref == true
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main' || inputs.allow-trial-ref == true) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     outputs:

@@ -63,7 +63,7 @@ concurrency:
 jobs:
   submission-source:
     name: submission-source
-    if: ${{ github.repository_id == '1411863751' && github.actor_id == '337939899' && github.triggering_actor ==
+    if: ${{ ((github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') || (github.repository == 'civic-form-tools/parking-reporter-app' && github.repository_id == '1475764912')) && github.actor_id == '337939899' && github.triggering_actor ==
       'reihlinstinct' && startsWith(github.ref, 'refs/heads/submission/') && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

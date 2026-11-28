@@ -14,7 +14,7 @@ permissions: read-all
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    if: github.ref == 'refs/heads/main'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

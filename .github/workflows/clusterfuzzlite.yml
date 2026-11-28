@@ -18,6 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   fuzz:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

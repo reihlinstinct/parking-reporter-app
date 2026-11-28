@@ -18,7 +18,7 @@ jobs:
   # NOTE: rotation does NOT re-protect old ciphertext in git history: a blob
   # committed under a leaked old key stays decryptable to anyone holding it.
   reencrypt:
-    if: github.ref == 'refs/heads/main' && inputs.confirm == 'ROTATE'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main' && inputs.confirm == 'ROTATE') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

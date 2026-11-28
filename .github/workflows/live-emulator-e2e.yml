@@ -32,7 +32,7 @@ jobs:
   # openssl-encrypted with TRIAL_DATA_KEY; the public log carries only the
   # scrubbed LIVE_E2E markers the test writes.
   live-e2e:
-    if: github.ref == 'refs/heads/main'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     environment: m0-trial-submit

@@ -17,6 +17,9 @@ from two_car_ci import execute, validate_package
 REPOSITORY = 'reihlinstinct/parking-reporter-app'
 REPOSITORY_ID = '1411863751'
 OWNER_ID = '337939899'
+# Execution mirrors do not supply development-source review or CI evidence.
+EXECUTION_REPOSITORIES = {REPOSITORY: REPOSITORY_ID,
+                          'civic-form-tools/parking-reporter-app': '1475764912'}
 KNOWN_GOOD_TAG = 'route-known-good-executable-20261121'
 GOOD = {'success', 'skipped'}
 REQUIRED_CHECKS = {'build', 'emulator', 'emulator (29)', 'emulator (30)', 'emulator (36)',
@@ -30,9 +33,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError('redirect refused')
 
 
+def execution_identity(env):
+    return EXECUTION_REPOSITORIES.get(env.get('GITHUB_REPOSITORY')) == env.get('GITHUB_REPOSITORY_ID') and bool(env.get('GITHUB_REPOSITORY_ID'))
+
+
+def github_execution_read(path, env):
+    need(execution_identity(env), 'execution repository refused')
+    return _github_read(env['GITHUB_REPOSITORY'], path, env)
+
+
 def github_read(path, env):
+    return _github_read(REPOSITORY, path, env)
+
+
+def _github_read(repository, path, env):
     # Only fixed GitHub repository endpoints. No user-supplied host or URL.
-    request = urllib.request.Request('https://api.github.com/repos/' + REPOSITORY + path,
+    request = urllib.request.Request('https://api.github.com/repos/' + repository + path,
         headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
@@ -43,7 +59,7 @@ def github_read(path, env):
 
 def pin_inputs(env, now=None):
     now = now or datetime.now(timezone.utc)
-    need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
+    need(execution_identity(env),
          'repository refused')
     need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1',
          'only a new manual dispatch is allowed')
@@ -115,7 +131,10 @@ def _source_guard_once(env, read):
              'explicit source lacks trusted exact-head independent PASS gate')
     else:
         approved_source = read('/git/ref/heads/main', env)['object']['sha']
-    branch = read('/git/ref/heads/submission/' + pin['originalSha256'][:24], env)
+    # Source CI is read from the original repo, while the execution ref must
+    # independently identify the same approved commit in the fixed mirror.
+    execution_read = read if env['GITHUB_REPOSITORY'] == REPOSITORY else github_execution_read
+    branch = execution_read('/git/ref/heads/submission/' + pin['originalSha256'][:24], env)
     need(approved_source == env['GITHUB_SHA'] == branch['object']['sha'], 'branch is not exact approved source')
     checks = read('/commits/' + env['GITHUB_SHA'] + '/check-runs?per_page=100', env)
     rows = checks.get('check_runs', [])

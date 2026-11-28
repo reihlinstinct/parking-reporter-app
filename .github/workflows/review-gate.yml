@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   gate:
-    if: github.repository == 'reihlinstinct/parking-reporter-app'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.repository == 'reihlinstinct/parking-reporter-app') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

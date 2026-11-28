@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   scaffold:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Scaffolding and policy checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -37,6 +38,7 @@ jobs:
       # Android build, unit and emulator/e2e jobs belong to M1.
       # This workflow never uses secrets or calls the municipal API.
   staging-regression:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Live staging regression (first-install files dir)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -92,6 +94,7 @@ jobs:
       - name: Private live photo staging safety tests
         run: python3 scripts/test_fetch_live_photo.py
   python-smoke:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Python tooling smoke test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -190,7 +193,7 @@ jobs:
     permissions:
       contents: read
     name: Run summary
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [scaffold, python-smoke]
     runs-on: ubuntu-24.04
     steps:
