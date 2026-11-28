@@ -149,7 +149,7 @@ class ProofTest(unittest.TestCase):
         self.assertEqual({'contents': 'read'}, workflow['permissions'])
         self.assertEqual(['restore'], list(workflow['jobs']))
         job = workflow['jobs']['restore']
-        self.assertEqual("github.ref == 'refs/heads/main'", job['if'])
+        self.assertEqual("${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main') }}", job['if'])
         self.assertLessEqual(job['timeout-minutes'], 10)
         steps = job['steps']
         self.assertTrue(any(s.get('uses') == './.github/actions/emulator-snapshot-restore' for s in steps))

@@ -1,4 +1,5 @@
 import base64
+import yaml
 import importlib.util
 import os
 from pathlib import Path
@@ -60,7 +61,8 @@ class PreviewSigningTest(unittest.TestCase):
     def test_no_secret_on_pr_head_or_arbitrary_ref(self):
         workflow = (ROOT / '.github/workflows/persistent-preview.yml').read_text()
         self.assertNotIn('pull_request:', workflow)
-        self.assertIn("if: github.ref == 'refs/heads/main'", workflow)
+        condition = yaml.safe_load(workflow)['jobs']['preview']['if']
+        self.assertEqual("${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main') }}", condition)
         self.assertIn('ref: ${{ github.sha }}', workflow)
         self.assertNotIn('workflow_dispatch:\n    inputs:', workflow)
         self.assertIn('environment: persistent-preview-signing', workflow)

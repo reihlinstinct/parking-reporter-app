@@ -48,3 +48,18 @@ The local source and workflow suites cover repository-pair mismatches, source-re
 fallbacks, selected workflow guards, hard-disabled workflows and strict trial pins.
 JDK-backed bridge tests and the normal Android/JVM checks must run in CI. Missing
 JDK tools are not a passing test result.
+
+## Local qualification scope
+
+The earlier 632-test result covers the scripts-directory surface, not every
+Python test in this repository. A later complete-text review identified four
+workflow-guard assertion regressions. The assertions now parse YAML and retain
+the exact original repository-name/ID and existing main/always/event bounds.
+All 34 affected tests pass; the same 34 pass on the unmodified base.
+
+The tests-directory surface has 309 tests with three content-assertion failures
+on both the base and this branch: assistant category reset, screenshot inventory,
+and ledger database construction. They are not introduced by this change, but
+are still open failures, not a green full-suite claim. Strict JDK17 standalone
+bridge validation passes 130 tests, and the focused process/preflight suites
+pass 9 and 6 tests. Local results do not replace hosted CI or native review.

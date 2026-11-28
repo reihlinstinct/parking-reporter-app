@@ -1,4 +1,5 @@
 import importlib.util
+import yaml
 from pathlib import Path
 import tempfile
 import unittest
@@ -99,7 +100,11 @@ class DashboardTests(unittest.TestCase):
             allowed = '["workflow_dispatch","schedule","workflow_run"]'
         else:
             allowed = '["push","workflow_dispatch","schedule"]'
-        self.assertIn("contains(fromJSON('" + allowed + "'), github.event_name)", workflow)
+        condition = yaml.safe_load(workflow)['jobs']['publish']['if']
+        prefix = "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && ("
+        self.assertTrue(condition.startswith(prefix))
+        self.assertTrue(condition.endswith(") }}"))
+        self.assertIn("contains(fromJSON('" + allowed + "'), github.event_name)", condition)
         self.assertNotIn('issues:\n', workflow)
         self.assertNotIn('head_sha }}', workflow)
 
