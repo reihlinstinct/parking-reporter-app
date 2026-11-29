@@ -36,6 +36,44 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(got['date'],'2026-11-25')
         self.assertEqual(got['day_records'],[dict(createdon='2026-11-25T10:00:00+02:00')])
         self.assertIn('?from=2026-11-25&caseType=2',transport.calls[1].full_url)
+    def lookup_env(self,**extra):
+        return dict(self.env,READ_CASE_NUMBERS='2610-0000001',READ_FROM_DAY='2026-10-27',**extra)
+    def test_case_lookup_reads_from_the_given_day_and_keeps_only_requested_numbers(self):
+        x=self.fake([dict(case_no='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
+                     dict(case_no='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
+                     dict(note='mentions 2610-0000001 only inside a sentence')])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(got['day_records'],[dict(case_no='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
+        self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
+        self.assertEqual([c.method for c in x.calls],['POST','GET'])
+        self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
+    def test_blank_lookup_inputs_are_the_ordinary_current_day_read(self):
+        x=self.fake([dict(createdon='2026-11-23T12:00:00')])
+        got=self.read(dict(self.env,READ_CASE_NUMBERS='',READ_FROM_DAY=''),x)
+        self.assertEqual(len(got['day_records']),1);self.assertIn('?from=2026-11-23&caseType=2',x.calls[1].full_url)
+    def test_case_lookup_scope_refuses_before_any_network(self):
+        base=self.lookup_env()
+        bad=[dict(base,READ_CASE_NUMBERS=''),dict(base,READ_CASE_NUMBERS='abc'),dict(base,READ_CASE_NUMBERS='2610-1;2610-0000002'),
+             dict(base,READ_CASE_NUMBERS='2610-0000001,2610-0000001'),
+             dict(base,READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,7))),
+             dict(base,READ_FROM_DAY=''),dict(base,READ_FROM_DAY='2026-11-24'),dict(base,READ_FROM_DAY='2026-09-20'),dict(base,READ_FROM_DAY='nope')]
+        only_one=dict(self.env,READ_FROM_DAY='2026-10-27');bad.append(only_one)
+        only_nums=dict(self.env,READ_CASE_NUMBERS='2610-0000001');bad.append(only_nums)
+        for env in bad:
+            with self.subTest(env=sorted(set(env)-set(self.env))):
+                x=Fake([]);
+                with self.assertRaises(r.ReadFailure) as caught:self.read(env,x)
+                self.assertEqual((caught.exception.code,x.calls),('CASE_SCOPE',[]))
+    def test_case_lookup_window_edges_and_five_numbers_are_allowed(self):
+        ok=dict(self.env,READ_FROM_DAY='2026-09-22',READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,6))+'')
+        self.assertEqual(self.read(ok,self.fake([]))['from'],'2026-09-22')
+        self.assertEqual(self.read(dict(ok,READ_FROM_DAY='2026-11-23',READ_CASE_NUMBERS='2610-0000001/1'),self.fake([]))['from'],'2026-11-23')
+    def test_case_lookup_workflow_passes_only_the_two_inputs_and_no_new_secret_or_write_path(self):
+        text=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text()
+        self.assertIn('READ_CASE_NUMBERS: ${{ inputs.case_numbers }}',text);self.assertIn('READ_FROM_DAY: ${{ inputs.from_day }}',text)
+        self.assertEqual(text.count('secrets.J106_APP_PASSWORD'),1);self.assertNotIn('contents: write',text)
+        self.assertIn("github.ref == 'refs/heads/submission/readonly-own-cases'",text)
+        self.assertIn('inputs.confirm == \'READ_OWN_CURRENT_DAY_CASES_ONCE\'',text)
     def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
         bad=[{},dict(READ_DAY='2026-11-24'),dict(READ_DAY='2026-11-22'),
              dict(READ_DAY='2026-11-23junk'),dict(READ_EXPIRES_AT='2026-11-23T12:00:00'),
