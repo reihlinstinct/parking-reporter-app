@@ -47,6 +47,10 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
         self.assertEqual([c.method for c in x.calls],['POST','GET'])
         self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
+    def test_case_lookup_matches_nested_values_and_reports_field_names_only(self):
+        x=self.fake([dict(meta=dict(num='2610-0000001'),other='x'),dict(a='b')])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(len(got['day_records']),1);self.assertEqual(got['field_names'],['meta','other'])
     def test_blank_lookup_inputs_are_the_ordinary_current_day_read(self):
         x=self.fake([dict(createdon='2026-11-23T12:00:00')])
         got=self.read(dict(self.env,READ_CASE_NUMBERS='',READ_FROM_DAY=''),x)

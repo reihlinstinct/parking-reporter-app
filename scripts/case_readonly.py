@@ -98,9 +98,16 @@ def assert_case_scope(day, env):
     except (KeyError, ValueError, TypeError):
         raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
 
+def string_values(value, depth=0):
+    if isinstance(value, str): yield value.strip()
+    elif depth < 4 and isinstance(value, dict):
+        for item in value.values(): yield from string_values(item, depth + 1)
+    elif depth < 4 and isinstance(value, list):
+        for item in value: yield from string_values(item, depth + 1)
+
 def mentions_case_number(record, numbers):
-    # Field-name agnostic: the record is kept only if a string value is exactly one requested number.
-    values = [v.strip() for v in record.values() if isinstance(v, str)]
+    # Field-name agnostic: kept only if some string value (nested up to 4 levels) is exactly one requested number.
+    values = set(string_values(record))
     return any(number in values for number in numbers)
 
 def on_authorized_day(record, day):
@@ -179,7 +186,8 @@ def run(env, opener, clock=None, phase=lambda value: None):
     if lookup:
         found = [record for record in incidents if mentions_case_number(record, lookup[0])]
         return {'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
-                'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found)}
+                'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found),
+                'field_names':sorted(incidents[0]) if incidents and isinstance(incidents[0], dict) else []}
     day_records = [record for record in incidents if on_authorized_day(record, day)]
     return {'date':day.isoformat(), 'day_records':day_records,
             'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}
