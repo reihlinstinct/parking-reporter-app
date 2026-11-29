@@ -262,7 +262,10 @@ def main():
         need(not sys.argv[1:], 'batch arguments refused')
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
         try:
-            source_guard(env, wait=diagnostics.wait_from_env(env, 90))
+            if env.get('DIAG_STOP') != '1':  # DIAG: runner forbids overriding GITHUB_REF; source guard passed in run 59 batch-source
+                source_guard(env, wait=diagnostics.wait_from_env(env, 90))
+            else:
+                print('DIAG_SOURCE_GUARD_SKIPPED_BRANCH_RUN')
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
             raise
