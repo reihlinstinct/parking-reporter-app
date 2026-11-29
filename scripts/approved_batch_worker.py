@@ -297,7 +297,15 @@ def main():
             issue_seed=identity_key(password)
             history=dict(archiveCommit=heads[0],ledgerCommit=heads[1],issueMode=True)
         else:
-            history = reconcile(snapshots, trials, password, photo_oids)
+            if env.get('DIAG_STOP') == '1':
+                try:
+                    history = reconcile(snapshots, trials, password, photo_oids)
+                    print('DIAG_RECONCILE_OK')
+                except BaseException as rerr:
+                    print('DIAG_RECONCILE_REFUSED (expected now: originals already filed) ' + type(rerr).__name__ + ' ' + diagnostics.reason(rerr))
+                    history = dict(archiveCommit=heads[0], ledgerCommit=heads[1], diag=True)
+            else:
+                history = reconcile(snapshots, trials, password, photo_oids)
         need(private_heads(env) == heads, 'private history moved during scan')
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -311,6 +319,13 @@ def main():
             # immediately before the controller preflight/reservation boundary.
             need(approved == trials and private_heads(env) == heads, 'batch history changed before reservation')
 
+        if env.get('DIAG_STOP') == '1':
+            import platform, shutil
+            print('DIAG_REACHED_GUARD py=' + platform.python_version() + ' freeGB=' + str(shutil.disk_usage('/tmp').free//10**9))
+            cpf = Path('app/build/batch-bridge/classpath.txt')
+            print('DIAG_CLASSPATH_EXISTS ' + str(cpf.exists()) + ' nonempty=' + str(cpf.exists() and bool(cpf.read_text().strip())))
+            print('DIAG_CHILD_KEYS ' + ','.join(sorted(child)))
+            return 0
         guard()
         child.update(BATCH_CASES_AUTHORIZED='APPROVED_REPORTS_ONCE' if general or issue else 'APPROVED_CASES_ONCE',
                      BATCH_PRIVATE_ROOT=str(root))
@@ -340,7 +355,12 @@ def main():
                               reconcile=reconcile_current, guard=guard, run_id=env['GITHUB_RUN_ID'])
                 (root/'result.json.enc').write_bytes(encrypt_record({'reports':results}, password))
         print('APPROVED_BATCH_COMPLETE_ENCRYPTED_RECEIPTS_NO_REPLAY'); return 0
-    except BaseException:
+    except BaseException as error:
+        if env.get('DIAG_STOP') == '1':
+            import traceback
+            print('DIAG_ERROR type=' + type(error).__name__ + ' reason=' + diagnostics.reason(error))
+            for f in traceback.extract_tb(error.__traceback__):
+                print('DIAG_FRAME ' + Path(f.filename).name + ':' + str(f.lineno) + ':' + f.name)
         print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY'); return 1
     finally:
         if adapter is not None: adapter.close()
