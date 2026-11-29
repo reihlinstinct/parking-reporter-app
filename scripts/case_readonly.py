@@ -98,17 +98,13 @@ def assert_case_scope(day, env):
     except (KeyError, ValueError, TypeError):
         raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
 
-def string_values(value, depth=0):
-    if isinstance(value, str): yield value.strip()
-    elif depth < 4 and isinstance(value, dict):
-        for item in value.values(): yield from string_values(item, depth + 1)
-    elif depth < 4 and isinstance(value, list):
-        for item in value: yield from string_values(item, depth + 1)
+CASE_NUMBER_FIELDS = ('CaseNumberInCRM', 'WebCaseIdInCRM')
 
 def mentions_case_number(record, numbers):
-    # Field-name agnostic: kept only if some string value (nested up to 4 levels) is exactly one requested number.
-    values = set(string_values(record))
-    return any(number in values for number in numbers)
+    # Top-level allowlisted fields only, exact match after strip. The list endpoint's real field
+    # is not established; a miss still returns field_names so the shape can be learned.
+    return isinstance(record, dict) and any(
+        isinstance(record.get(field), str) and record[field].strip() in numbers for field in CASE_NUMBER_FIELDS)
 
 def on_authorized_day(record, day):
     # The established app history contract uses createdon. Unzoned provider

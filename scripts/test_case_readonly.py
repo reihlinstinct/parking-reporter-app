@@ -39,18 +39,21 @@ class ReadOnly(unittest.TestCase):
     def lookup_env(self,**extra):
         return dict(self.env,READ_CASE_NUMBERS='2610-0000001',READ_FROM_DAY='2026-10-27',**extra)
     def test_case_lookup_reads_from_the_given_day_and_keeps_only_requested_numbers(self):
-        x=self.fake([dict(case_no='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
-                     dict(case_no='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
+        x=self.fake([dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
+                     dict(CaseNumberInCRM='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
                      dict(note='mentions 2610-0000001 only inside a sentence')])
         got=self.read(self.lookup_env(),x)
-        self.assertEqual(got['day_records'],[dict(case_no='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
+        self.assertEqual(got['day_records'],[dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
         self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
         self.assertEqual([c.method for c in x.calls],['POST','GET'])
         self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
-    def test_case_lookup_matches_nested_values_and_reports_field_names_only(self):
-        x=self.fake([dict(meta=dict(num='2610-0000001'),other='x'),dict(a='b')])
+    def test_case_lookup_matches_only_allowlisted_top_level_fields_and_reports_field_names(self):
+        n='2610-0000001'
+        x=self.fake([dict(CaseNumberInCRM=n,s='a'),dict(WebCaseIdInCRM=' '+n+' '),dict(meta=dict(CaseNumberInCRM=n)),
+                     dict(note=n),dict(other=n),dict(CaseNumberInCRM=n+'9'),dict(CaseNumberInCRM=[n])])
         got=self.read(self.lookup_env(),x)
-        self.assertEqual(len(got['day_records']),1);self.assertEqual(got['field_names'],['meta','other'])
+        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['excluded_records'],5)
+        self.assertEqual(got['field_names'],['CaseNumberInCRM','s'])
     def test_blank_lookup_inputs_are_the_ordinary_current_day_read(self):
         x=self.fake([dict(createdon='2026-11-23T12:00:00')])
         got=self.read(dict(self.env,READ_CASE_NUMBERS='',READ_FROM_DAY=''),x)
