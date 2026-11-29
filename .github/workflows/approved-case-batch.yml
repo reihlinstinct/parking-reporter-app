@@ -61,8 +61,7 @@ jobs:
         sudo apt-get install -y strongswan xl2tpd ppp > /dev/null 2>&1
 
         '
-    - name: Mandatory VPN before any municipal request (DIAG skipped)
-      if: false
+    - name: Mandatory VPN before any municipal request
       env:
         VPN_L2TP_SERVER: ${{ secrets.VPN_L2TP_SERVER }}
         VPN_L2TP_PSK: ${{ secrets.VPN_L2TP_PSK }}

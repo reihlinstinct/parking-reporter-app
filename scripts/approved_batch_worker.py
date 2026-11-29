@@ -270,9 +270,11 @@ def main():
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
             raise
         child = take_bridge_identity(env)  # Before OpenSSL/Git: identity is JVM-only.
+        if env.get('DIAG_STOP') == '1': print('DIAG_STAGE identity', flush=True)
         os.umask(0o077); root.mkdir(mode=0o700, exist_ok=False)
         from fetch_live_batch import stage
         stage(root/'input.zip.enc', env=env, encrypted_only=True)
+        if env.get('DIAG_STOP') == '1': print('DIAG_STAGE fetched', flush=True)
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
@@ -292,7 +294,9 @@ def main():
             cases, trials, photos, photo_oids = validate(root/'input.zip')
             stage_photos(root, trials, photos)
         heads = private_heads(env)
+        if env.get('DIAG_STOP') == '1': print('DIAG_STAGE heads', flush=True)
         snapshots = history_snapshot(root, env, heads, photo_oids)
+        if env.get('DIAG_STOP') == '1': print('DIAG_STAGE history', flush=True)
         password = env['TRIAL_DATA_KEY'].encode()
         if issue:
             # Recomputed again by the controller. No new seed or silent acknowledgment.
