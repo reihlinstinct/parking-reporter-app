@@ -63,10 +63,14 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(got['field_names'],['CaseNumberInCRM','a','b'])
         many=[dict({'k%02d'%i:1}) for i in range(60)]
         self.assertEqual(len(self.read(self.lookup_env(),self.fake(many))['field_names']),50)
-    def test_case_lookup_matches_when_either_allowlisted_field_matches_even_if_they_disagree(self):
+    def test_case_lookup_fails_closed_when_candidate_fields_conflict(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000002',WebCaseIdInCRM=n)]))
-        self.assertEqual(len(got['day_records']),1)
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000002',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002')]))
+        self.assertEqual(got['day_records'],[])
+    def test_case_lookup_candidate_fields_absent_blank_agreeing_or_single(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM=' '+n),dict(CaseNumberInCRM='',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n),dict(x=1),dict(CaseNumberInCRM='  ',WebCaseIdInCRM='  ')]))
+        self.assertEqual(len(got['day_records']),3)
     def test_case_lookup_ignores_createdon_and_non_ascii_digit_values(self):
         n='2610-0000001'
         got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,createdon='2001-01-01T00:00:00'),dict(CaseNumberInCRM='\u0662610-0000001')]))

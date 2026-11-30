@@ -105,8 +105,15 @@ FIELD_NAME_SAMPLE = 50
 def mentions_case_number(record, numbers):
     # Top-level allowlisted fields only, exact match after strip. The list endpoint's real field
     # is not established; a miss still returns field_names so the shape can be learned.
-    return isinstance(record, dict) and any(
-        isinstance(record.get(field), str) and record[field].strip() in numbers for field in CASE_NUMBER_FIELDS)
+    # Fail closed on ambiguity: when both candidate fields hold non-blank strings that disagree,
+    # the record's identity is unknown, so it is never selected.
+    if not isinstance(record, dict):
+        return False
+    values = [record[field].strip() for field in CASE_NUMBER_FIELDS
+              if isinstance(record.get(field), str) and record[field].strip()]
+    if len(set(values)) > 1:
+        return False
+    return any(value in numbers for value in values)
 
 def on_authorized_day(record, day):
     # The established app history contract uses createdon. Unzoned provider
