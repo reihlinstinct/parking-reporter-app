@@ -99,6 +99,8 @@ def assert_case_scope(day, env):
         raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
 
 CASE_NUMBER_FIELDS = ('CaseNumberInCRM', 'WebCaseIdInCRM')
+# Key names are unioned over a bounded prefix so one sparse first record cannot hide the shape.
+FIELD_NAME_SAMPLE = 50
 
 def mentions_case_number(record, numbers):
     # Top-level allowlisted fields only, exact match after strip. The list endpoint's real field
@@ -180,10 +182,12 @@ def run(env, opener, clock=None, phase=lambda value: None):
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
     if lookup:
+        # day_records keeps its name for the downstream matcher; in lookup mode it holds case-number
+        # matches and createdon is intentionally not applied (the request is bounded by from_day).
         found = [record for record in incidents if mentions_case_number(record, lookup[0])]
         return {'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
                 'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found),
-                'field_names':sorted(incidents[0]) if incidents and isinstance(incidents[0], dict) else []}
+                'field_names':sorted({key for record in incidents[:FIELD_NAME_SAMPLE] for key in record})}
     day_records = [record for record in incidents if on_authorized_day(record, day)]
     return {'date':day.isoformat(), 'day_records':day_records,
             'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}
