@@ -102,6 +102,17 @@ CASE_NUMBER_FIELDS = ('CaseNumberInCRM', 'WebCaseIdInCRM')
 # Key names are unioned over a bounded prefix so one sparse first record cannot hide the shape.
 FIELD_NAME_SAMPLE = 50
 
+def case_values(record):
+    if not isinstance(record, dict):
+        return []
+    return [record[field].strip() for field in CASE_NUMBER_FIELDS
+            if isinstance(record.get(field), str) and record[field].strip()]
+
+def is_ambiguous(record):
+    # Both candidate fields hold non-blank strings that disagree: the record is never selected, so a
+    # lookup over such a list cannot claim that a number is absent.
+    return len(set(case_values(record))) > 1
+
 def mentions_case_number(record, numbers):
     # Top-level allowlisted fields only, exact match after strip. The list endpoint's real field
     # is not established; a miss still returns field_names so the shape can be learned.
@@ -192,13 +203,19 @@ def run(env, opener, clock=None, phase=lambda value: None):
         # day_records keeps its name for the downstream matcher; in lookup mode it holds case-number
         # matches and createdon is intentionally not applied (the request is bounded by from_day).
         found = [record for record in incidents if mentions_case_number(record, lookup[0])]
-        # Fail closed on an unverified schema (issue 950): a miss only counts as "no such case" when
-        # at least one sampled record carries a non-blank allowlisted case-number field. Otherwise the
-        # list may use a field we do not know, so absence of a match proves nothing and callers must
-        # not report "not found".
+        # Fail closed on an unverified schema (issue 950). A miss NEVER proves that a case does not
+        # exist: the live list schema, number format (e.g. a "/NNN" suffix) and paging are unverified,
+        # and the list is bounded by from_day. list_readable_for_lookup only says the response looked
+        # usable for this lookup: some record (over ALL records) has a non-blank string in an
+        # allowlisted case-number field and no record was withheld as ambiguous. Callers must not
+        # report "not found" from it alone.
         recognized = any(isinstance(record.get(field), str) and record[field].strip()
-                         for record in incidents[:FIELD_NAME_SAMPLE] for field in CASE_NUMBER_FIELDS)
-        return {'schema_recognized':recognized, 'absence_conclusive':recognized or bool(found),
+                         for record in incidents for field in CASE_NUMBER_FIELDS)
+        ambiguous = sum(1 for record in incidents if is_ambiguous(record))
+        matched = sorted({value for record in found for value in case_values(record) if value in lookup[0]})
+        return {'schema_recognized':recognized, 'ambiguous_records':ambiguous,
+                'list_readable_for_lookup':recognized and ambiguous == 0,
+                'matched_numbers':matched, 'unmatched_numbers':sorted(n for n in lookup[0] if n not in matched),
                 'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
                 'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found),
                 'field_names':sorted({key for record in incidents[:FIELD_NAME_SAMPLE] for key in record})}
