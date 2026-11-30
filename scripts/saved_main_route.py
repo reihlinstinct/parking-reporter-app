@@ -5,12 +5,19 @@ import approved_batch_worker as worker
 import source_diagnostics as diagnostics
 from live_batch_input import need
 
-BASE = 'cc03ca2120096e8a1561e7742ea929c2ae5c521a'
-BRANCH = 'submission/stable-main-20261126'
+BASE = '655fab67949b075d5505bcb760895cb42fbc8a13'
+BRANCH = 'submission/stable-main-20261130'
 ALLOWED = {'.github/workflows/approved-case-batch.yml',
            '.github/workflows/repository-checks.yml',
            'scripts/saved_main_route.py', 'scripts/test_saved_main_route.py',
-           'docs/SAVED_MAIN_ROUTE.md'}
+           'docs/SAVED_MAIN_ROUTE.md',
+           # Multi-original-aware issue history scanner port (PR 955), nothing else.
+           'docs/CI_ISSUE_FILING.md', 'scripts/bound_issue_input.py', 'scripts/ci_issue_batch.py',
+           'scripts/issue_archive_alias.py', 'scripts/issue_batch_package.py',
+           'scripts/issue_history_snapshot.py', 'scripts/multi_original_issue.py',
+           'scripts/test_bound_issue_input.py', 'scripts/test_ci_issue_worker_entrypoint.py',
+           'scripts/test_issue_archive_alias.py', 'scripts/test_issue_history_snapshot.py',
+           'scripts/test_multi_original_issue.py'}
 
 
 def pins(env, now=None):

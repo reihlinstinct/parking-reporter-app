@@ -77,5 +77,16 @@ class RouteTests(unittest.TestCase):
                        "github.run_attempt == 1", "github.ref == 'refs/heads/main'"]:
             self.assertIn(marker,workflow)
 
+    def test_successor_route_pins_and_allowed_set(self):
+        self.assertEqual('submission/stable-main-20261130',s.BRANCH)
+        self.assertEqual('655fab67949b075d5505bcb760895cb42fbc8a13',s.BASE)
+        self.assertEqual(17,len(s.ALLOWED))
+        for path in s.ALLOWED: self.assertFalse(path.startswith(('/','..')))
+        for path in ['scripts/approved_batch_worker.py','scripts/approved_report.py',
+                     'scripts/supervised_api_trial.py','scripts/live_batch_input.py']:
+            self.assertNotIn(path,s.ALLOWED)
+        workflow=(Path(s.__file__).parents[1]/'.github/workflows/approved-case-batch.yml').read_text()
+        self.assertIn("github.ref == 'refs/heads/submission/stable-main-20261130'",workflow)
+
 
 if __name__ == '__main__': unittest.main()
