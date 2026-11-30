@@ -192,7 +192,14 @@ def run(env, opener, clock=None, phase=lambda value: None):
         # day_records keeps its name for the downstream matcher; in lookup mode it holds case-number
         # matches and createdon is intentionally not applied (the request is bounded by from_day).
         found = [record for record in incidents if mentions_case_number(record, lookup[0])]
-        return {'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
+        # Fail closed on an unverified schema (issue 950): a miss only counts as "no such case" when
+        # at least one sampled record carries a non-blank allowlisted case-number field. Otherwise the
+        # list may use a field we do not know, so absence of a match proves nothing and callers must
+        # not report "not found".
+        recognized = any(isinstance(record.get(field), str) and record[field].strip()
+                         for record in incidents[:FIELD_NAME_SAMPLE] for field in CASE_NUMBER_FIELDS)
+        return {'schema_recognized':recognized, 'absence_conclusive':recognized or bool(found),
+                'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
                 'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found),
                 'field_names':sorted({key for record in incidents[:FIELD_NAME_SAMPLE] for key in record})}
     day_records = [record for record in incidents if on_authorized_day(record, day)]
