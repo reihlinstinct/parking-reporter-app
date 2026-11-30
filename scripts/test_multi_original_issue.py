@@ -24,7 +24,7 @@ class MultiTests(unittest.TestCase):
   b=bind(changed,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
   self.assertEqual(a['admission']['issueIdentity'],b['issueIdentity'])
   self.assertNotEqual(a['admission']['manifestSha256'],b['manifestSha256'])
-  with self.assertRaises(ValueError):verify(changed,a['admission'],key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+  with self.assertRaisesRegex(ValueError,'verified report binding refused'):verify(changed,a['admission'],key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
  def test_real_history_used_original_and_fresh_map_with_unknown_alias_hold(self):
   m,a=self.make();old=copy.deepcopy(m);old['originals']=old['originals'][:1];old['report']['photos']=old['report']['photos'][:1];old['report'].update(subjectCode='1145',plate='1234567')
   sha=m['originals'][0]['sha256'];args=dict(key_id=KEY,seed=SEED,password=PW,photo_oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)})
@@ -39,7 +39,7 @@ class MultiTests(unittest.TestCase):
    (p/'api-issues').mkdir();(p/'api-issues'/(oldbind['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(dict(schemaVersion=3,noReplay=True,issue=dict(oldbind,keyId=KEY,stableIssueId='synthetic-infra'),record=dict(schemaVersion=1,noReplay=True,state='attaching',manifest=prior)),PW))
    s=snap();self.assertTrue(scan_manifest(m,a,snapshots=[s,s],**args)['sameIssueHeld'])
    (p/'unknown.json').write_text(json.dumps(dict(evidence=m['originals'][1]['sha256'])));s=snap()
-   with self.assertRaises(ValueError):scan_manifest(m,a,snapshots=[s,s],**args)
+   with self.assertRaisesRegex(ValueError,'legacy archive aliases unresolved'):scan_manifest(m,a,snapshots=[s,s],**args)
  def test_real_package_two_originals_stages_every_byte(self):
   import shutil
   from test_approved_report_batch import case,package
@@ -129,7 +129,7 @@ class MultiTests(unittest.TestCase):
    self.assertTrue(state['reused']);self.assertFalse(state['sameIssueHeld'])
    (folder/'unknown.json').write_text(json.dumps(dict(evidence=real['originals'][1]['sha256'])))
    snapshot=snap()
-   with self.assertRaises(ValueError):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+   with self.assertRaisesRegex(ValueError,'ancillary archive alias unresolved'):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
  def test_complete_multi_archive_correlates_every_original_and_unknown_alias_holds(self):
   self.check_archive()
  def test_snapshot_refuses_tampered_accepted_archive_evidence(self):
@@ -172,15 +172,15 @@ class MultiTests(unittest.TestCase):
   self.assertEqual('complete',r['state']);self.assertEqual(1,len(claims));self.assertEqual(1,ev.count('create'));self.assertIn('photos/approved-1.jpg',ev);self.assertIn('photos/approved-2.jpg',ev);self.assertEqual(m,r['manifest']);self.assertTrue(r['photosAttached'])
  def test_lost_reservation_ack_causes_zero_city_effects(self):
   m,a,args,ev,_,_=self.exercise(fail_save=1)
-  with self.assertRaises(ValueError):execute_one(m,a,**args)
+  with self.assertRaisesRegex(ValueError,'synthetic lost acknowledgment'):execute_one(m,a,**args)
   self.assertNotIn('create',ev)
  def test_second_attachment_uncertainty_retains_first_receipt(self):
   m,a,args,ev,saves,_=self.exercise(fail_attach=1)
-  with self.assertRaises(ValueError):execute_one(m,a,**args)
+  with self.assertRaisesRegex(ValueError,'synthetic attachment uncertainty'):execute_one(m,a,**args)
   self.assertEqual('attaching',saves[-1]['state']);self.assertEqual('attached',saves[-1]['photos'][0]['state']);self.assertEqual('synthetic-web',saves[-1]['case']['WebCaseIdInCRM']);self.assertEqual(1,ev.count('create'))
  def test_missing_warning_and_same_issue_hold_before_effects(self):
   m,a,args,ev,_,_=self.exercise();del a['admission']['acknowledgment'];self.assertFalse(execute_one(m,a,**args)['mayReserve']);self.assertEqual([],ev)
   args['history']=lambda *args:dict(snapshot='f'*64,reused=True,sameIssueHeld=True)
-  with self.assertRaises(ValueError):execute_one(m,a,**args)
+  with self.assertRaisesRegex(ValueError,'same issue held; reconcile without replay'):execute_one(m,a,**args)
   self.assertEqual([],ev)
 if __name__=='__main__':unittest.main()
