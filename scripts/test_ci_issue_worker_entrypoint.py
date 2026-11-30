@@ -13,6 +13,10 @@ from test_approved_report_batch import case
 import approved_batch_worker as worker
 
 class EntryTests(unittest.TestCase):
+ def test_actual_worker_second_attachment_uncertainty_preserves_durable_issue_receipt(self):
+  self.exercise('multi-fail')
+ def test_actual_worker_multi_original_issue_prepares_once_and_attaches_all(self):
+  self.exercise('multi')
  def test_actual_worker_two_shared_issues_prepare_once_exact_receipts(self):
   self.exercise('legacy')
  def test_prior_issue_only_requires_exact_warning_then_two_receipts(self):
@@ -24,7 +28,10 @@ class EntryTests(unittest.TestCase):
   self.addCleanup(os.umask,old_umask)
   with tempfile.TemporaryDirectory() as td:
    root=Path(td);repo=root/'history';repo.mkdir();subprocess.run(['git','init','-q',str(repo)],check=True)
-   m,pin,files=case(1,'1280',1);old=copy.deepcopy(m);old['report'].update(subjectCode='1145',plate='1234567')
+   m,pin,files=case(1,'1280',2 if mode.startswith('multi') else 1);old=copy.deepcopy(m);
+   if mode.startswith('multi'):
+    old['originals']=old['originals'][:1];old['report']['photos']=old['report']['photos'][:1]
+   old['report'].update(subjectCode='1145',plate='1234567')
    sha=pin['originalSha256'];out=pin['outgoingSha256'];pw=b'synthetic-password';seed=identity_key(pw)
    record=dict(schemaVersion=1,noReplay=True,manifest=old,state='creating')
    if mode=='issue-only':
@@ -51,7 +58,8 @@ class EntryTests(unittest.TestCase):
    approvals=[];pins=[];entries={}
    for i,manifest in enumerate(manifests):
     a=bind(manifest,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id=f'synthetic-{i}')
-    state=scan([snap,snap],sha,out,a['issueIdentity'],pw,key_id='ci-issue-v1',seed=seed,photo_oids=oids)
+    from multi_original_issue import scan_manifest
+    state=scan_manifest(manifest,dict(kind='nonvehicle',stableIssueId=f'synthetic-{i}',admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw)
     self.assertTrue(state['reused']);self.assertFalse(state['sameIssueHeld'])
     from report_issue_identity import admit
     choice=admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=None)
@@ -66,6 +74,7 @@ class EntryTests(unittest.TestCase):
    package=root/'input.zip'
    with zipfile.ZipFile(package,'w') as z:
     for name,data in entries.items():z.writestr(name,data)
+   durable=[]
    work=root/'private';trees=[{p:e[2] for p,e in snap.entries.items()} for _ in range(2)];events=[]
    class Response(io.BytesIO):
     def __enter__(self):return self
@@ -74,7 +83,7 @@ class EntryTests(unittest.TestCase):
     def open(self,request,timeout):
      body=json.loads(request.data);blob=base64.b64decode(body['content']);oid=hashlib.sha1(b'blob '+str(len(blob)).encode()+b'\0'+blob).hexdigest();path=request.full_url.split('/contents/')[1]
      if trees[0].get(path)!=body.get('sha'):raise ValueError('synthetic CAS')
-     trees[0][path]=oid;return Response(json.dumps(dict(content=dict(sha=oid))).encode())
+     trees[0][path]=oid;durable.append(blob);return Response(json.dumps(dict(content=dict(sha=oid))).encode())
    from issue_claim_store import IssueClaim as RealClaim
    def claim(*args,**kwargs):return RealClaim(*args,**dict(kwargs,opener=Open()))
    class Api:
@@ -82,11 +91,15 @@ class EntryTests(unittest.TestCase):
     def preflight(self,reports):
      assert self.prepared is None;self.prepared=copy.deepcopy(reports);events.append('preflight')
      for report in reports:
-      assert (work/'reports'/report['reportId']/report['photos'][0]['path']).read_bytes()==files['photos/approved-1.jpg']
+      for photo in report['photos']:
+       assert (work/'reports'/report['reportId']/photo['path']).read_bytes()==files[photo['path']]
     def create(self,report):
      assert report==self.prepared[self.next];self.next+=1;events.append('create')
      return dict(CaseIdInCRM='00000000-0000-0000-0000-000000000000',WebCaseIdInCRM=f'synthetic-{self.next}')
-    def attach(self,*args):events.append('attach');return True
+    def attach(self,*args):
+     events.append('attach')
+     if mode=='multi-fail' and events.count('attach')==2:raise ValueError('synthetic second attachment uncertain')
+     return True
     def close(self):events.append('close')
    real_path=Path
    def path(value):return work if value=='/tmp/approved-case-batch' else real_path(value)
@@ -108,10 +121,23 @@ class EntryTests(unittest.TestCase):
      return real_history(*args)
    env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
    with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    self.assertEqual(0,worker.main())
+    if mode=='multi-fail':
+     self.assertEqual(1,worker.main())
+    else:self.assertEqual(0,worker.main())
    from approved_batch_history import decrypt_claim
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
+   if mode=='multi-fail':
+    from ci_issue_batch import IssueClaim
+    self.assertEqual(['preflight','create','attach','attach','close'],events)
+    self.assertEqual([],result['reports'])
+    # The returned result cannot claim completion. The real encrypted durable
+    # journal writes, captured through CAS below, preserve the accepted case.
+    self.assertTrue(durable)
+    journal=json.loads(decrypt_claim(durable[-1],pw))['record']
+    self.assertEqual('attaching',journal['state']);self.assertEqual('attached',journal['photos'][0]['state'])
+    self.assertEqual('synthetic-1',journal['case']['WebCaseIdInCRM'])
+    return
    self.assertEqual(2,len(result['reports']));self.assertTrue(all(r['state']=='complete' for r in result['reports']))
-   self.assertEqual(['preflight','create','attach','create','attach','close'],events)
+   self.assertEqual(['preflight','create','attach','attach','create','attach','attach','close'] if mode=='multi' else ['preflight','create','attach','create','attach','close'],events)
 
 if __name__=='__main__':unittest.main()

@@ -21,6 +21,10 @@ class BindingTests(unittest.TestCase):
   for plate in ['',None,'1234567']:
    other=copy.deepcopy(self.manifest);other['report']['plate']=plate
    with self.assertRaises(ValueError):bind(other,**self.args)
+ def test_multi_original_vehicle_binding_refused(self):
+  m=fixture(count=2,category='1145')[0];m['report']['plate']='1234567'
+  with self.assertRaisesRegex(ValueError,'multi-original vehicle binding refused'):
+   bind(m,**dict(self.args,kind='parking'))
  def test_parking_override_refuses(self):
   for category in ['1144','1145','01144']:
    other=copy.deepcopy(self.manifest);other['report']['subjectCode']=category
