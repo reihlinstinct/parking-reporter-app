@@ -98,7 +98,7 @@ class MultiTests(unittest.TestCase):
    snap=Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip());oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)}
    with self.assertRaisesRegex(ValueError,'unmatched issue evidence alias'):
     scan_manifest(m,a,snapshots=[snap,snap],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
- def test_complete_multi_archive_correlates_every_original_and_unknown_alias_holds(self):
+ def check_archive(self,tamper=None):
   from test_issue_archive_alias import MultiNestedAcceptedArchiveTests
   helper=MultiNestedAcceptedArchiveTests();helper.setUp();receipt=helper.receipt;m=receipt['manifest'];report=helper.report
   with tempfile.TemporaryDirectory() as td:
@@ -115,17 +115,36 @@ class MultiTests(unittest.TestCase):
    for path,data in files.items():
     if not path.startswith(('originals/','photos/')):continue
     target=folder/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+   if tamper:tamper(folder,real,report,receipt)
    current=copy.deepcopy(real);current['report']['reportId']='synthetic-new'
    a=dict(kind='nonvehicle',stableIssueId='synthetic-new',admission=bind(current,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-new'))
    def snap():
     subprocess.run(['git','-C',td,'add','.'],check=True);subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
     return Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
    snapshot=snap();oids={x['sha256']:snapshot.entries['reports/synthetic/'+x['path']][2] for x in real['originals']+r['photos']}
+   if tamper:
+    with self.assertRaises(ValueError):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+    return
    state=scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
    self.assertTrue(state['reused']);self.assertFalse(state['sameIssueHeld'])
    (folder/'unknown.json').write_text(json.dumps(dict(evidence=real['originals'][1]['sha256'])))
    snapshot=snap()
    with self.assertRaises(ValueError):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+ def test_complete_multi_archive_correlates_every_original_and_unknown_alias_holds(self):
+  self.check_archive()
+ def test_snapshot_refuses_tampered_accepted_archive_evidence(self):
+  def other_original_bytes(folder,real,report,receipt):
+   (folder/real['originals'][1]['path']).write_bytes(b'tampered')
+  def outgoing_bytes(folder,real,report,receipt):
+   (folder/real['report']['photos'][0]['path']).write_bytes(b'tampered')
+  def report_text(folder,real,report,receipt):
+   report['approved_description']='changed'
+   (folder/'report.json').write_text(json.dumps(report))
+  def receipt_case(folder,real,report,receipt):
+   receipt['case']['WebCaseIdInCRM']='other'
+   (folder/'accepted-claim.json').write_text(json.dumps(receipt))
+  for name,t in dict(original=other_original_bytes,outgoing=outgoing_bytes,text=report_text,case=receipt_case).items():
+   with self.subTest(name):self.check_archive(t)
  def exercise(self,fail_save=0,fail_attach=0,mutate=False):
   m,a=self.make();events=[];saves=[];evidence=dict(snapshot='f'*64,reused=True,sameIssueHeld=False)
   a['admission']['acknowledgment']=warning(m['originals'][0]['sha256'],a['admission']['issueIdentity'],a['admission']['manifestSha256'],evidence['snapshot'])

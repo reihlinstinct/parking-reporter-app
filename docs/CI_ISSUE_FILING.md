@@ -4,7 +4,7 @@ This adds an explicit version-3 encrypted package mode to the existing main-only
 
 ## Boundaries
 
-- Package byte, signature, image, EXIF and immutable outer-pin checks reuse the existing reader. Version 3 requires one original per case and explicit nonvehicle issue approvals. Parking cannot enter this route.
+- Package byte, signature, image, EXIF and immutable outer-pin checks reuse the existing reader. Version 3 requires explicit nonvehicle issue approvals. A case carries one original, or two to six originals in the multi-original shape described below. Parking cannot enter this route.
 - The controller recomputes the keyed identity from the actual normalized report, original and stable issue ID. Caller-supplied admission must match, and unexpected admission keys refuse.
 - Every case is checked for a bound Warning before any case effects. An acknowledgment is exact data bound to original, issue, manifest and immutable history snapshot. The trusted operator still owns approval and must obtain conscious intent, not manufacture it from file contents.
 - The existing CI encryption secret derives a separate identity key through a fixed HMAC domain. No new secret is generated or persisted. Losing or rotating that existing secret requires an independently reviewed migration. Historical records with another key ID refuse. This custody reuse is a review boundary, not an assertion of approval.
@@ -16,7 +16,7 @@ This adds an explicit version-3 encrypted package mode to the existing main-only
 
 ## Evidence and remaining qualification
 
-Local full Python discovery: 530 tests, zero failures, one existing skip, using a real JDK. An initial local discovery lacked javac on PATH and failed that explicit prerequisite; the corrected run passed. Targeted offline integration uses a real temporary Git snapshot, authenticated encrypted old claim, recomputed identity, Warning, exact acknowledgment, synthetic municipality, encrypted CAS backend, write fence and a refused second attempt. No live service is used by these tests.
+Test counts from an earlier full local discovery are not carried here; the exact-head CI run is the evidence. History scanning now authenticates single and multi-original accepted archive records (`accepted-claim.json`), so a stored multi-original nonvehicle issue no longer stops later single-original issue runs. Targeted offline integration uses a real temporary Git snapshot, authenticated encrypted old claim, recomputed identity, Warning, exact acknowledgment, synthetic municipality, encrypted CAS backend, write fence and a refused second attempt. No live service is used by these tests.
 
 A separate read-only private-history check classified the two intended evidence sets without changing their refs or making a claim or municipal request. Those private identifiers are not included here.
 
