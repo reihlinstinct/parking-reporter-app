@@ -209,6 +209,10 @@ def run(env, opener, clock=None, phase=lambda value: None):
         # usable for this lookup: some record (over ALL records) has a non-blank string in an
         # allowlisted case-number field and no record was withheld as ambiguous. Callers must not
         # report "not found" from it alone.
+        # It is deliberately weak: a single record with a non-blank string in either field is enough,
+        # even if that value is not in case-number format. It is a readability hint, not a schema check.
+        # field_names lists the keys of only the first FIELD_NAME_SAMPLE records, so a key that appears
+        # only later in the list is not shown; treat it as a sample, not the full schema.
         recognized = any(isinstance(record.get(field), str) and record[field].strip()
                          for record in incidents for field in CASE_NUMBER_FIELDS)
         ambiguous = sum(1 for record in incidents if is_ambiguous(record))
