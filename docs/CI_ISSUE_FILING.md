@@ -4,7 +4,7 @@ This adds an explicit version-3 encrypted package mode to the existing main-only
 
 ## Boundaries
 
-- Package byte, signature, image, EXIF and immutable outer-pin checks reuse the existing reader. Version 3 requires explicit nonvehicle issue approvals. A case carries one original, or two to six originals in the multi-original shape described below. Parking cannot enter this route.
+- Package byte, signature, image, EXIF and immutable outer-pin checks reuse the existing reader. Version 3 requires explicit nonvehicle issue approvals. A case carries one original, or two to five originals in the multi-original shape described below. Parking cannot enter this route.
 - The controller recomputes the keyed identity from the actual normalized report, original and stable issue ID. Caller-supplied admission must match, and unexpected admission keys refuse.
 - Every case is checked for a bound Warning before any case effects. An acknowledgment is exact data bound to original, issue, manifest and immutable history snapshot. The trusted operator still owns approval and must obtain conscious intent, not manufacture it from file contents.
 - The existing CI encryption secret derives a separate identity key through a fixed HMAC domain. No new secret is generated or persisted. Losing or rotating that existing secret requires an independently reviewed migration. Historical records with another key ID refuse. This custody reuse is a review boundary, not an assertion of approval.

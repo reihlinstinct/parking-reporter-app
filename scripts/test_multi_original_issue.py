@@ -98,7 +98,7 @@ class MultiTests(unittest.TestCase):
    snap=Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip());oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)}
    with self.assertRaisesRegex(ValueError,'unmatched issue evidence alias'):
     scan_manifest(m,a,snapshots=[snap,snap],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
- def check_archive(self,tamper=None):
+ def check_archive(self,tamper=None,error=None):
   from test_issue_archive_alias import MultiNestedAcceptedArchiveTests
   helper=MultiNestedAcceptedArchiveTests();helper.setUp();receipt=helper.receipt;m=receipt['manifest'];report=helper.report
   with tempfile.TemporaryDirectory() as td:
@@ -123,7 +123,7 @@ class MultiTests(unittest.TestCase):
     return Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
    snapshot=snap();oids={x['sha256']:snapshot.entries['reports/synthetic/'+x['path']][2] for x in real['originals']+r['photos']}
    if tamper:
-    with self.assertRaises(ValueError):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
+    with self.assertRaisesRegex(ValueError,error):scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
     return
    state=scan_manifest(current,a,snapshots=[snapshot,snapshot],photo_oids=oids,key_id=KEY,seed=SEED,password=PW)
    self.assertTrue(state['reused']);self.assertFalse(state['sameIssueHeld'])
@@ -143,8 +143,10 @@ class MultiTests(unittest.TestCase):
   def receipt_case(folder,real,report,receipt):
    receipt['case']['WebCaseIdInCRM']='other'
    (folder/'accepted-claim.json').write_text(json.dumps(receipt))
-  for name,t in dict(original=other_original_bytes,outgoing=outgoing_bytes,text=report_text,case=receipt_case).items():
-   with self.subTest(name):self.check_archive(t)
+  cases=dict(original=(other_original_bytes,'nested archive photo not authenticated'),outgoing=(outgoing_bytes,'historical photo object mismatch'),
+   text=(report_text,'accepted archive report binding differs'),case=(receipt_case,'archive receipt not authenticated'))
+  for name,(t,msg) in cases.items():
+   with self.subTest(name):self.check_archive(t,msg)
  def exercise(self,fail_save=0,fail_attach=0,mutate=False):
   m,a=self.make();events=[];saves=[];evidence=dict(snapshot='f'*64,reused=True,sameIssueHeld=False)
   a['admission']['acknowledgment']=warning(m['originals'][0]['sha256'],a['admission']['issueIdentity'],a['admission']['manifestSha256'],evidence['snapshot'])
