@@ -22,7 +22,7 @@ concurrency:
 jobs:
   release:
     name: Automated semantic release
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (!startsWith(github.event.head_commit.message, 'chore(release):')) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -111,7 +111,7 @@ jobs:
     permissions:
       contents: read
     name: Run summary
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [release]
     runs-on: ubuntu-24.04
     steps:

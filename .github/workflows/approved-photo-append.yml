@@ -35,9 +35,7 @@ concurrency:
 jobs:
   batch-source:
     name: append-source
-    if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.event_name == 'workflow_dispatch' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && inputs.confirm == 'APPEND_APPROVED_PHOTOS_ONCE' && github.ref == 'refs/heads/main'
-      && github.run_attempt == 1 }}
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' && github.event_name == 'workflow_dispatch' && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && inputs.confirm == 'APPEND_APPROVED_PHOTOS_ONCE' && github.ref == 'refs/heads/main' && github.run_attempt == 1) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -57,6 +55,7 @@ jobs:
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
       run: python3 -c "import os,sys; sys.path.insert(0,'scripts'); from approved_photo_append import source_guard; source_guard(os.environ)"
   submit-batch:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: append-photos
     needs: batch-source
     environment: submission-no-review

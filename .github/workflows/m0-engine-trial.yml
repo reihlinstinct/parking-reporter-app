@@ -24,7 +24,7 @@ jobs:
   # Login-only diagnostic: no case writes, no reviewer gate, and least
   # privilege - this job receives only the three J106 secrets.
   trial-login:
-    if: github.ref == 'refs/heads/main' && inputs.phase == 'login-only'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main' && inputs.phase == 'login-only') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -105,7 +105,7 @@ jobs:
   # exact report text still needs his explicit approval in chat first, and
   # its sha256 is bound here via the dispatch input.
   trial-submit:
-    if: github.repository == 'reihlinstinct/parking-reporter-app' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.phase == 'submit'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.repository == 'reihlinstinct/parking-reporter-app' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.phase == 'submit') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: m0-trial-submit

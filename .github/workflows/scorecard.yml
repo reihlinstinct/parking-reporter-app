@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   guard:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Scorecard regression guard
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -30,7 +31,7 @@ jobs:
           python3 -m unittest discover -s tests/security -p test_scorecard_guard.py -v
           python3 scripts/security/scorecard_guard.py
   analysis:
-    if: github.event_name != 'pull_request'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.event_name != 'pull_request') }}"
     needs: guard
     name: Scorecard analysis
     runs-on: ubuntu-24.04
@@ -56,7 +57,7 @@ jobs:
           sarif_file: results.sarif
 
   summary:
-    if: always() && github.event_name != 'pull_request'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always() && github.event_name != 'pull_request') }}"
     permissions:
       contents: read
     name: Run summary

@@ -15,7 +15,7 @@ import urllib.request
 
 from live_batch_input import need
 import source_diagnostics as diagnostics
-from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, NoRedirect
+from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, github_execution_read, execution_identity, NoRedirect
 from approved_batch_package import validate, stage_photos
 from approved_batch_history import reconcile
 from audit_legacy_history import Snapshot
@@ -25,7 +25,7 @@ from supervised_api_trial import PrivateTrialClaim, encrypt_record, take_bridge_
 
 def pin_inputs(env, now=None):
     now = now or datetime.now(timezone.utc)
-    need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
+    need(execution_identity(env),
          'batch repository refused')
     need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1' and
          env.get('GITHUB_REF') == 'refs/heads/main', 'new main-only batch dispatch required')
@@ -53,6 +53,9 @@ def _source_guard_once(env, read):
     pin_inputs(env)
     need(read('/git/ref/heads/main', env)['object']['sha'] == env['GITHUB_SHA'],
          'batch source is not exact current main')
+    if env['GITHUB_REPOSITORY'] != REPOSITORY:
+        need(github_execution_read('/git/ref/heads/main', env)['object']['sha'] == env['GITHUB_SHA'],
+             'execution main is not exact approved source')
     checks = read('/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100', env)
     rows = checks.get('check_runs', [])
     need(checks.get('total_count') == len(rows) and 0 < len(rows) <= 100, 'batch main checks incomplete')

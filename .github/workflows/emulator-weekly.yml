@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   emulator:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -87,7 +88,7 @@ jobs:
 
   report-failure:
     needs: emulator
-    if: failure()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (failure()) }}"
     runs-on: ubuntu-24.04
     permissions:
       issues: write

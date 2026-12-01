@@ -23,7 +23,7 @@ concurrency:
 jobs:
   trial:
     # Owner-approved single encrypted package; durable create-only claim prevents replay.
-    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.confirm == 'TWO_CAR_ONCE' && inputs.other_writers_fenced == 'CONFIRMED' }}
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.confirm == 'TWO_CAR_ONCE' && inputs.other_writers_fenced == 'CONFIRMED') }}"
     environment: m0-trial-submit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
