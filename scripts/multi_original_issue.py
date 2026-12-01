@@ -21,7 +21,7 @@ def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, pa
         hashes={original['sha256'],photo['sha256']}
         states.append(scan(snapshots,original['sha256'],photo['sha256'],binding['issueIdentity'],password,
             key_id=key_id,seed=seed,photo_oids={h:photo_oids[h] for h in hashes},
-            allow_unclaimed=multi,stable_issue_id=approval['stableIssueId'] if approval['kind']=='nonvehicle' else None))
+            allow_unclaimed=multi or approval['kind']=='nonvehicle',stable_issue_id=approval['stableIssueId'] if approval['kind']=='nonvehicle' else None))
     if not multi:
         return states[0]
     return dict(snapshot=hashlib.sha256(canonical(states).encode()).hexdigest(),
