@@ -98,7 +98,11 @@ def assert_case_scope(day, env):
     except (KeyError, ValueError, TypeError):
         raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
 
-CASE_NUMBER_FIELDS = ('CaseNumberInCRM', 'WebCaseIdInCRM')
+# Offline schema evidence (not a verified live response from this tool): the 106 app list route returns
+# {"incidents": [...]} and the established own-case reader records the case number as top-level
+# `case_number`. `CaseNumberInCRM` and `WebCaseIdInCRM` are older candidate names from saved submission state, kept only as
+# fallbacks. All names are exact, top-level and string-only; any disagreement among them is ambiguous.
+CASE_NUMBER_FIELDS = ('case_number', 'CaseNumberInCRM', 'WebCaseIdInCRM')
 # Key names are unioned over a bounded prefix so one sparse first record cannot hide the shape.
 FIELD_NAME_SAMPLE = 50
 
@@ -114,8 +118,8 @@ def is_ambiguous(record):
     return len(set(case_values(record))) > 1
 
 def mentions_case_number(record, numbers):
-    # Top-level allowlisted fields only, exact match after strip. The list endpoint's real field
-    # is not established; a miss still returns field_names so the shape can be learned.
+    # Top-level allowlisted fields only, exact match after strip. The offline evidence names
+    # `case_number`; a miss still returns field_names so a live shape can be compared.
     # Fail closed on ambiguity: when both candidate fields hold non-blank strings that disagree,
     # the record's identity is unknown, so it is never selected.
     if not isinstance(record, dict):

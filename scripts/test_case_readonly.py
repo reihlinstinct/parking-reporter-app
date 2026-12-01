@@ -54,6 +54,21 @@ class ReadOnly(unittest.TestCase):
         got=self.read(self.lookup_env(),x)
         self.assertEqual(len(got['day_records']),2);self.assertEqual(got['excluded_records'],5)
         self.assertEqual(got['field_names'],['CaseNumberInCRM','WebCaseIdInCRM','meta','note','other','s'])
+    def test_case_lookup_matches_case_number_field_named_by_offline_schema(self):
+        # Synthetic key-only fixture. Field names follow the offline schema evidence for the list route
+        # (case_number, createdon, statusname, streetname, hasFiles); it is not a live response.
+        n='2610-0000001'
+        x=self.fake([dict(case_number=n,createdon='2026-10-27T10:00:00',statusname='synthetic',streetname='synthetic',hasFiles=True),
+                     dict(case_number=' '+n+' '),dict(case_number='2610-0000002'),dict(case_number=[n]),dict(meta=dict(case_number=n))])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['matched_numbers'],[n]);self.assertEqual(got['unmatched_numbers'],[])
+        self.assertTrue(got['schema_recognized']);self.assertEqual(got['ambiguous_records'],0);self.assertTrue(got['list_readable_for_lookup'])
+        self.assertEqual(got['field_names'],['case_number','createdon','hasFiles','meta','statusname','streetname'])
+    def test_case_number_disagreeing_with_an_older_candidate_field_is_ambiguous(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,CaseNumberInCRM='2610-0000002'),dict(case_number='2610-0000003',WebCaseIdInCRM=n)]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],2);self.assertFalse(got['list_readable_for_lookup'])
+        self.assertEqual(got['unmatched_numbers'],[n])
     def test_case_lookup_unrecognized_schema_is_not_readable_for_lookup(self):
         got=self.read(self.lookup_env(),self.fake([dict(somethingElse='2610-0000001',createdon='2026-10-27T10:00:00')]))
         self.assertEqual(got['day_records'],[]);self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
