@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -30,15 +31,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError('redirect refused')
 
 
-def github_read(path, env):
-    # Only fixed GitHub repository endpoints. No user-supplied host or URL.
+def github_read(path, env, attempts=3, sleep=time.sleep):
+    """Fixed GitHub repository GET. Read-only, so a bounded retry of a transient transport
+    or truncated-body failure is safe. Semantic refusals are never retried."""
     request = urllib.request.Request('https://api.github.com/repos/' + REPOSITORY + path,
         headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-        raw = response.read(2 * 1024 * 1024 + 1)
-    need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
-    return json.loads(raw)
+    for attempt in range(attempts):
+        try:
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+                raw = response.read(2 * 1024 * 1024 + 1)
+            need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
+            return json.loads(raw)
+        except (json.JSONDecodeError, TimeoutError, urllib.error.URLError) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code < 500: raise
+            if attempt == attempts - 1: raise
+            sleep(1 + attempt)
 
 
 def pin_inputs(env, now=None):
