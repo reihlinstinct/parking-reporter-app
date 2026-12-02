@@ -57,6 +57,10 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
     for m,a,state in zip(manifests,approvals,states):
         def factory(identity):
             return IssueClaim(identity,token,password,dict(a['admission'],stableIssueId=a['stableIssueId'],keyId=key_id),opener=opener,acknowledged=fence.acknowledge)
+        # Single-original manifests file through the single-original controller
+        # (ci_issue_controller.run -> issue_reservation.execute: reservation, create,
+        # attach). execute_one is the multi-original controller only; its
+        # 'multi-original issue required' refusal never blocks single-photo filing.
         controller=execute_one if len(m['originals']) > 1 else run
         result=controller(m,a,key_id=key_id,seed=seed,history=lambda *args:copy.deepcopy(state),
                    claim_factory=factory,api=PreparedCaseApi(m['report']),guard=current_guard,run_id=run_id)
