@@ -80,7 +80,7 @@ class RouteTests(unittest.TestCase):
     def test_successor_route_pins_and_allowed_set(self):
         self.assertEqual('submission/stable-main-20261130',s.BRANCH)
         self.assertEqual('655fab67949b075d5505bcb760895cb42fbc8a13',s.BASE)
-        self.assertEqual(17,len(s.ALLOWED))
+        self.assertEqual(20,len(s.ALLOWED))
         for path in s.ALLOWED: self.assertFalse(path.startswith(('/','..')))
         for path in ['scripts/approved_batch_worker.py','scripts/approved_report.py',
                      'scripts/supervised_api_trial.py','scripts/live_batch_input.py']:
