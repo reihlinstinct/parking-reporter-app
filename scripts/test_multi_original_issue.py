@@ -25,6 +25,17 @@ class MultiTests(unittest.TestCase):
   self.assertEqual(a['admission']['issueIdentity'],b['issueIdentity'])
   self.assertNotEqual(a['admission']['manifestSha256'],b['manifestSha256'])
   with self.assertRaisesRegex(ValueError,'verified report binding refused'):verify(changed,a['admission'],key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-infra')
+ def test_single_fresh_nonvehicle_photo_is_admitted_without_prior_claim(self):
+  m=fixture(count=1,category='17841')[0]
+  a=dict(kind='nonvehicle',stableIssueId='synthetic-fresh',admission=bind(m,key_id=KEY,seed=SEED,kind='nonvehicle',stable_issue_id='synthetic-fresh'))
+  sha=m['originals'][0]['sha256'];out=m['report']['photos'][0]['sha256']
+  args=dict(key_id=KEY,seed=SEED,password=PW,photo_oids={sha:'a'*40,out:'b'*40})
+  with tempfile.TemporaryDirectory() as td:
+   p=Path(td);subprocess.run(['git','init','-q',td],check=True);(p/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   subprocess.run(['git','-C',td,'add','.'],check=True);subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+   s=Snapshot(p,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   result=scan_manifest(m,a,snapshots=[s,s],**args)
+   self.assertFalse(result['reused']);self.assertFalse(result['sameIssueHeld'])
  def test_real_history_used_original_and_fresh_map_with_unknown_alias_hold(self):
   m,a=self.make();old=copy.deepcopy(m);old['originals']=old['originals'][:1];old['report']['photos']=old['report']['photos'][:1];old['report'].update(subjectCode='1145',plate='1234567')
   sha=m['originals'][0]['sha256'];args=dict(key_id=KEY,seed=SEED,password=PW,photo_oids={x['sha256']:str(i%10)*40 for i,x in enumerate(m['originals']+m['report']['photos'],1)})
