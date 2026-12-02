@@ -5,6 +5,8 @@ original, the issue identity and the manifest. Building it is not owner authorit
 the caller must have the owner's explicit approval to file this issue on a reused photo.
 Same-issue replay and vehicle members are refused. Nothing here writes or sends anything.
 """
+import copy
+
 from multi_original_issue import scan_manifest
 from report_issue_identity import warning
 
@@ -31,11 +33,11 @@ def acknowledged_approvals(manifests, approvals, *, snapshots, photo_oids, key_i
         state = scan_manifest(manifest, approval, snapshots=snapshots, photo_oids=photo_oids,
                               key_id=key_id, seed=seed, password=password)
         _need(not state['sameIssueHeld'], 'same issue held; reconcile without replay')
-        admission = dict(approval['admission'])
+        admission = copy.deepcopy(approval['admission'])
         if state['reused']:
             _need('acknowledgment' not in admission, 'acknowledgment already present')
             admission['acknowledgment'] = warning(
                 manifest['originals'][0]['sha256'], admission['issueIdentity'],
                 admission['manifestSha256'], state['snapshot'])
-        result.append(dict(approval, admission=admission))
+        result.append(dict(copy.deepcopy(approval), admission=admission))
     return result

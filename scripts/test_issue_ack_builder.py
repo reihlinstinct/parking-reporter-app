@@ -1,4 +1,5 @@
 """Synthetic tests for the REUSED_PHOTO acknowledgment builder (#954). No real data."""
+import copy
 import unittest
 from unittest.mock import patch
 import issue_ack_builder as B
@@ -22,6 +23,15 @@ class AckBuilderTest(unittest.TestCase):
             code='REUSED_PHOTO', originalSha256=H('a'), issueIdentity=H('b'),
             manifestSha256=H('c'), evidenceSnapshot=H('d')))
         self.assertNotIn('acknowledgment', APPROVAL['admission'])
+
+    def test_input_is_not_mutated_and_output_shares_nothing(self):
+        approval = dict(APPROVAL, admission=dict(APPROVAL['admission'], nested=dict(x=[1])))
+        before = copy.deepcopy(approval)
+        for reused in (True, False):
+            out = build(dict(snapshot=H('d'), reused=reused, sameIssueHeld=False), approval)
+            self.assertEqual(approval, before)
+            out[0]['admission']['nested']['x'].append(2)
+            self.assertEqual(approval, before)
 
     def test_fresh_original_is_unchanged(self):
         out = build(dict(snapshot=H('d'), reused=False, sameIssueHeld=False))
