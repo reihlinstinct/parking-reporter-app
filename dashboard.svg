@@ -3,19 +3,19 @@
 <rect width="900" height="650" rx="12" fill="#ffffff"/>
 <g font-family="Arial, sans-serif">
 <text x="28" y="38" font-size="24" fill="#251f21" font-weight="600">Repository dashboard / ANDROID</text>
-<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main 6b95dda30d | Snapshot 2026-12-02 00:38:19Z</text>
+<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main 8850989d5a | Snapshot 2026-12-02 14:34:32Z</text>
 <path d="M28 82H872" stroke="#eae9ea"/>
 <text x="28" y="112" font-size="18" fill="#251f21" font-weight="600">Source size</text>
-<text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">10,602 production code lines</text>
-<text x="28" y="170" font-size="14" fill="#585254" font-weight="400">21,587 test lines</text>
+<text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">10,571 production code lines</text>
+<text x="28" y="170" font-size="14" fill="#585254" font-weight="400">21,492 test lines</text>
 <text x="28" y="194" font-size="13" fill="#585254" font-weight="400">cloc 2.08: excludes blank lines and comment-only lines.</text>
 <text x="28" y="214" font-size="13" fill="#585254" font-weight="400">app/src/main Kotlin / Java; excludes debug, data and tools.</text>
 <text x="28" y="250" font-size="18" fill="#251f21" font-weight="600">Source trend</text>
 <path d="M70 275V375H825" stroke="#eae9ea" fill="none"/>
-<polyline fill="none" stroke="#251f21" stroke-width="3" points="70.0,345.7 145.5,344.1 221.0,343.6 296.5,343.6 372.0,343.6 447.5,343.6 523.0,343.6 598.5,343.6 674.0,342.5 749.5,342.1 825.0,342.1"/>
-<circle cx="825.0" cy="342.1" r="4" fill="#251f21"/>
-<polyline fill="none" stroke="#73a89a" stroke-width="3" points="70.0,317.7 145.5,313.3 221.0,312.0 296.5,311.9 372.0,311.9 447.5,311.9 523.0,311.9 598.5,311.9 674.0,309.9 749.5,307.9 825.0,307.9"/>
-<circle cx="825.0" cy="307.9" r="4" fill="#73a89a"/>
+<polyline fill="none" stroke="#251f21" stroke-width="3" points="70.0,345.7 145.5,344.1 221.0,343.6 296.5,343.6 372.0,343.6 447.5,343.6 523.0,343.6 598.5,343.6 674.0,342.5 749.5,342.1 825.0,342.2"/>
+<circle cx="825.0" cy="342.2" r="4" fill="#251f21"/>
+<polyline fill="none" stroke="#73a89a" stroke-width="3" points="70.0,317.7 145.5,313.3 221.0,312.0 296.5,311.9 372.0,311.9 447.5,311.9 523.0,311.9 598.5,311.9 674.0,309.9 749.5,307.9 825.0,308.2"/>
+<circle cx="825.0" cy="308.2" r="4" fill="#73a89a"/>
 <text x="28" y="283" font-size="11" fill="#585254" font-weight="400">32,189</text>
 <text x="49" y="379" font-size="11" fill="#585254" font-weight="400">0</text>
 <text x="70" y="398" font-size="12" fill="#585254" font-weight="400">2026-11-22</text>
@@ -25,19 +25,19 @@
 <text x="260" y="422" font-size="13" fill="#585254" font-weight="400">Daily snapshots; history begins at first collection.</text>
 <path d="M28 442H872" stroke="#eae9ea"/>
 <text x="28" y="472" font-size="18" fill="#251f21" font-weight="600">Line coverage</text>
-<text x="28" y="506" font-size="26" fill="#251f21" font-weight="600">57.95%</text>
-<text x="148" y="506" font-size="14" fill="#585254" font-weight="400">4,375 / 7,550 executable instrumented lines</text>
+<text x="28" y="506" font-size="26" fill="#251f21" font-weight="600">57.81%</text>
+<text x="148" y="506" font-size="14" fill="#585254" font-weight="400">4,351 / 7,526 executable instrumented lines</text>
 <rect x="28" y="520" width="390" height="8" rx="4" fill="#eae9ea"/>
-<rect x="28" y="520" width="226.0" height="8" rx="4" fill="#73a89a"/>
+<rect x="28" y="520" width="225.5" height="8" rx="4" fill="#73a89a"/>
 <text x="28" y="550" font-size="13" fill="#585254" font-weight="400">Debug JVM app classes only (not combined coverage).</text>
 <text x="28" y="570" font-size="13" fill="#585254" font-weight="400">Excludes api-bridge and emulator / E2E tests.</text>
-<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-12-02 at 6b95dda30d</text>
+<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-12-02 at d9885e19a6</text>
 <text x="28" y="610" font-size="13" fill="#585254" font-weight="400">Not remeasured for every newer main commit.</text>
 <text x="560" y="472" font-size="18" fill="#251f21" font-weight="600">Issues / excludes pull requests</text>
-<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">176 open</text>
-<text x="720" y="510" font-size="24" fill="#251f21" font-weight="600">266 closed</text>
+<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">179 open</text>
+<text x="720" y="510" font-size="24" fill="#251f21" font-weight="600">267 closed</text>
 <rect x="560" y="526" width="300" height="12" rx="4" fill="#eae9ea"/>
-<rect x="560" y="526" width="180.5" height="12" rx="4" fill="#73a89a"/>
+<rect x="560" y="526" width="179.6" height="12" rx="4" fill="#73a89a"/>
 <text x="560" y="564" font-size="13" fill="#585254" font-weight="400">Current state, not a release-readiness score.</text>
 <text x="28" y="638" font-size="12" fill="#585254" font-weight="400">Automatic snapshots from main and existing reports. No app tests or live reports are started.</text>
 </g></svg>
