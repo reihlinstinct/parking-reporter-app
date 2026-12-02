@@ -17,7 +17,10 @@ ALLOWED = {'.github/workflows/approved-case-batch.yml',
            'scripts/issue_history_snapshot.py', 'scripts/multi_original_issue.py',
            'scripts/test_bound_issue_input.py', 'scripts/test_ci_issue_worker_entrypoint.py',
            'scripts/test_issue_archive_alias.py', 'scripts/test_issue_history_snapshot.py',
-           'scripts/test_multi_original_issue.py'}
+           'scripts/test_multi_original_issue.py',
+           # Carried by merged PRs 977/978 on this branch.
+           'scripts/submission_branch.py', 'scripts/test_ci_issue_batch.py',
+           'scripts/test_github_read_retry.py'}
 
 
 def pins(env, now=None):
