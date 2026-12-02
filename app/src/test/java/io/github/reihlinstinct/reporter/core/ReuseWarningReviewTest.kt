@@ -5,7 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReuseWarningReviewTest {
-    private fun draft() = ReviewDraft(Evidence("synthetic-id", "a".repeat(64), null, 31.0, 35.0),
+    private fun draft() = ReviewDraft(Evidence("synthetic-id", "a".repeat(64), null, 31.77, 35.21),
         "", "synthetic street 1", "municipal:1280", "synthetic infrastructure request", emptySet(),
         nonparkingIssueId = "synthetic-issue")
     private fun warning(d: ReviewDraft) = ReportIssueIdentity.ReuseWarning(d.evidence.originalSha256,
@@ -40,8 +40,8 @@ class ReuseWarningReviewTest {
     @Test fun evidenceChangeThenRevertNeverRevivesAck() {
         val d = draft().copy(confirmedTime="2026-11-24T08:00:00+02:00")
         val w = warning(d); val reviewed = ReuseWarningReview.acknowledge(d,w)
-        val reverted = reviewed.confirmEvidence("2026-11-24T08:01:00+02:00",31.0,35.0)
-            .confirmEvidence("2026-11-24T08:00:00+02:00",31.0,35.0)
+        val reverted = reviewed.confirmEvidence("2026-11-24T08:01:00+02:00",31.77,35.21)
+            .confirmEvidence("2026-11-24T08:00:00+02:00",31.77,35.21)
         assertEquals(d.digest(),reverted.digest()); assertFalse(ReuseWarningReview.current(reverted,w))
         val photo = ExtraPhoto(Evidence("second", "e".repeat(64), null, null, null), "originals/second.jpg")
         val removed = reviewed.addPhotos(listOf(photo)).removePhoto("second")
