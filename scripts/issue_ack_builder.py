@@ -29,6 +29,9 @@ def acknowledged_approvals(manifests, approvals, *, snapshots, photo_oids, key_i
     _need(len(manifests) == len(approvals) and manifests, 'manifest and approval lists differ')
     result = []
     for manifest, approval in zip(manifests, approvals):
+        originals = manifest.get('originals') if isinstance(manifest, dict) else None
+        _need(isinstance(originals, list) and originals and all(isinstance(o, dict) and isinstance(o.get('sha256'), str) for o in originals),
+              'manifest has no usable originals')
         _need(approval.get('kind') == 'nonvehicle', 'acknowledgment only applies to a nonvehicle issue')
         state = scan_manifest(manifest, approval, snapshots=snapshots, photo_oids=photo_oids,
                               key_id=key_id, seed=seed, password=password)

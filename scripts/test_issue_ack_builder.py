@@ -50,6 +50,12 @@ class AckBuilderTest(unittest.TestCase):
         with self.assertRaises(B.AckRefused):
             build(dict(snapshot=H('d'), reused=True, sameIssueHeld=False), approval)
 
+    def test_manifest_without_originals_refuses(self):
+        for bad in (dict(originals=[]), dict(), dict(originals=[dict()]), dict(originals='x')):
+            with patch.object(B, 'scan_manifest', return_value=dict(snapshot=H('d'), reused=True, sameIssueHeld=False)):
+                with self.assertRaises(B.AckRefused):
+                    B.acknowledged_approvals([bad], [APPROVAL], snapshots=None, photo_oids={}, key_id='k', seed=b's', password=b'p')
+
     def test_list_mismatch_refuses(self):
         with self.assertRaises(B.AckRefused):
             B.acknowledged_approvals([MANIFEST], [], snapshots=None, photo_oids={}, key_id='k', seed=b's', password=b'p')
