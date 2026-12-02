@@ -56,4 +56,40 @@ class BatchTests(unittest.TestCase):
    with self.assertRaises(ValueError):execute([p.manifest],[approval],**args)
    self.assertEqual(2,p.events.count('create'))
 
+ def test_single_fresh_nonvehicle_photo_files_end_to_end(self):
+  # A single fresh nonvehicle photo routes through the single-original controller
+  # (ci_issue_controller.run -> issue_reservation.execute) and reaches claim creation
+  # and attachment with no prior claim and no acknowledgment. Closes #976.
+  with tempfile.TemporaryDirectory() as root:
+   root=Path(root);subprocess.run(['git','init','-q',str(root)],check=True)
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   subprocess.run(['git','-C',str(root),'add','.'],check=True);subprocess.run(['git','-C',str(root),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','synthetic'],check=True)
+   snap=Snapshot(root,subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip())
+   pw=b'synthetic-password';seed=identity_key(pw)
+   p=Ports();m=p.manifest
+   sha=m['originals'][0]['sha256'];out=m['report']['photos'][0]['sha256']
+   a=bind(m,key_id='synthetic',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-fresh')
+   approval=dict(kind='nonvehicle',stableIssueId='synthetic-fresh',admission=a)
+   oids={sha:'a'*40,out:'b'*40};trees=[{k:v[2] for k,v in snap.entries.items()} for _ in range(2)]
+   class Response(io.BytesIO):
+    def __enter__(self):return self
+    def __exit__(self,*args):self.close()
+   class Open:
+    def open(self,request,timeout):
+     body=json.loads(request.data);blob=base64.b64decode(body['content']);oid=hashlib.sha1(b'blob '+str(len(blob)).encode()+b'\0'+blob).hexdigest()
+     path=request.full_url.split('/contents/')[1];current=trees[0].get(path)
+     if current!=body.get('sha'):raise ValueError('synthetic CAS conflict')
+     trees[0][path]=oid
+     return Response(json.dumps(dict(content=dict(sha=oid))).encode())
+   args=dict(snapshots=[snap,snap],photo_oids=oids,key_id='synthetic',seed=seed,password=pw,token='synthetic',api=p,guard=p.guard,current_trees=lambda:trees,run_id='synthetic',opener=Open())
+   result=execute([m],[approval],**args)
+   self.assertEqual('complete',result['outcome'])
+   self.assertEqual(1,p.events.count('preflight'));self.assertEqual(1,p.events.count('create'));self.assertEqual(1,p.events.count('attach'))
+   # The durable issue claim journal was persisted through the CAS fence.
+   journal='api-issues/'+a['issueIdentity']+'.aesgcm'
+   self.assertIn(journal,trees[0])
+   # No replay: the same single-photo batch is refused by the held identity claim.
+   with self.assertRaises(ValueError):execute([m],[approval],**args)
+   self.assertEqual(1,p.events.count('create'))
+
 if __name__=='__main__':unittest.main()
