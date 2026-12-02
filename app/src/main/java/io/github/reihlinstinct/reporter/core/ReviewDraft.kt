@@ -64,13 +64,13 @@ data class ReviewDraft(
      */
     fun addPhotos(added: List<ExtraPhoto>, ownedElsewhere: Set<String> = emptySet()): ReviewDraft {
         require(added.none { it.evidence.originalSha256 in ownedElsewhere }) { "photo already belongs to another report" }
-        return copy(extraPhotos = extraPhotos + added)
+        return copy(reuseAcknowledgment = null, extraPhotos = extraPhotos + added)
     }
     /** Removes a secondary photo. Removing the primary needs the persistence step and refuses here. */
     fun removePhoto(photoId: String): ReviewDraft {
         require(photoId != evidence.stableId) { "primary photo removal is not supported here" }
         require(extraPhotos.any { it.evidence.stableId == photoId }) { "unknown photo" }
-        return copy(extraPhotos = extraPhotos.filterNot { it.evidence.stableId == photoId })
+        return copy(reuseAcknowledgment = null, extraPhotos = extraPhotos.filterNot { it.evidence.stableId == photoId })
     }
     fun needsPlate(): Boolean = plateRequired ?: TopicIdentity.needsPlate(subject)
     fun isReady(): Boolean = (unresolved - ReportTime.retiredWarnings).isEmpty() &&
@@ -94,7 +94,7 @@ data class ReviewDraft(
             .joinToString("") { "%02x".format(it) }
     }
     fun confirmEvidence(time: String, latitude: Double?, longitude: Double?): ReviewDraft =
-        copy(confirmedTime = time, confirmedLatitude = latitude, confirmedLongitude = longitude,
+        copy(reuseAcknowledgment = null, confirmedTime = time, confirmedLatitude = latitude, confirmedLongitude = longitude,
             unresolved = emptySet())
     fun edit(plate: String = this.plate, address: String = this.address,
              subject: String = this.subject, text: String = this.exactHebrewText,
