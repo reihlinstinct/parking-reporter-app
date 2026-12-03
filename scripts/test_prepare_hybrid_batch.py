@@ -28,6 +28,8 @@ class PreparePinsTest(unittest.TestCase):
                 self.assertEqual(validate.call_args.args[3], '2' * 64)
                 command = run.call_args.args[0]
                 self.assertEqual(command[command.index('-md') + 1], 'sha256')
+                self.assertNotIn('-in', command)
+                self.assertEqual(run.call_args.kwargs['input'], b'{}')
             self.assertFalse((root / 'input').exists())
             self.assertFalse((root / 'effective.json').exists())
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import secrets
 import ipaddress
 import json
 import os
@@ -224,14 +226,19 @@ def down() -> None:
             run('ip','route','del',state['server']+'/32',check=False)
         except Exception:pass
     # Never delete a pre-existing or subsequently replaced host configuration.
-    # The fixed inventory has hashes only, never secret contents or arbitrary paths.
+    # The fixed inventory has keyed tags only, never secret contents or arbitrary paths.
+    # The random run key is private runtime state, needed by the separate teardown process.
     try:
         written = json.loads((ROOT / 'generated-config.json').read_text())
+        cleanup_key = (ROOT / 'cleanup-key').read_bytes()
+        if len(cleanup_key) != 32: raise ValueError('invalid cleanup key')
     except (OSError, ValueError):
-        written = {}
+        written, cleanup_key = {}, b''
     for name, path in config_destinations().items():
         try:
-            if name in written and hashlib.sha256(path.read_bytes()).hexdigest() == written[name]:
+            if name in written and hmac.compare_digest(
+                    hmac.new(cleanup_key, name.encode() + b'\x00' + path.read_bytes(), hashlib.sha256).hexdigest(),
+                    written[name]):
                 path.unlink()
         except OSError: pass
     shutil.rmtree(ROOT,ignore_errors=True)
@@ -263,11 +270,15 @@ def up(env: Mapping[str,str]) -> None:
     (ROOT/'state.json').write_text(json.dumps({'server':address}))
     destinations = dict(config_destinations(), **{'ppp-options': ROOT / 'ppp-options'})
     written = {}
+    cleanup_key = secrets.token_bytes(32)
+    key_path = ROOT / 'cleanup-key'
+    key_path.write_bytes(cleanup_key)
+    key_path.chmod(0o600)
     stage('write_private_config')
     for name,content in configs(address,psk,user,password).items():
         dest=destinations[name];dest.parent.mkdir(parents=True,exist_ok=True);dest.write_text(content);dest.chmod(0o600)
         if name in config_destinations():
-            written[name] = hashlib.sha256(content.encode()).hexdigest()
+            written[name] = hmac.new(cleanup_key, name.encode() + b'\x00' + content.encode(), hashlib.sha256).hexdigest()
             (ROOT / 'generated-config.json').write_text(json.dumps(written))
     # Kill switch: every HTTPS effect (including private ledger) must use PPP.
     # IPv6 HTTPS is rejected so no IPv6 route can bypass this IPv4-only profile.
