@@ -18,8 +18,10 @@ data class ReportRecord(
 
 /**
  * Evidence alias for a SECONDARY photo. Version 3 preserves aliases per report.
- * The conservative import APIs still check all aliases transactionally. Explicit reusable
- * imports create drafts only; logical identity reservations protect effects separately.
+ * The conservative import APIs (reserveChecked, addPhotos) still check all aliases
+ * transactionally. reserve() itself is a raw insert: its only caller is
+ * reserveReusableDraft, which creates drafts only for explicit reusable imports;
+ * logical identity reservations protect effects separately at send.
  */
 @Entity(tableName = "photo_claims", primaryKeys = ["originalSha256", "stableId"], indices = [Index(value = ["stableId"])])
 data class PhotoClaim(
@@ -66,9 +68,11 @@ abstract class ReportDao {
         reserve(record)
     }
 
-    /** Explicit reusable import creates a draft only. Admission/Warning and logical holds are
-     * mandatory again at send; this method never authorizes any municipal effect. Legacy
-     * rows and photo aliases remain available for fail-closed reconciliation. */
+    /** Explicit reusable import creates a draft only; this is the ONLY caller of the raw
+     * reserve() insert. Admission/Warning and logical holds are mandatory again at send;
+     * this method never authorizes any municipal effect. Legacy rows and photo aliases
+     * remain available for fail-closed reconciliation. Every other production import must
+     * use reserveChecked, which rejects a duplicate photo hash transactionally. */
     @Transaction
     open suspend fun reserveReusableDraft(record: ReportRecord) { reserve(record) }
 
@@ -110,7 +114,8 @@ abstract class ReportDatabase : RoomDatabase() {
             }
         }
         /** Version 3 separates evidence aliases from logical issue uniqueness. No row or
-         * receipt is deleted. The old import API keeps its conservative duplicate behavior. */
+         * receipt is deleted. The old import path (reserveChecked) keeps its conservative
+         * duplicate behavior; only the new explicit reserveReusableDraft bypasses it. */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DROP INDEX `index_reports_originalSha256`")
