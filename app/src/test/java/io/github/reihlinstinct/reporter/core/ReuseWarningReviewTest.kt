@@ -29,7 +29,7 @@ class ReuseWarningReviewTest {
         assertFalse(ReuseWarningReview.current(a,w.copy(evidenceSnapshot="d".repeat(64))))
     }
     @Test fun parkingCannotUseNonparkingWarningAcknowledgment() {
-        val d = draft().copy(subject="municipal:1145",plate="1234567")
+        val d = draft().copy(subject="municipal:1145",plate="1111111")
         assertThrows(IllegalArgumentException::class.java) { ReuseWarningReview.acknowledge(d,warning(d)) }
     }
     @Test fun issueIdIsDigestBoundAndMalformedStateRefuses() {
