@@ -55,7 +55,11 @@ android {
             // The committed public vectors are the test input, never a copied fixture.
             resources.srcDir("../docs/prpkg2-spec")
         }
-        getByName("androidTest") { assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile) }
+        getByName("androidTest") {
+            assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile)
+            // Room MigrationTestHelper reads the compiler-exported schemas as assets.
+            assets.srcDir("schemas")
+        }
     }
     signingConfigs {
         if (persistentPreviewSigning) {
@@ -127,6 +131,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     kspAndroidTest("androidx.room:room-compiler:2.8.5")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.9.1")
