@@ -12,8 +12,12 @@ import urllib.error
 BASE = 'https://api.jerusalem.muni.il/CRMCityConnect/api/jerusalem/'
 MAX_BYTES = 16 * 1024 * 1024
 
+MAX_LOOKBACK_DAYS = 62
+MAX_CASE_NUMBERS = 5
+CASE_NUMBER = re.compile(r'[0-9]{4}-[0-9]{4,9}(?:/[0-9]{1,3})?')
+
 ERROR_CODES = frozenset({
-    'IDENTITY', 'LOGIN_SIZE', 'LOGIN_SHAPE', 'LOGIN_RESULT_MISSING', 'LOGIN_RESULT', 'LOGIN_TOKEN',
+    'IDENTITY', 'CASE_SCOPE', 'LOGIN_SIZE', 'LOGIN_SHAPE', 'LOGIN_RESULT_MISSING', 'LOGIN_RESULT', 'LOGIN_TOKEN',
     'CASES_SIZE', 'CASES_SHAPE', 'CASES_RESULT_MISSING', 'CASES_RESULT', 'CASES_LIST',
     'CASES_ITEM', 'DAY_SCOPE', 'CONFIG_MISSING', 'INVALID_JSON',
     'INVALID_ENCODING', 'TIMEOUT', 'TRANSPORT', 'LOCAL_IO', 'INTERNAL',
@@ -71,6 +75,61 @@ def assert_read_day(now=None, env=None):
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
         raise ReadFailure('DAY_SCOPE', 'current-day invocation scope refused') from None
 
+def assert_case_scope(day, env):
+    """Optional case-number lookup of this reporter's own cases, bounded and explicit.
+
+    Needs READ_CASE_NUMBERS (1 to 5 case numbers, comma separated) and READ_FROM_DAY
+    (the case's creation day, at most 62 days before the read day). Returns None for the
+    ordinary current-day read, or (numbers, from_day). Scope only: not a grant of permission.
+    """
+    raw = env.get('READ_CASE_NUMBERS')
+    if not raw and not env.get('READ_FROM_DAY'):
+        return None  # Both blank, as an unset workflow input arrives: the ordinary current-day read.
+    try:
+        if not isinstance(raw, str) or not raw: raise ValueError()
+        numbers = [part.strip() for part in raw.split(',')]
+        if not 1 <= len(numbers) <= MAX_CASE_NUMBERS or len(set(numbers)) != len(numbers): raise ValueError()
+        if any(not CASE_NUMBER.fullmatch(number) for number in numbers): raise ValueError()
+        raw_from = env['READ_FROM_DAY']
+        if not isinstance(raw_from, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw_from): raise ValueError()
+        from_day = date.fromisoformat(raw_from)
+        if not 0 <= (day - from_day).days <= MAX_LOOKBACK_DAYS: raise ValueError()
+        return numbers, from_day
+    except (KeyError, ValueError, TypeError):
+        raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
+
+# Offline schema evidence (not a verified live response from this tool): the 106 app list route returns
+# {"incidents": [...]} and the established own-case reader records the case number as top-level
+# `case_number`. `CaseNumberInCRM` and `WebCaseIdInCRM` are older candidate names from saved submission state, kept only as
+# fallbacks. All names are exact, top-level and string-only; any disagreement among them is ambiguous.
+CASE_NUMBER_FIELDS = ('case_number', 'CaseNumberInCRM', 'WebCaseIdInCRM')
+# Key names are unioned over a bounded prefix so one sparse first record cannot hide the shape.
+FIELD_NAME_SAMPLE = 50
+
+def case_values(record):
+    if not isinstance(record, dict):
+        return []
+    return [record[field].strip() for field in CASE_NUMBER_FIELDS
+            if isinstance(record.get(field), str) and record[field].strip()]
+
+def is_ambiguous(record):
+    # Both candidate fields hold non-blank strings that disagree: the record is never selected, so a
+    # lookup over such a list cannot claim that a number is absent.
+    return len(set(case_values(record))) > 1
+
+def mentions_case_number(record, numbers):
+    # Top-level allowlisted fields only, exact match after strip. The offline evidence names
+    # `case_number`; a miss still returns field_names so a live shape can be compared.
+    # Fail closed on ambiguity: when both candidate fields hold non-blank strings that disagree,
+    # the record's identity is unknown, so it is never selected.
+    if not isinstance(record, dict):
+        return False
+    values = [record[field].strip() for field in CASE_NUMBER_FIELDS
+              if isinstance(record.get(field), str) and record[field].strip()]
+    if len(set(values)) > 1:
+        return False
+    return any(value in numbers for value in values)
+
 def on_authorized_day(record, day):
     # The established app history contract uses createdon. Unzoned provider
     # timestamps have no proven zone. Keep only dates that agree under both
@@ -92,6 +151,7 @@ def on_authorized_day(record, day):
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))
     day = assert_read_day(clock(), env)
+    lookup = assert_case_scope(day, env)
     identity = env['REPORTER_ID_NUMBER']
     if not re.fullmatch(r'[0-9]{9}', identity):
         raise ReadFailure('IDENTITY', 'identity refused')
@@ -116,7 +176,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('LOGIN_RESULT', 'login refused')
     if not isinstance(token,str) or not token or len(token)>4096:
         raise ReadFailure('LOGIN_TOKEN', 'login refused')
-    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from='+day.isoformat()+'&caseType=2'
+    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from='+(lookup[1] if lookup else day).isoformat()+'&caseType=2'
     request = urllib.request.Request(endpoint, method='GET', headers=headers)
     # Recheck after Login as well: even that request may cross midnight.
     assert_read_day(clock(), env)
@@ -143,6 +203,30 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('CASES_ITEM', 'case shape refused')
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
+    if lookup:
+        # day_records keeps its name for the downstream matcher; in lookup mode it holds case-number
+        # matches and createdon is intentionally not applied (the request is bounded by from_day).
+        found = [record for record in incidents if mentions_case_number(record, lookup[0])]
+        # Fail closed on an unverified schema (issue 950). A miss NEVER proves that a case does not
+        # exist: the live list schema, number format (e.g. a "/NNN" suffix) and paging are unverified,
+        # and the list is bounded by from_day. list_readable_for_lookup only says the response looked
+        # usable for this lookup: some record (over ALL records) has a non-blank string in an
+        # allowlisted case-number field and no record was withheld as ambiguous. Callers must not
+        # report "not found" from it alone.
+        # It is deliberately weak: a single record with a non-blank string in either field is enough,
+        # even if that value is not in case-number format. It is a readability hint, not a schema check.
+        # field_names lists the keys of only the first FIELD_NAME_SAMPLE records, so a key that appears
+        # only later in the list is not shown; treat it as a sample, not the full schema.
+        recognized = any(isinstance(record.get(field), str) and record[field].strip()
+                         for record in incidents for field in CASE_NUMBER_FIELDS)
+        ambiguous = sum(1 for record in incidents if is_ambiguous(record))
+        matched = sorted({value for record in found for value in case_values(record) if value in lookup[0]})
+        return {'schema_recognized':recognized, 'ambiguous_records':ambiguous,
+                'list_readable_for_lookup':recognized and ambiguous == 0,
+                'matched_numbers':matched, 'unmatched_numbers':sorted(n for n in lookup[0] if n not in matched),
+                'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
+                'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found),
+                'field_names':sorted({key for record in incidents[:FIELD_NAME_SAMPLE] for key in record})}
     day_records = [record for record in incidents if on_authorized_day(record, day)]
     return {'date':day.isoformat(), 'day_records':day_records,
             'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}

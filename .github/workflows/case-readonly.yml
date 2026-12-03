@@ -18,6 +18,16 @@ on:
         type: string
         required: true
         description: Aware expiry today, at most six hours
+      case_numbers:
+        type: string
+        required: false
+        default: ''
+        description: Optional lookup, 1 to 5 of this reporter's own case numbers, comma separated (needs from_day)
+      from_day:
+        type: string
+        required: false
+        default: ''
+        description: Optional lookup lower bound YYYY-MM-DD, at most 62 days before read_day (needs case_numbers)
 permissions:
   contents: read
 concurrency:
@@ -59,6 +69,8 @@ jobs:
           REPORTER_ID_NUMBER: ${{ secrets.REPORTER_ID_NUMBER }}
           READ_DAY: ${{ inputs.read_day }}
           READ_EXPIRES_AT: ${{ inputs.expires_at }}
+          READ_CASE_NUMBERS: ${{ inputs.case_numbers }}
+          READ_FROM_DAY: ${{ inputs.from_day }}
         run: python3 scripts/case_readonly.py
       - name: Encrypt own day evidence before any upload
         env:

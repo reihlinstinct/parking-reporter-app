@@ -36,6 +36,116 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(got['date'],'2026-11-25')
         self.assertEqual(got['day_records'],[dict(createdon='2026-11-25T10:00:00+02:00')])
         self.assertIn('?from=2026-11-25&caseType=2',transport.calls[1].full_url)
+    def lookup_env(self,**extra):
+        return dict(self.env,READ_CASE_NUMBERS='2610-0000001',READ_FROM_DAY='2026-10-27',**extra)
+    def test_case_lookup_reads_from_the_given_day_and_keeps_only_requested_numbers(self):
+        x=self.fake([dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
+                     dict(CaseNumberInCRM='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
+                     dict(note='mentions 2610-0000001 only inside a sentence')])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(got['day_records'],[dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
+        self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
+        self.assertEqual([c.method for c in x.calls],['POST','GET'])
+        self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
+    def test_case_lookup_matches_only_allowlisted_top_level_fields_and_reports_field_names(self):
+        n='2610-0000001'
+        x=self.fake([dict(CaseNumberInCRM=n,s='a'),dict(WebCaseIdInCRM=' '+n+' '),dict(meta=dict(CaseNumberInCRM=n)),
+                     dict(note=n),dict(other=n),dict(CaseNumberInCRM=n+'9'),dict(CaseNumberInCRM=[n])])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['excluded_records'],5)
+        self.assertEqual(got['field_names'],['CaseNumberInCRM','WebCaseIdInCRM','meta','note','other','s'])
+    def test_case_lookup_matches_case_number_field_named_by_offline_schema(self):
+        # Synthetic key-only fixture. Field names follow the offline schema evidence for the list route
+        # (case_number, createdon, statusname, streetname, hasFiles); it is not a live response.
+        n='2610-0000001'
+        x=self.fake([dict(case_number=n,createdon='2026-10-27T10:00:00',statusname='synthetic',streetname='synthetic',hasFiles=True),
+                     dict(case_number=' '+n+' '),dict(case_number='2610-0000002'),dict(case_number=[n]),dict(meta=dict(case_number=n))])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['matched_numbers'],[n]);self.assertEqual(got['unmatched_numbers'],[])
+        self.assertTrue(got['schema_recognized']);self.assertEqual(got['ambiguous_records'],0);self.assertTrue(got['list_readable_for_lookup'])
+        self.assertEqual(got['field_names'],['case_number','createdon','hasFiles','meta','statusname','streetname'])
+    def test_case_number_disagreeing_with_an_older_candidate_field_is_ambiguous(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,CaseNumberInCRM='2610-0000002'),dict(case_number='2610-0000003',WebCaseIdInCRM=n)]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],2);self.assertFalse(got['list_readable_for_lookup'])
+        self.assertEqual(got['unmatched_numbers'],[n])
+    def test_case_lookup_unrecognized_schema_is_not_readable_for_lookup(self):
+        got=self.read(self.lookup_env(),self.fake([dict(somethingElse='2610-0000001',createdon='2026-10-27T10:00:00')]))
+        self.assertEqual(got['day_records'],[]);self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
+        self.assertEqual(got['field_names'],['createdon','somethingElse']);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
+    def test_case_lookup_recognized_miss_and_hit_report_per_number_results_without_claiming_absence(self):
+        miss=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000009')]))
+        self.assertTrue(miss['list_readable_for_lookup']);self.assertEqual(miss['day_records'],[]);self.assertEqual(miss['matched_numbers'],[]);self.assertEqual(miss['unmatched_numbers'],['2610-0000001'])
+        hit=self.read(self.lookup_env(),self.fake([dict(WebCaseIdInCRM='2610-0000001')]))
+        self.assertEqual(len(hit['day_records']),1);self.assertEqual(hit['matched_numbers'],['2610-0000001']);self.assertEqual(hit['unmatched_numbers'],[])
+    def test_case_lookup_blank_or_nonstring_allowlisted_fields_do_not_recognize_schema(self):
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='  '),dict(WebCaseIdInCRM=5),dict(CaseNumberInCRM=None)]))
+        self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
+    def test_case_lookup_conflicting_record_makes_the_list_unreadable_for_lookup(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002'),dict(CaseNumberInCRM='2610-0000009')]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],1)
+        self.assertTrue(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
+    def test_case_lookup_recognizes_schema_beyond_the_field_name_sample(self):
+        n='2610-0000001'
+        many=[dict({'k%02d'%i:1}) for i in range(60)]+[dict(CaseNumberInCRM=n)]
+        got=self.read(self.lookup_env(),self.fake(many))
+        self.assertEqual(len(got['day_records']),1);self.assertTrue(got['schema_recognized']);self.assertTrue(got['list_readable_for_lookup'])
+    def test_case_lookup_suffixed_form_is_an_exact_match_miss_only(self):
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000001/1')]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
+    def test_case_lookup_multiple_numbers_are_reported_individually(self):
+        env=dict(self.env,READ_CASE_NUMBERS='2610-0000001,2610-0000002',READ_FROM_DAY='2026-10-27')
+        got=self.read(env,self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+        self.assertEqual(got['matched_numbers'],['2610-0000001']);self.assertEqual(got['unmatched_numbers'],['2610-0000002'])
+    def test_case_lookup_empty_list_returns_no_matches_and_no_field_names(self):
+        got=self.read(self.lookup_env(),self.fake([]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['field_names'],[]);self.assertEqual(got['total_records'],0);self.assertFalse(got['list_readable_for_lookup'])
+    def test_case_lookup_field_names_union_covers_sparse_first_record_and_is_bounded(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(a=1),dict(CaseNumberInCRM=n,b=2)]))
+        self.assertEqual(got['field_names'],['CaseNumberInCRM','a','b'])
+        many=[dict({'k%02d'%i:1}) for i in range(60)]
+        self.assertEqual(len(self.read(self.lookup_env(),self.fake(many))['field_names']),50)
+    def test_case_lookup_fails_closed_when_candidate_fields_conflict(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000002',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002')]))
+        self.assertEqual(got['day_records'],[])
+    def test_case_lookup_candidate_fields_absent_blank_agreeing_or_single(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM=' '+n),dict(CaseNumberInCRM='',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n),dict(x=1),dict(CaseNumberInCRM='  ',WebCaseIdInCRM='  ')]))
+        self.assertEqual(len(got['day_records']),3)
+    def test_case_lookup_ignores_createdon_and_non_ascii_digit_values(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,createdon='2001-01-01T00:00:00'),dict(CaseNumberInCRM='\u0662610-0000001')]))
+        self.assertEqual(len(got['day_records']),1)
+    def test_blank_lookup_inputs_are_the_ordinary_current_day_read(self):
+        x=self.fake([dict(createdon='2026-11-23T12:00:00')])
+        got=self.read(dict(self.env,READ_CASE_NUMBERS='',READ_FROM_DAY=''),x)
+        self.assertEqual(len(got['day_records']),1);self.assertIn('?from=2026-11-23&caseType=2',x.calls[1].full_url)
+    def test_case_lookup_scope_refuses_before_any_network(self):
+        base=self.lookup_env()
+        bad=[dict(base,READ_CASE_NUMBERS=''),dict(base,READ_CASE_NUMBERS='abc'),dict(base,READ_CASE_NUMBERS='2610-1;2610-0000002'),
+             dict(base,READ_CASE_NUMBERS='2610-0000001,2610-0000001'),
+             dict(base,READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,7))),
+             dict(base,READ_FROM_DAY=''),dict(base,READ_FROM_DAY='2026-11-24'),dict(base,READ_FROM_DAY='2026-09-20'),dict(base,READ_FROM_DAY='nope')]
+        only_one=dict(self.env,READ_FROM_DAY='2026-10-27');bad.append(only_one)
+        only_nums=dict(self.env,READ_CASE_NUMBERS='2610-0000001');bad.append(only_nums)
+        for env in bad:
+            with self.subTest(env=sorted(set(env)-set(self.env))):
+                x=Fake([]);
+                with self.assertRaises(r.ReadFailure) as caught:self.read(env,x)
+                self.assertEqual((caught.exception.code,x.calls),('CASE_SCOPE',[]))
+    def test_case_lookup_window_edges_and_five_numbers_are_allowed(self):
+        ok=dict(self.env,READ_FROM_DAY='2026-09-22',READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,6))+'')
+        self.assertEqual(self.read(ok,self.fake([]))['from'],'2026-09-22')
+        self.assertEqual(self.read(dict(ok,READ_FROM_DAY='2026-11-23',READ_CASE_NUMBERS='2610-0000001/1'),self.fake([]))['from'],'2026-11-23')
+    def test_case_lookup_workflow_passes_only_the_two_inputs_and_no_new_secret_or_write_path(self):
+        text=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text()
+        self.assertIn('READ_CASE_NUMBERS: ${{ inputs.case_numbers }}',text);self.assertIn('READ_FROM_DAY: ${{ inputs.from_day }}',text)
+        self.assertEqual(text.count('secrets.J106_APP_PASSWORD'),1);self.assertNotIn('contents: write',text)
+        self.assertIn("github.ref == 'refs/heads/submission/readonly-own-cases'",text)
+        self.assertIn('inputs.confirm == \'READ_OWN_CURRENT_DAY_CASES_ONCE\'',text)
     def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
         bad=[{},dict(READ_DAY='2026-11-24'),dict(READ_DAY='2026-11-22'),
              dict(READ_DAY='2026-11-23junk'),dict(READ_EXPIRES_AT='2026-11-23T12:00:00'),
