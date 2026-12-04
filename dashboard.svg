@@ -3,7 +3,7 @@
 <rect width="900" height="650" rx="12" fill="#ffffff"/>
 <g font-family="Arial, sans-serif">
 <text x="28" y="38" font-size="24" fill="#251f21" font-weight="600">Repository dashboard / ANDROID</text>
-<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main 0f0f39a4dd | Snapshot 2026-12-03 20:30:19Z</text>
+<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main cc2e9eb61a | Snapshot 2026-12-04 05:19:25Z</text>
 <path d="M28 82H872" stroke="#eae9ea"/>
 <text x="28" y="112" font-size="18" fill="#251f21" font-weight="600">Source size</text>
 <text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">10,571 production code lines</text>
@@ -12,14 +12,14 @@
 <text x="28" y="214" font-size="13" fill="#585254" font-weight="400">app/src/main Kotlin / Java; excludes debug, data and tools.</text>
 <text x="28" y="250" font-size="18" fill="#251f21" font-weight="600">Source trend</text>
 <path d="M70 275V375H825" stroke="#eae9ea" fill="none"/>
-<polyline fill="none" stroke="#251f21" stroke-width="3" points="70.0,345.7 138.6,344.1 207.3,343.6 275.9,343.6 344.5,343.6 413.2,343.6 481.8,343.6 550.5,343.6 619.1,342.5 687.7,342.1 756.4,342.2 825.0,342.2"/>
+<polyline fill="none" stroke="#251f21" stroke-width="3" points="70.0,345.7 132.9,344.1 195.8,343.6 258.8,343.6 321.7,343.6 384.6,343.6 447.5,343.6 510.4,343.6 573.3,342.5 636.2,342.1 699.2,342.2 762.1,342.2 825.0,342.2"/>
 <circle cx="825.0" cy="342.2" r="4" fill="#251f21"/>
-<polyline fill="none" stroke="#73a89a" stroke-width="3" points="70.0,317.7 138.6,313.3 207.3,312.0 275.9,311.9 344.5,311.9 413.2,311.9 481.8,311.9 550.5,311.9 619.1,309.9 687.7,307.9 756.4,308.2 825.0,308.2"/>
+<polyline fill="none" stroke="#73a89a" stroke-width="3" points="70.0,317.7 132.9,313.3 195.8,312.0 258.8,311.9 321.7,311.9 384.6,311.9 447.5,311.9 510.4,311.9 573.3,309.9 636.2,307.9 699.2,308.2 762.1,308.2 825.0,308.2"/>
 <circle cx="825.0" cy="308.2" r="4" fill="#73a89a"/>
 <text x="28" y="283" font-size="11" fill="#585254" font-weight="400">32,189</text>
 <text x="49" y="379" font-size="11" fill="#585254" font-weight="400">0</text>
 <text x="70" y="398" font-size="12" fill="#585254" font-weight="400">2026-11-22</text>
-<text x="730" y="398" font-size="12" fill="#585254" font-weight="400">2026-12-03</text>
+<text x="730" y="398" font-size="12" fill="#585254" font-weight="400">2026-12-04</text>
 <text x="70" y="422" font-size="13" fill="#251f21" font-weight="400">Production</text>
 <text x="190" y="422" font-size="13" fill="#588577" font-weight="400">Tests</text>
 <text x="260" y="422" font-size="13" fill="#585254" font-weight="400">Daily snapshots; history begins at first collection.</text>
