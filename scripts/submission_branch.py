@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -35,8 +36,13 @@ def github_read(path, env):
     request = urllib.request.Request('https://api.github.com/repos/' + REPOSITORY + path,
         headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-        raw = response.read(2 * 1024 * 1024 + 1)
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+            raw = response.read(2 * 1024 * 1024 + 1)
+    except urllib.error.HTTPError as error:
+        # Diagnostic only: fixed endpoint path and numeric status, never headers or the token.
+        print('APPROVED_BATCH_GITHUB_READ_HTTP status=%d path=%s' % (error.code, re.sub(r'[^A-Za-z0-9/_?=.-]', '_', path)[:120]))
+        raise
     need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
     return json.loads(raw)
 
