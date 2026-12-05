@@ -3,11 +3,11 @@
 <rect width="900" height="650" rx="12" fill="#ffffff"/>
 <g font-family="Arial, sans-serif">
 <text x="28" y="38" font-size="24" fill="#251f21" font-weight="600">Repository dashboard / ANDROID</text>
-<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main cc2e9eb61a | Snapshot 2026-12-05 13:27:30Z</text>
+<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main 3a078a66cb | Snapshot 2026-12-05 17:26:44Z</text>
 <path d="M28 82H872" stroke="#eae9ea"/>
 <text x="28" y="112" font-size="18" fill="#251f21" font-weight="600">Source size</text>
 <text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">10,571 production code lines</text>
-<text x="28" y="170" font-size="14" fill="#585254" font-weight="400">21,492 test lines</text>
+<text x="28" y="170" font-size="14" fill="#585254" font-weight="400">21,495 test lines</text>
 <text x="28" y="194" font-size="13" fill="#585254" font-weight="400">cloc 2.08: excludes blank lines and comment-only lines.</text>
 <text x="28" y="214" font-size="13" fill="#585254" font-weight="400">app/src/main Kotlin / Java; excludes debug, data and tools.</text>
 <text x="28" y="250" font-size="18" fill="#251f21" font-weight="600">Source trend</text>
@@ -31,13 +31,13 @@
 <rect x="28" y="520" width="225.5" height="8" rx="4" fill="#73a89a"/>
 <text x="28" y="550" font-size="13" fill="#585254" font-weight="400">Debug JVM app classes only (not combined coverage).</text>
 <text x="28" y="570" font-size="13" fill="#585254" font-weight="400">Excludes api-bridge and emulator / E2E tests.</text>
-<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-12-04 at cc2e9eb61a</text>
+<text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-12-05 at 0b29539e0a</text>
 <text x="28" y="610" font-size="13" fill="#585254" font-weight="400">Not remeasured for every newer main commit.</text>
 <text x="560" y="472" font-size="18" fill="#251f21" font-weight="600">Issues / excludes pull requests</text>
-<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">180 open</text>
+<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">182 open</text>
 <text x="720" y="510" font-size="24" fill="#251f21" font-weight="600">278 closed</text>
 <rect x="560" y="526" width="300" height="12" rx="4" fill="#eae9ea"/>
-<rect x="560" y="526" width="182.1" height="12" rx="4" fill="#73a89a"/>
+<rect x="560" y="526" width="181.3" height="12" rx="4" fill="#73a89a"/>
 <text x="560" y="564" font-size="13" fill="#585254" font-weight="400">Current state, not a release-readiness score.</text>
 <text x="28" y="638" font-size="12" fill="#585254" font-weight="400">Automatic snapshots from main and existing reports. No app tests or live reports are started.</text>
 </g></svg>
