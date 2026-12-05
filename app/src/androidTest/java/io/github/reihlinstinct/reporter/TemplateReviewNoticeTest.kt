@@ -20,6 +20,9 @@ import java.io.File
 
 /** Synthetic inputs only. A source-name rename must remain visible without bypassing the guard. */
 class TemplateReviewNoticeTest {
+    private companion object {
+        const val SIDEWALK_REQUEST = "אבקש לשלוח פקח לבדיקת החניה האסורה ולאכיפה בהתאם לדין."
+    }
     @get:Rule val compose = createComposeRule()
     private lateinit var labels: Strings
     private fun show(content: @Composable () -> Unit) {
@@ -92,14 +95,16 @@ class TemplateReviewNoticeTest {
         compose.onNodeWithTag("picker-search-input").performTextInput("1145")
         compose.onNodeWithText(sidewalk.name).performClick()
         compose.onNodeWithTag("template-needs-review").assertDoesNotExist()
-        compose.onNodeWithText("אבקש לשלוח פקח", substring = true).performScrollTo().assertIsDisplayed()
+        // The sidewalk and red-white templates share this exact request sentence; the generic and
+        // disabled-bay templates word it differently. The subject assertion below keeps the category identity.
+        compose.onNodeWithText(SIDEWALK_REQUEST, substring = true).performScrollTo().assertIsDisplayed()
         screenshot("template-fresh-empty-synthetic.png")
         compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals("municipal:1145", saved!!.subject)
             assertEquals("", saved!!.plate)
             assertEquals("", saved!!.address)
-            assertTrue(saved!!.exactHebrewText.contains("אבקש לשלוח פקח"))
+            assertTrue(saved!!.exactHebrewText.contains(SIDEWALK_REQUEST))
             assertFalse(saved!!.exactHebrewText.contains("1234567"))
             assertFalse(saved!!.exactHebrewText.contains("{"))
         }
@@ -157,7 +162,9 @@ class TemplateReviewNoticeTest {
         compose.onNodeWithText(sidewalk.name).performScrollTo().performClick()
         compose.onNodeWithTag("picker-search-input").performTextInput("1144")
         compose.onNodeWithText(curb.name).performClick()
-        // Capture the regenerated description, not only the newly chosen category.
+        // Capture the regenerated description, not only the newly chosen category. The licence-number
+        // prefix is visibility evidence for the description line; the red-white marker is the
+        // category-specific text check.
         compose.onNode(hasText("מספר רישוי", substring = true) and hasText("אדום-לבן", substring = true))
             .performScrollTo().assertIsDisplayed()
         screenshot("template-reopen-category-change-synthetic.png")
