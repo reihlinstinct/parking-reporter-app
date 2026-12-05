@@ -134,6 +134,28 @@ class BuilderTest(unittest.TestCase):
             finally:
                 Path.read_bytes = original_read
 
+    def test_abort_signals_propagate_and_leave_no_temp_file(self):
+        """SystemExit and KeyboardInterrupt raised while staging must reach the
+        caller unchanged, and the staged temp file must be removed."""
+        import build_adhoc_batch_package as b
+        for signal in (SystemExit(3), KeyboardInterrupt()):
+            with self.subTest(signal=type(signal).__name__):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    spec = spec_files(root)
+                    original_validate = b.validate
+                    def aborted(path):
+                        raise signal
+                    try:
+                        b.validate = aborted
+                        with self.assertRaises(type(signal)) as caught:
+                            b.build(spec, root / 'x.zip', base=root)
+                    finally:
+                        b.validate = original_validate
+                    self.assertIs(caught.exception, signal)
+                    self.assertFalse((root / 'x.zip').exists())
+                    self.assertEqual(sorted(p.name for p in root.glob('x.zip*')), [])
+
 
 if __name__ == '__main__':
     unittest.main()
