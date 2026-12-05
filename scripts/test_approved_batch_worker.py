@@ -320,7 +320,7 @@ class HistoryReadinessTest(unittest.TestCase):
 
 
 
-class PrebridgeDiagnosticsTest(unittest.TestCase):
+class AdmissionGuardDiagnosticsTest(unittest.TestCase):
     def test_pending_source_is_identified_without_routes_or_retry(self):
         import contextlib, io
         from unittest.mock import Mock
