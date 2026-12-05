@@ -45,6 +45,27 @@ class PluginWarmTest(unittest.TestCase):
         probe.assert_called_once_with(VERSION)
         self.assertEqual(5, run.call_count)
 
+    def test_worst_case_warm_budget_is_asserted_and_fits_the_job_limit(self):
+        """Five attempts at the 180s invocation cap plus the backoff pauses is the
+        longest the warm step can run before the probe. Pin it explicitly."""
+        timeouts, pauses = [], []
+        def run(command, **kwargs):
+            timeouts.append(kwargs['timeout'])
+            return self.result(1, RESOLUTION)
+        self.assertEqual(1, target.warm(run, pauses.append, Mock()))
+        self.assertEqual([180] * 5, timeouts)
+        self.assertEqual([10, 30, 60, 120], pauses)
+        worst_case = sum(timeouts) + sum(pauses)
+        self.assertEqual(1120, worst_case)  # 18m40s
+        self.assertLessEqual(worst_case, 20 * 60)
+
+    def test_non_resolution_failure_waits_and_retries_nothing(self):
+        pauses = []
+        run = Mock(return_value=self.result(1, '> Task :app:compileDebugKotlin FAILED\n'))
+        self.assertEqual(1, target.warm(run, pauses.append, Mock()))
+        self.assertEqual(1, run.call_count)
+        self.assertEqual([], pauses)
+
     def test_probe_is_bounded_head_only_and_does_not_read_content(self):
         opener = MagicMock()
         opener.open.return_value.__enter__.return_value.status = 200
