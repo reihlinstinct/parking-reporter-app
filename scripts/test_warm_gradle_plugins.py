@@ -59,7 +59,7 @@ class PluginWarmTest(unittest.TestCase):
         self.assertEqual(1120, worst_case)  # 18m40s
         self.assertLessEqual(worst_case, 20 * 60)
 
-    def test_non_resolution_failure_waits_and_retries_nothing(self):
+    def test_non_resolution_failure_neither_waits_nor_retries(self):
         pauses = []
         run = Mock(return_value=self.result(1, '> Task :app:compileDebugKotlin FAILED\n'))
         self.assertEqual(1, target.warm(run, pauses.append, Mock()))
