@@ -172,6 +172,40 @@ class PluginWarmTest(unittest.TestCase):
             target.warm(run, Mock(), Mock())
         self.assertEqual(run.call_count, 1)
 
+    def test_budget_stops_before_fifth_attempt_and_probes_once(self):
+        import contextlib
+        import io
+        now = [0]
+        def fake_run(*args, **kwargs):
+            now[0] += 180
+            return self.result(1, RESOLUTION)
+        pauses = []
+        def fake_pause(seconds):
+            pauses.append(seconds)
+            now[0] += seconds
+        run = Mock(side_effect=fake_run)
+        probe = Mock()
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rc = target.warm(run, fake_pause, probe, clock=lambda: now[0], budget=1000)
+        self.assertEqual(rc, 1)
+        self.assertEqual(run.call_count, 4)
+        self.assertLess(run.call_count, 5)
+        self.assertEqual(pauses, [10, 30, 60])
+        probe.assert_called_once_with(VERSION)
+        self.assertIn('Warm budget 1000s would be exceeded; no further retry.', output.getvalue())
+
+    def test_default_budget_quick_success_returns_zero(self):
+        self.assertEqual(target.WARM_BUDGET_SECONDS, 1200)
+        now = [0]
+        run = Mock(return_value=self.result(0, 'BUILD SUCCESSFUL'))
+        pause = Mock()
+        probe = Mock()
+        self.assertEqual(target.warm(run, pause, probe, clock=lambda: now[0]), 0)
+        self.assertEqual(run.call_count, 1)
+        pause.assert_not_called()
+        probe.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

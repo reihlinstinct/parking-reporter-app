@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+WARM_BUDGET_SECONDS = 1200
 
 
 def retryable(output, version):
@@ -48,12 +49,13 @@ def central_probe(version, opener=None):
         print(f'KSP Central HEAD {host} {artifact}: {status}. Diagnostic only, not a build pass.', flush=True)
 
 
-def warm(run=subprocess.run, pause=time.sleep, probe=central_probe):
+def warm(run=subprocess.run, pause=time.sleep, probe=central_probe, clock=time.monotonic, budget=WARM_BUDGET_SECONDS):
     source = (ROOT / 'build.gradle.kts').read_text()
     match = re.search(r'id\("com\.google\.devtools\.ksp"\) version "([0-9.]+)" apply false', source)
     if not match:
         print('Pinned KSP declaration not recognized; no resolution retry.', flush=True)
         return 2
+    started = clock()
     waits = (10, 30, 60, 120)
     last = len(waits)
     for attempt in range(last + 1):
@@ -79,6 +81,10 @@ def warm(run=subprocess.run, pause=time.sleep, probe=central_probe):
                 probe(match.group(1))
             return result.returncode
         wait = waits[attempt]
+        if clock() - started + wait + 180 > budget:
+            print(f'Warm budget {budget}s would be exceeded; no further retry.', flush=True)
+            probe(match.group(1))
+            return result.returncode
         print(f'Pinned KSP resolution failed before tasks; retry {attempt + 2}/{last + 1} after {wait}s. No test retry.', flush=True)
         pause(wait)
     return 1
