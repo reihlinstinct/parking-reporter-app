@@ -75,7 +75,7 @@ jobs:
     - name: Compile strict production bridge and locked tooling only (no test matrix)
       run: 'sh scripts/verify_bridge_wrapper.sh
 
-        sh gradlew -p api-bridge --no-daemon --dependency-verification strict writeBatchBridgeClasspath
+        sh scripts/gradle_bridge_compile.sh writeBatchBridgeClasspath
 
         python3 -m venv /tmp/api-trial-venv
 
