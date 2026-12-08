@@ -105,6 +105,12 @@ class SourceTest(unittest.TestCase):
         self.assertNotIn('cache: gradle',text)
         self.assertEqual(text.count('uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'),1)
         self.assertNotIn('actions/cache/save',text)
+        self.assertIn('sh scripts/gradle_bridge_compile.sh',text)
+        helper=(Path(__file__).resolve().parent/'gradle_bridge_compile.sh').read_text()
+        self.assertIn('--dependency-verification strict',helper)
+        self.assertLess(helper.index('--offline'),helper.index('online attempt'))
+        self.assertNotIn('--dependency-verification off',helper)
+        self.assertNotIn('--refresh-dependencies',helper)
         self.assertIn("-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}",text)
 
 
