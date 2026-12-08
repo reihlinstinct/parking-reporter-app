@@ -19,6 +19,11 @@ jobs:
   emulator:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    # API 37.0 is an experimental probe whose image crashes system_server
+    # (issue #1024). It still runs and uploads its artifacts, but its failure
+    # no longer fails the workflow or opens the weekly issue; every other API
+    # level still does.
+    continue-on-error: ${{ matrix.api == '37.0' }}
     strategy:
       fail-fast: false
       matrix:
