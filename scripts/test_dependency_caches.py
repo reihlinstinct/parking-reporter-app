@@ -83,7 +83,8 @@ class DependencyCacheTests(unittest.TestCase):
         for path in ['api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**']:
             self.assertIn("'" + path + "'", text)
         # The compile goes through the helper, which keeps strict verification (offline first, then retries).
-        self.assertEqual(text.count('--dependency-verification strict'), 1)
+        self.assertEqual(text.count('--dependency-verification strict'), 0)
+        self.assertEqual(text.count('sh scripts/gradle_bridge_compile.sh writeBatchBridgeClasspath --dry-run > /tmp/bridge-task-graph.txt'), 1)
         self.assertEqual(text.count('sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath'), 1)
         self.assertIn('--dependency-verification strict', (ROOT / 'scripts/gradle_bridge_compile.sh').read_text())
         self.assertLess(text.index('gradle_bridge_compile.sh'), text.index('name: Publish exact successful'))

@@ -114,6 +114,7 @@ class SourceTest(unittest.TestCase):
         self.assertIn('tasks="${*:-writeBatchBridgeClasspath}"',helper)
         api=(Path(__file__).resolve().parents[1]/'.github/workflows/api-bridge.yml').read_text()
         self.assertIn('sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath',api)
+        self.assertNotIn('sh gradlew',api)
         self.assertIn("-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}",text)
 
 
