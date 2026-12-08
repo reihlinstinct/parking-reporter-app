@@ -80,7 +80,7 @@ jobs:
           set -euo pipefail
           python3 scripts/test_kotlin_plugin_marker.py
           sh scripts/verify_bridge_wrapper.sh
-          sh gradlew -p api-bridge --no-daemon --dependency-verification strict --info test writeBatchBridgeClasspath
+          sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath
           python3 scripts/test_submission_branch.py
           python3 scripts/test_source_diagnostics.py
           python3 scripts/test_approved_report.py

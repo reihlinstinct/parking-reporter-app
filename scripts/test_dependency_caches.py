@@ -82,8 +82,11 @@ class DependencyCacheTests(unittest.TestCase):
         self.assertIn('bridge-modules-v1-', text)
         for path in ['api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**']:
             self.assertIn("'" + path + "'", text)
-        self.assertEqual(text.count('--dependency-verification strict'), 2)
-        self.assertLess(text.index('--dependency-verification strict'), text.index('name: Publish exact successful'))
+        # The compile goes through the helper, which keeps strict verification (offline first, then retries).
+        self.assertEqual(text.count('--dependency-verification strict'), 1)
+        self.assertEqual(text.count('sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath'), 1)
+        self.assertIn('--dependency-verification strict', (ROOT / 'scripts/gradle_bridge_compile.sh').read_text())
+        self.assertLess(text.index('gradle_bridge_compile.sh'), text.index('name: Publish exact successful'))
 
     def test_mutations_do_not_allow_pr_writer_broad_path_or_broad_fallback(self):
         for name in ['android.yml', 'api-bridge.yml']:

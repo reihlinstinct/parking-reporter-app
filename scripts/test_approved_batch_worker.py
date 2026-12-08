@@ -111,6 +111,9 @@ class SourceTest(unittest.TestCase):
         self.assertLess(helper.index('--offline'),helper.index('online attempt'))
         self.assertNotIn('--dependency-verification off',helper)
         self.assertNotIn('--refresh-dependencies',helper)
+        self.assertIn('tasks="${*:-writeBatchBridgeClasspath}"',helper)
+        api=(Path(__file__).resolve().parents[1]/'.github/workflows/api-bridge.yml').read_text()
+        self.assertIn('sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath',api)
         self.assertIn("-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}",text)
 
 
