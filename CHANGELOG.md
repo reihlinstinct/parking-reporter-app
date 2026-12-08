@@ -6,6 +6,44 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.61.1] - 2026-12-08
+
+### Fixes
+
+- fix(ci): the task-graph dry run also goes through the retry helper (6cf4071)
+- fix(ci): api-bridge compile uses the offline-first retry helper (45f3d4e)
+- fix(batch): compile offline from the restored cache first, then online with retries (62fed3e)
+- fix(batch): submit job restores the exact dependency cache instead of a cold resolve (4a378f5)
+- fix(batch): release route uses its own source guard in the submit path (ef29f1d)
+
+### Other changes
+
+- Merge pull request #1038 from reihlinstinct/ci/weekly-37-nonblocking (e92066d)
+- ci: make the experimental API 37.0 weekly probe non-blocking (48f9413)
+- Merge pull request #1036 from reihlinstinct/test/932-screenshot-inventory (264c399)
+- Merge pull request #1035 from reihlinstinct/ci/helper-remaining-gradle (9f0f019)
+- test(docs): inventory all ten synthetic review screenshots (5539932)
+- ci: route the remaining online bridge gradle calls through the retry helper (9c042db)
+- Merge pull request #1031 from reihlinstinct/fix/api-bridge-compile-retry (173dab1)
+- Merge pull request #1033 from reihlinstinct/fix/review-recreation-flake (bca6f0e)
+- test: use waitUntil for the save retry instead of a sleep loop (96e81ae)
+- test: wait for idle before reading the busy/failed status (61db145)
+- test: ReviewRecreationTest retries save only on the busy refusal and names the visible status on failure (feb327a)
+- test(ci): bridge integrity tripwire accepts the strict flag inside the retry helper (a7ef65a)
+- test(ci): kotlin plugin marker test follows the strict flag into the retry helper (c507cdb)
+- Merge pull request #1030 from reihlinstinct/ci/codeql-on-push-main (cb13fcf)
+- ci(codeql): also run on every push to main (589ef3a)
+- Merge pull request #1029 from reihlinstinct/fix/batch-bridge-dependency-cache (0820cbf)
+- Merge pull request #1028 from reihlinstinct/fix/release-route-source-guard (22f3cac)
+- Merge pull request #1025 from reihl-tab/warm-budget-996 (1206e36)
+- Enforce explicit warm-step budget in warm_gradle_plugins (76abf61)
+- test(ci): assert the warm step worst-case time budget (#1018) (4cb0c3c)
+- docs(gradle): describe the Central mirror as GCS-hosted, not official (#1017) (3a078a6)
+- ci: pin wrapper-validation to the peeled v4.4.3 commit (#1016) (190ef08)
+- test(batch): rename the admission diagnostics test class for all-phase coverage (#1019) (792e6ec)
+- test(batch): pin abort-signal propagation and temp cleanup in the ad hoc builder (#1015) (f1b2427)
+- test(android): tighten fresh-empty request-text oracle and clarify visibility checks (#1020) (0b29539)
+
 ## [0.61.0] - 2026-12-04
 
 ### Features
