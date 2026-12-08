@@ -101,6 +101,17 @@ class SourceTest(unittest.TestCase):
         for refused in ('pull_request:','workflow_run:','original_sha256:','json_sha256:','outgoing_sha256:'):
             self.assertNotIn(refused,text)
         self.assertEqual(text.count('workflow_dispatch:'),1)
+        # The submit job restores the same read-only dependency cache as api-bridge.yml, never a cold online resolve.
+        self.assertNotIn('cache: gradle',text)
+        self.assertEqual(text.count('uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'),1)
+        self.assertNotIn('actions/cache/save',text)
+        self.assertIn('sh scripts/gradle_bridge_compile.sh',text)
+        helper=(Path(__file__).resolve().parent/'gradle_bridge_compile.sh').read_text()
+        self.assertIn('--dependency-verification strict',helper)
+        self.assertLess(helper.index('--offline'),helper.index('online attempt'))
+        self.assertNotIn('--dependency-verification off',helper)
+        self.assertNotIn('--refresh-dependencies',helper)
+        self.assertIn("-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}",text)
 
 
 class WorkerTest(unittest.TestCase):
