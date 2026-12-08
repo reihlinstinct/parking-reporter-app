@@ -44,6 +44,18 @@ def safe_failure_code(error):
     if isinstance(error, OSError): return 'LOCAL_IO'
     return 'INTERNAL'
 
+HEADER_NAME = re.compile(r'[A-Za-z][A-Za-z0-9-]{0,39}')
+
+def safe_header_names(error):
+    """Response header NAMES only, fixed charset and count. Never values."""
+    if not isinstance(error, urllib.error.HTTPError) or error.headers is None:
+        return ''
+    try:
+        names = {str(name).lower() for name in error.headers.keys()}
+    except Exception:
+        return ''
+    return ','.join(sorted(n for n in names if HEADER_NAME.fullmatch(n))[:30])
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -155,7 +167,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
     identity = env['REPORTER_ID_NUMBER']
     if not re.fullmatch(r'[0-9]{9}', identity):
         raise ReadFailure('IDENTITY', 'identity refused')
-    headers = {'Content-Type':'text/plain','User-Agent':'App 106',
+    headers = {'Content-Type':'text/plain; charset=utf-8','User-Agent':'App 106',
                'Ocp-Apim-Subscription-Key':env['J106_SUBSCRIPTION_KEY']}
     request = urllib.request.Request(BASE+'Login', method='POST', headers=headers,
         data=json.dumps({'UserName':env['J106_APP_USERNAME'],
@@ -177,7 +189,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
     if not isinstance(token,str) or not token or len(token)>4096:
         raise ReadFailure('LOGIN_TOKEN', 'login refused')
     endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from='+(lookup[1] if lookup else day).isoformat()+'&caseType=2'
-    request = urllib.request.Request(endpoint, method='GET', headers=headers)
+    request = urllib.request.Request(endpoint, method='GET', headers=dict(headers, **{'Content-Type':'text/plain'}))
     # Recheck after Login as well: even that request may cross midnight.
     assert_read_day(clock(), env)
     phase('CASES_REQUEST')
@@ -250,6 +262,9 @@ def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-
         return 0
     except Exception as error:
         emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error) + '_NO_CASE_WRITES')
+        names = safe_header_names(error)
+        if names:
+            emit('READ_ONLY_HTTP_HEADER_NAMES_' + names)
         return 1
 
 if __name__=='__main__':

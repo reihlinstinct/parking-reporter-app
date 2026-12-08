@@ -308,10 +308,17 @@ class SafeDiagnostics(unittest.TestCase):
         self.assertNotIn(secret,''.join(messages));self.assertEqual(len(calls),1)
     def test_get_http_failure_is_not_retried_or_logged_as_login_failure(self):
         from urllib.error import HTTPError
-        error=HTTPError('https://example.invalid/SYNTHETIC-TOKEN',502,'SYNTHETIC-BODY',{},None)
+        from email.message import Message
+        hdr=Message();hdr['Content-Type']='text/plain';hdr['X-Request-Id']='SYNTHETIC-VALUE';hdr['bad name!']='x'
+        error=HTTPError('https://example.invalid/SYNTHETIC-TOKEN',502,'SYNTHETIC-BODY',hdr,None)
         status,messages,calls,saved=self.invoke([dict(Success=True,Token='synthetic'),error])
-        self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_502_NO_CASE_WRITES'])
+        self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_502_NO_CASE_WRITES','READ_ONLY_HTTP_HEADER_NAMES_content-type,x-request-id'])
+        self.assertNotIn('SYNTHETIC',''.join(messages))
         self.assertEqual((status,len(calls),saved),(1,2,False))
+    def test_login_uses_charset_and_get_uses_plain_content_type(self):
+        status,messages,calls,saved=self.invoke([dict(Success=True,Token='synthetic'),dict(is_success=True,incidents=[])])
+        self.assertEqual(calls[0].get_header('Content-type'),'text/plain; charset=utf-8')
+        self.assertEqual(calls[1].get_header('Content-type'),'text/plain')
     def test_cases_response_shape_and_json_errors_do_not_emit_payloads(self):
         for reply,code in [(b'[]','CASES_SHAPE'),(dict(is_success=1,incidents=[]),'CASES_RESULT'),
                            (dict(incidents=[]),'CASES_RESULT_MISSING'),
