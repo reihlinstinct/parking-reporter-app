@@ -38,6 +38,15 @@ class BridgeIntegrityTest(unittest.TestCase):
         for name in ('submission-branch', 'supervised-api-trial', 'two-car-ci', 'api-bridge'):
             source = (ROOT / ('.github/workflows/' + name + '.yml')).read_text()
             lines = [line for line in source.splitlines() if 'gradlew -p api-bridge' in line]
+            if name == 'api-bridge':
+                # Every Gradle run here goes through the retry helper, which carries the strict flag.
+                self.assertEqual([], lines)
+                self.assertIn('scripts/gradle_bridge_compile.sh', source)
+                helper = (ROOT / 'scripts/gradle_bridge_compile.sh').read_text()
+                self.assertIn('gradlew -p api-bridge --no-daemon --dependency-verification strict', helper)
+                self.assertNotIn('--write-verification-metadata', helper)
+                self.assertNotIn('|| true', helper)
+                continue
             self.assertTrue(lines, name)
             for line in lines:
                 self.assertIn('--dependency-verification strict', line)
