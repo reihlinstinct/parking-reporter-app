@@ -86,11 +86,11 @@ class ReviewRecreationTest {
             while (true) {
                 attempts++
                 compose.onNodeWithText("שמור טיוטה").performScrollTo().performClick()
-                val deadline = System.currentTimeMillis() + 15_000
-                while (System.currentTimeMillis() < deadline && runBlocking { db.reports().find(id)!!.revision } != 8L) {
-                    compose.waitForIdle(); Thread.sleep(100)
-                }
-                if (runBlocking { db.reports().find(id)!!.revision } == 8L) break
+                val landed = try {
+                    compose.waitUntil(15_000) { runBlocking { db.reports().find(id)!!.revision } == 8L }
+                    true
+                } catch (_: ComposeTimeoutException) { false }
+                if (landed) break
                 compose.waitForIdle()
                 val busy = compose.onAllNodesWithText(busyText).fetchSemanticsNodes().isNotEmpty()
                 val failed = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().isNotEmpty()
