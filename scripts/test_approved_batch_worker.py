@@ -132,6 +132,23 @@ class WorkerTest(unittest.TestCase):
         self.assertIn('path: /tmp/approved-case-batch-evidence.tgz.enc',upload)
         self.assertNotIn('path: /tmp/approved-case-batch\n',upload)
 
+    def test_release_confirm_uses_release_guard_in_submit_path(self):
+        env={'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1','BATCH_CONFIRM':w.RELEASE_CONFIRM}
+        with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,env,clear=True), \
+             patch.object(w,'source_guard') as filing, patch.object(w,'release_source_guard') as release, \
+             patch.object(w,'release_held_claim') as lift, patch.object(w,'take_bridge_identity') as bridge:
+            self.assertEqual(w.main(),0)
+            release.assert_called_once();filing.assert_not_called()
+            lift.assert_called_once();bridge.assert_not_called()
+
+    def test_filing_confirm_still_uses_filing_guard(self):
+        env={'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1','BATCH_CONFIRM':'FILE_APPROVED_REPORT_BATCH_ONCE'}
+        with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,env,clear=True), \
+             patch.object(w,'source_guard',side_effect=ValueError('stop')) as filing, \
+             patch.object(w,'release_source_guard') as release, patch.object(w,'release_held_claim') as lift:
+            self.assertEqual(w.main(),1)
+            filing.assert_called_once();release.assert_not_called();lift.assert_not_called()
+
     def test_inactive_main_refuses_before_private_staging_or_any_transport(self):
         with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,{},clear=True), \
              patch.object(w,'source_guard') as guard, patch.object(w,'history_snapshot') as snapshot:
