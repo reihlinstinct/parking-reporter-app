@@ -368,8 +368,10 @@ def main():
         need(not sys.argv[1:], 'batch arguments refused')
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
         phase = 'SOURCE'
+        # The release route has its own pinned inputs: the filing guard accepts only FILE_* confirms.
+        guard = release_source_guard if env.get('BATCH_CONFIRM') == RELEASE_CONFIRM else source_guard
         try:
-            source_guard(env, wait=diagnostics.wait_from_env(env, 90))
+            guard(env, wait=diagnostics.wait_from_env(env, 90))
         except BaseException as error:
             print('APPROVED_BATCH_SOURCE_REFUSED ' + diagnostics.reason(error))
             raise
