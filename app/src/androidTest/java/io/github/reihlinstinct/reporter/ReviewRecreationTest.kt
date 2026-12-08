@@ -91,6 +91,7 @@ class ReviewRecreationTest {
                     compose.waitForIdle(); Thread.sleep(100)
                 }
                 if (runBlocking { db.reports().find(id)!!.revision } == 8L) break
+                compose.waitForIdle()
                 val busy = compose.onAllNodesWithText(busyText).fetchSemanticsNodes().isNotEmpty()
                 val failed = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().isNotEmpty()
                 if (!busy || attempts >= 3) {
