@@ -76,9 +76,29 @@ class ReviewRecreationTest {
                 assertNull("screen handoff consumed", ReviewRotationState.take(initial))
             }
             assertArrayEquals(originalBytes, original.readBytes())
-            compose.onNodeWithText("שמור טיוטה").performScrollTo().performClick()
-            compose.waitUntil(15_000) { runBlocking { db.reports().find(id)!!.revision == 8L } }
-            val feedback = io.github.reihlinstinct.reporter.i18n.Strings(AppCatalog.get(context), AppCatalog.defaultCode(context)).t("shell.status.draft_saved")
+            val strings = io.github.reihlinstinct.reporter.i18n.Strings(AppCatalog.get(context), AppCatalog.defaultCode(context))
+            val busyText = strings.t("shell.status.busy")
+            val failedText = strings.t("shell.status.draft_save_failed")
+            // The app refuses a save while another ledger operation is in flight and says so ("busy"). That refusal is
+            // by design, so a slow emulator must not turn it into a silent timeout: click again only when the busy
+            // message is visible, and name the visible status when the save never lands (CI run 48016007712, API 30).
+            var attempts = 0
+            while (true) {
+                attempts++
+                compose.onNodeWithText("שמור טיוטה").performScrollTo().performClick()
+                val deadline = System.currentTimeMillis() + 15_000
+                while (System.currentTimeMillis() < deadline && runBlocking { db.reports().find(id)!!.revision } != 8L) {
+                    compose.waitForIdle(); Thread.sleep(100)
+                }
+                if (runBlocking { db.reports().find(id)!!.revision } == 8L) break
+                val busy = compose.onAllNodesWithText(busyText).fetchSemanticsNodes().isNotEmpty()
+                val failed = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().isNotEmpty()
+                if (!busy || attempts >= 3) {
+                    fail("draft save did not reach revision 8 after $attempts attempt(s): busyShown=$busy failedShown=$failed revision=" +
+                        runBlocking { db.reports().find(id)!!.revision })
+                }
+            }
+            val feedback = strings.t("shell.status.draft_saved")
             compose.onNodeWithText(feedback).assertIsDisplayed()
             compose.waitForIdle()
             val saved = runBlocking { db.reports().find(id)!! }
