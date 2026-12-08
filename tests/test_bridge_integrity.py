@@ -35,20 +35,14 @@ class BridgeIntegrityTest(unittest.TestCase):
             reject_trust_bypass(tree)
 
     def test_every_credentialed_standalone_compile_is_explicitly_strict(self):
-        for name in ('submission-branch', 'supervised-api-trial', 'two-car-ci', 'api-bridge'):
+        helper = (ROOT / 'scripts/gradle_bridge_compile.sh').read_text()
+        self.assertIn('gradlew -p api-bridge --no-daemon --dependency-verification strict', helper)
+        self.assertNotIn('--write-verification-metadata', helper)
+        self.assertNotIn('|| true', helper)
+        for name in ('submission-branch', 'supervised-api-trial', 'two-car-ci', 'api-bridge', 'approved-photo-append'):
             source = (ROOT / ('.github/workflows/' + name + '.yml')).read_text()
             lines = [line for line in source.splitlines() if 'gradlew -p api-bridge' in line]
-            if name == 'api-bridge':
-                # Every Gradle run here goes through the retry helper, which carries the strict flag.
-                self.assertEqual([], lines)
-                self.assertIn('scripts/gradle_bridge_compile.sh', source)
-                helper = (ROOT / 'scripts/gradle_bridge_compile.sh').read_text()
-                self.assertIn('gradlew -p api-bridge --no-daemon --dependency-verification strict', helper)
-                self.assertNotIn('--write-verification-metadata', helper)
-                self.assertNotIn('|| true', helper)
-                continue
-            self.assertTrue(lines, name)
-            for line in lines:
-                self.assertIn('--dependency-verification strict', line)
-                self.assertNotIn('--write-verification-metadata', line)
-                self.assertNotIn('|| true', line)
+            # Every online bridge Gradle run goes through the retry helper, which carries the strict flag
+            # (Maven Central can answer HTTP 429 to shared runners).
+            self.assertEqual([], lines, name)
+            self.assertIn('scripts/gradle_bridge_compile.sh', source, name)
