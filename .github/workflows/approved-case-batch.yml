@@ -74,7 +74,13 @@ jobs:
       with:
         distribution: temurin
         java-version: '17'
-        cache: gradle
+    - name: Restore exact dependency-only cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          !~/.gradle/caches/modules-2/**/*.lock
+        key: ${{ runner.os }}-${{ runner.arch }}-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}
     - name: Compile strict production bridge and locked tooling only (no test matrix)
       run: 'sh scripts/verify_bridge_wrapper.sh
 
