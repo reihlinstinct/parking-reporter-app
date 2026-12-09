@@ -8,21 +8,21 @@ Filing 12 approved cars took 7 dispatches over 2.5 hours. Post-mortem establishe
 
 | # | Failure | Root cause | Existing test coverage |
 |---|---------|-----------|------------------------|
-| 1 | `SAVED_CHECKS_INCOMPLETE` on the submission head | `saved_main_route.checks` reads `check-runs?per_page=100` and fails closed when `total_count > 100`; the head had accumulated 102 check-runs | `test_saved_main_route.py::test_base_and_branch_full_health_fail_closed` locks the refusal |
-| 2 | `phase=PACKAGE reason=VALIDATION` | Hand-built zip contained directory entries; the validator correctly refused it | `test_approved_batch_package.py::test_duplicate_zip_name_symlink_and_directory_refused` |
-| 3 | `phase=FETCH reason=VALIDATION` (x2, intermittent) | Transient transport fault (redirect-refused or silent short read); `fetch_live_batch` maps redirect, digest mismatch and oversize to the single token `VALIDATION` | `test_fetch_live_batch.py` (redirect refusal, no retry), `test_approved_batch_worker.py::test_fetch_structured_reason_revalidated_and_content_free` |
-| 4 | Four cars stranded after a mid-run crash | Reservation claims are `noReplay` by design; no resume or release path exists ("never auto-resumed") | `test_approved_batch_history.py` hold-side tests; release side: nothing to test, no path exists |
+| 1 | `SAVED_CHECKS_INCOMPLETE` on the submission head | the saved-route gate (owning repository and path to be confirmed; not in this repository) reads `check-runs?per_page=100` and fails closed when `total_count > 100`; the head had accumulated 102 check-runs | the matching test lives with the saved-route gate (owning repository and path to be confirmed; neither is in this repository) |
+| 2 | `phase=PACKAGE reason=VALIDATION` | Hand-built zip contained directory entries; the validator correctly refused it | `scripts/test_approved_batch_package.py::test_duplicate_zip_name_symlink_and_directory_refused` |
+| 3 | `phase=FETCH reason=VALIDATION` (x2, intermittent) | Transient transport fault (redirect-refused or silent short read); `fetch_live_batch` maps redirect, digest mismatch and oversize to the single token `VALIDATION` | `scripts/test_fetch_live_batch.py` (redirect refusal, no retry), `scripts/test_approved_batch_worker.py::test_fetch_structured_reason_revalidated_and_content_free` |
+| 4 | Four cars stranded after a mid-run crash | Reservation claims are `noReplay` by design; no resume or release path exists ("never auto-resumed") | `scripts/test_approved_batch_history.py` hold-side tests; release side: nothing to test, no path exists |
 
 ## 1. Concrete tests per failure class
 
-1. **Check-run pagination (gate):** extend `saved_main_route.checks` to page `check-runs` until `total_count` rows are read (hard cap 10 pages), still failing closed on any incomplete page. New tests in `test_saved_main_route.py`: multi-page fixture with 150 runs accepted when all required checks are present and green; truncated page sequence still refused; the >100 case no longer refuses by itself.
+1. **Check-run pagination (gate):** in the saved-route gate (owning repository and path to be confirmed before implementation; not in this repository), page `check-runs` until `total_count` rows are read (hard cap 10 pages), still failing closed on any incomplete page. New tests next to that gate: multi-page fixture with 150 runs accepted when all required checks are present and green; truncated page sequence still refused; the >100 case no longer refuses by itself.
 2. **Canonical ad-hoc batch builder:** add `scripts/build_adhoc_batch_package.py` (python-zipfile writer: files only, fixed order, manifest last, deflate, per-case SHA re-verified against the manifest before writing) plus `scripts/test_build_adhoc_batch_package.py` with a round-trip through the worker validator and a test that the builder never emits directory entries. Tonight's run-109 failure was a hand-built zip; a tested builder makes that class impossible.
-3. **Fetch-reason tokens:** split `VALIDATION` in `fetch_live_batch.stage` into `REDIRECT` (redirect refused), `DIGEST` (byte count or sha mismatch, including silent short reads) and `SIZE` (over limit); `approved_batch_worker.safe_batch_failure` admits the new tokens. Update `test_fetch_live_batch.py` and the worker's closed-vocabulary tests to lock the new mapping.
+3. **Fetch-reason tokens:** split `VALIDATION` in `stage` in `scripts/fetch_live_batch.py` into `REDIRECT` (redirect refused), `DIGEST` (byte count or sha mismatch, including silent short reads) and `SIZE` (over limit); `safe_batch_failure` in `scripts/approved_batch_worker.py` admits the new tokens. Update `scripts/test_fetch_live_batch.py` and the worker's closed-vocabulary tests to lock the new mapping.
 4. **Release/resume path:** covered by item 4 below (approved, separate PR) with its own tests.
 
 ## 2. Fetch hardening with bounded retry
 
-`fetch_live_batch.stage` gains a bounded retry for transient classes only:
+`stage` in `scripts/fetch_live_batch.py` gains a bounded retry for transient classes only:
 
 - Retry at most 2 times (3 attempts total) on `TIMEOUT`, `TRANSPORT`, `HTTP_5xx` and `DIGEST` (short read). Never retry `REDIRECT`, `SIZE`, `HTTP_4xx` or input-validation failures.
 - Each attempt is a full re-fetch (no ranges); the digest is verified after every attempt; the existing partial-file cleanup already protects staging.
