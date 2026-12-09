@@ -2311,3 +2311,5 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 ### Notes
 
 - Development preview only: no live transport, no municipal endpoint or credentials in the client, no production keys.
+
+<!-- stable submission refresh 2026-12-09 -->
