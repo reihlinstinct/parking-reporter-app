@@ -6,6 +6,26 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-09
+
+### Features
+
+- feat(issue): reviewed builder for the bound REUSED_PHOTO acknowledgment from the run's exact snapshot (#954) (f911f11)
+
+### Fixes
+
+- fix(issue): refuse a manifest without usable originals in the acknowledgment builder (9d32d82)
+- fix(issue): deep-copy approvals in the acknowledgment builder; test that inputs are not mutated (32acfce)
+
+### Other changes
+
+- Merge pull request #1039 from reihlinstinct/submission/stable-main-20261209 (4a46bda)
+- docs: note stable submission refresh (37cbea1)
+- Merge pull request #993 from reihlinstinct/docs/stabilization-20261203 (b96dbba)
+- docs: use repository-relative script paths; mark the saved-route gate owner/path as unconfirmed (review 6258939317) (5109ab2)
+- Merge pull request #984 from reihlinstinct/feat/954-reused-photo-ack-builder (50813dc)
+- docs: stabilization plan from the 2026-12-03 filing incident (c0024c4)
+
 ## [0.61.1] - 2026-12-08
 
 ### Fixes
