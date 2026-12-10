@@ -81,3 +81,7 @@ The review screen now runs `TemplateSession.apply` whenever the category, the pl
 ## Proposed unsaved review recovery (#358)
 
 [Process-death recovery design](REVIEW_RECOVERY.md) specifies a separate encrypted, expiring, app-private checkpoint with fresh authentication and no send approval carry-over. It is inactive: current unsaved edit recovery is rotation-only process memory. The design must pass independent review before implementation slices or activation. It does not encrypt the active Room ledger.
+
+### Local report history shortcuts
+
+The Reports screen can filter already saved sent reports by a case number or city identifier. The filter does not query the municipality, and opening a filtered row still opens the original report. A sent report's detail screen offers a separate action to copy the exact identifier, without an address, photo, or report text. Search text is kept only while the screen is open; copying does not share or send anything.

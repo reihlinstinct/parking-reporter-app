@@ -1,13 +1,23 @@
 package io.github.reihlinstinct.reporter.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.reihlinstinct.reporter.i18n.LocalStrings
 import io.github.reihlinstinct.reporter.i18n.ProvideStringsIfMissing
@@ -36,6 +46,8 @@ fun ReportsScreen(records: List<ReportRecord>, open: (ReportRecord) -> Unit, sen
     val ready = pending.filter { it.reviewedDigest != null }
     ProvideStringsIfMissing {
     val s = LocalStrings.current
+    var historyQuery by remember { mutableStateOf("") }
+    val visibleHistory = matchingHistoryIdentifiers(sentIdentifiers, historyQuery)
     Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(s.t("reports.title"), style = MaterialTheme.typography.headlineMedium)
         Text(s.t("reports.drafts.title"), style = MaterialTheme.typography.titleMedium)
@@ -50,8 +62,19 @@ fun ReportsScreen(records: List<ReportRecord>, open: (ReportRecord) -> Unit, sen
         }
         Text(s.t("reports.history.title"), style = MaterialTheme.typography.titleMedium)
         if (sentIdentifiers.isEmpty()) Text(s.t("reports.history.empty"), style = MaterialTheme.typography.bodySmall)
-        // Sent reports: the identifier as the city returned it (case number, else WebCaseIdInCRM), nothing added.
-        sentIdentifiers.forEachIndexed { index, id ->
+        if (sentIdentifiers.isNotEmpty()) {
+            OutlinedTextField(
+                value = historyQuery,
+                onValueChange = { historyQuery = it },
+                modifier = Modifier.fillMaxWidth().testTag("history-search"),
+                label = { Text(s.t("reports.history.search")) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            )
+            if (visibleHistory.isEmpty()) Text(s.t("reports.history.no_matches"), style = MaterialTheme.typography.bodySmall)
+        }
+        // Retain the original index so a filtered row opens the right receipt.
+        visibleHistory.forEach { (index, id) ->
             val tagged = Modifier.testTag("history-identifier")
             Text(id, style = MaterialTheme.typography.bodyLarge, modifier = if (onOpenSent == null) tagged else tagged.fillMaxWidth().clickable { onOpenSent(index) }.padding(vertical = 8.dp))
         }
@@ -64,6 +87,8 @@ fun ReportsScreen(records: List<ReportRecord>, open: (ReportRecord) -> Unit, sen
 internal fun SentReportDetailScreen(detail: SentReportDetail, onBack: () -> Unit) {
     ProvideStringsIfMissing {
     val s = LocalStrings.current
+    val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
+    var copied by remember(detail.identifier) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(s.t("reports.detail.title"), style = MaterialTheme.typography.headlineMedium)
         @Composable fun row(labelKey: String, value: String?, tag: String) {
@@ -74,6 +99,18 @@ internal fun SentReportDetailScreen(detail: SentReportDetail, onBack: () -> Unit
             }
         }
         row("reports.detail.case", detail.identifier, "detail-case")
+        if (clipboard != null) {
+            OutlinedButton(onClick = {
+                val clip = ClipData.newPlainText(s.t("reports.detail.case"), detail.identifier)
+                // Suppress identifier previews where Android supports sensitive clips.
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+                clipboard.setPrimaryClip(clip)
+                copied = true
+            }, modifier = Modifier.testTag("history-copy-identifier")) { Text(s.t("reports.detail.copy")) }
+            if (copied) Text(s.t("reports.detail.copied"), style = MaterialTheme.typography.bodySmall)
+        }
         row("reports.detail.sent", detail.sentOn, "detail-sent")
         row("reports.detail.category", detail.category, "detail-category")
         row("reports.detail.address", detail.address, "detail-address")

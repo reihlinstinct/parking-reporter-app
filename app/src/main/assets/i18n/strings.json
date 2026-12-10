@@ -1597,6 +1597,38 @@
       "am": "እስካሁን የተላኩ ሪፖርቶች የሉም። ቀጥታ መላክ የሚበራው በተለየ ፈቃድ ብቻ ነው፤ ሁኔታውም የሚመጣው ከማዘጋጃ ቤቱ ኢሜይል ብቻ ነው።",
       "fr": "Aucun signalement n'a encore été envoyé. L'envoi réel n'est activé qu'avec une approbation distincte, et l'état provient uniquement de l'e-mail de la municipalité."
     },
+    "reports.history.search": {
+      "he": "חיפוש לפי מספר פנייה או מזהה",
+      "en": "Search by case number or ID",
+      "ar": "البحث برقم البلاغ أو معرّفه",
+      "ru": "Поиск по номеру или идентификатору обращения",
+      "am": "በጉዳይ ቁጥር ወይም መለያ ይፈልጉ",
+      "fr": "Rechercher par numéro ou identifiant"
+    },
+    "reports.history.no_matches": {
+      "he": "לא נמצאו דיווחים תואמים",
+      "en": "No matching reports",
+      "ar": "لا توجد بلاغات مطابقة",
+      "ru": "Подходящих обращений нет",
+      "am": "ተዛማጅ ሪፖርቶች የሉም",
+      "fr": "Aucun signalement correspondant"
+    },
+    "reports.detail.copy": {
+      "he": "העתק מזהה פנייה",
+      "en": "Copy case ID",
+      "ar": "نسخ معرّف البلاغ",
+      "ru": "Скопировать идентификатор обращения",
+      "am": "የጉዳይ መለያ ቅዳ",
+      "fr": "Copier l’identifiant du signalement"
+    },
+    "reports.detail.copied": {
+      "he": "מזהה הפנייה הועתק",
+      "en": "Case ID copied",
+      "ar": "تم نسخ معرّف البلاغ",
+      "ru": "Идентификатор обращения скопирован",
+      "am": "የጉዳይ መለያው ተቀድቷል",
+      "fr": "Identifiant du signalement copié"
+    },
     "category.sidewalk_parking": {
       "he": "חניה על המדרכה",
       "en": "Parking on the sidewalk",
