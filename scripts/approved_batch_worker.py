@@ -299,6 +299,12 @@ def safe_batch_failure(phase, error):
     """Closed diagnostic vocabulary only. No exception text, endpoint or response body."""
     phase = phase if type(phase) is str and phase in BATCH_PHASES else 'INPUTS'
     from fetch_live_batch import BatchFetchFailure
+    if phase == 'CONTROLLER':
+        from live_batch_hybrid import BridgePrepareFailure, BridgeLoginFailure
+        if type(error) is BridgePrepareFailure:
+            phase = 'BRIDGE_PREPARE'
+        elif type(error) is BridgeLoginFailure:
+            phase = 'BRIDGE_LOGIN'
     if type(error) is BatchFetchFailure:
         # Validate again at the public-output boundary, including mutated objects.
         value = error.reason
