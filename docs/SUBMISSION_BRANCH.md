@@ -106,7 +106,12 @@ workflow is main-only, merging to main while a batch runs invalidates its source
 Build the package with `python3 scripts/build_report_batch_package.py SPEC.json OUT.zip` (offline, no
 credentials). The spec lists, per case, the approved report fields, the untouched original files
 (JPEG or PNG, hashed as they are) and the approved sanitized outgoing JPEGs in the same order. The
-tool writes the `cases/NNN/` layout, then reads the result back through the worker's own validator,
+builder converts only a whole, standard hyphenated regular-plate display matching the case's
+structured digits to digits-only before the report text is bound by the package digest. It does not
+change special plates or fix mismatches. Compile the pinned production bridge (`sh scripts/gradle_bridge_compile.sh`)
+before packaging. The builder requires its local JVM preflight; do not build, upload or dispatch through another
+path if preflight is unavailable or refuses. Check the final canonical report text before approving the digest.
+The builder writes the `cases/NNN/` layout, then reads the result back through the worker's own validator,
 deleting the output if it would be refused, and prints the package SHA-256. Encrypt and pin the outer
 file with the existing batch steps. Synthetic tests also run the real history check over a Git
 snapshot with a general package: every original and outgoing photo of every case, the case wording and

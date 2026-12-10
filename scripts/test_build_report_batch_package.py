@@ -1,6 +1,7 @@
 """Synthetic only: package builder round-trip and end-to-end history check over a real Git snapshot."""
 import hashlib, json, subprocess, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import approved_report_batch as b
 import build_report_batch_package as build
@@ -32,7 +33,8 @@ class PackageTests(unittest.TestCase):
 
     def make(self, spec=None):
         out = self.root / f'package-{len(list(self.root.glob("package-*")))}.zip'
-        return build.build(spec or self.spec, out, self.root, preflight=lambda reports: None, photo_check=lambda data: None)
+        with patch.object(build, 'validate_reports'), patch.object(build, 'check_bridge_limits'):
+            return build.build(spec or self.spec, out, self.root)
 
     def test_round_trip_through_the_worker_validator(self):
         result = self.make()
@@ -55,7 +57,9 @@ class PackageTests(unittest.TestCase):
         bad = json.loads(json.dumps(self.spec)); bad['cases'][0]['report']['photos'] = []
         with self.assertRaises(ValueError): self.make(bad)
         out = self.root / 'exists.zip'; out.write_bytes(b'x')
-        with self.assertRaises(ValueError): build.build(self.spec, out, self.root, preflight=lambda reports: None)
+        with patch.object(build, 'validate_reports'), patch.object(build, 'check_bridge_limits'):
+            with self.assertRaisesRegex(ValueError, 'refusing to overwrite'):
+                build.build(self.spec, out, self.root)
         self.assertEqual(out.read_bytes(), b'x')
 
     def snapshot_scan(self, history_files, spec=None):
@@ -192,8 +196,10 @@ class BridgePhotoLimitTests(unittest.TestCase):
             spec = dict(cases=[dict(report=dict(reportId='big', text='Synthetic.', subjectCode='1280', streetCode='',
                 streetName='', houseNumber='', locationDescription='Synthetic', coordinateX=220001, coordinateY=630000),
                 originals=['o.jpg'], outgoing=['p.jpg'])])
-            with self.assertRaises(ValueError):
-                build.build(spec, root / 'out.zip', root, preflight=lambda reports: None)
+            with patch.object(build, 'validate_reports') as preflight:
+                with self.assertRaisesRegex(ValueError, 'pixel limit'):
+                    build.build(spec, root / 'out.zip', root)
+                preflight.assert_not_called()
             self.assertFalse((root / 'out.zip').exists())
 
 
