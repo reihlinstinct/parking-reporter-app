@@ -23,6 +23,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 import zipfile
 
 from approved_report import JPEG_MAGIC, PNG_MAGIC, MAX_OUTGOING, MAX_ORIGINAL
@@ -45,8 +46,17 @@ def _normalize_regular_plate_mention(report):
     first = 2 if len(plate) == 7 else 3
     last = first + (3 if len(plate) == 7 else 2)
     display = '-'.join((plate[:first], plate[first:last], plate[last:]))
-    adjacent = r'[0-9A-Za-z\-\u05BE\u2010-\u2015\u2212]'
-    report['text'] = re.sub(rf'(?<!{adjacent}){re.escape(display)}(?!{adjacent})', plate, text)
+    # A combining mark may be the nearest code point of an adjacent word.
+    def adjacent(char):
+        return unicodedata.category(char)[0] in 'LMN' or char in '-\u05BE\u2010\u2011\u2012\u2013\u2014\u2015\u2212'
+
+    def replace(match):
+        start, end = match.span()
+        if (start and adjacent(text[start - 1])) or (end < len(text) and adjacent(text[end])):
+            return match.group()
+        return plate
+
+    report['text'] = re.sub(re.escape(display), replace, text)
 
 
 def build(spec, out_path, base=Path('.')):

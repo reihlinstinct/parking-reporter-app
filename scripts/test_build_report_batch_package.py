@@ -36,6 +36,17 @@ class PackageTests(unittest.TestCase):
         with patch.object(build, 'validate_reports'), patch.object(build, 'check_bridge_limits'):
             return build.build(spec or self.spec, out, self.root)
 
+    def test_plate_normalization_keeps_unicode_embedded_mentions_verbatim(self):
+        paired = ("רכב12-345-67", "12-345-67רכב", "٣12-345-67", "12-345-67４",
+                  "ב\u05b012-345-67", "12-345-67\u0301", "А023-45-678", "023-45-678ش")
+        for text in paired:
+            with self.subTest(text=text):
+                plate = "02345678" if "023-45-678" in text else "1234567"
+                display = "023-45-678" if len(plate) == 8 else "12-345-67"
+                report = {"plate": plate, "text": f"{text}, standalone: {display}."}
+                build._normalize_regular_plate_mention(report)
+                self.assertEqual(report["text"], f"{text}, standalone: {plate}.")
+
     def test_round_trip_through_the_worker_validator(self):
         result = self.make()
         manifests, outgoing, trials, oids, groups = b.validate_batch_package(result['path'])
