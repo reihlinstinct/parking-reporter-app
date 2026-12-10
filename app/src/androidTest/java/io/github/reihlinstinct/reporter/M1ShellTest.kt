@@ -415,6 +415,43 @@ class M1ShellTest {
         compose.runOnIdle { assertEquals("aaaabbbb", opened) }
         compose.onNodeWithText("פתח דיווח \u2066ccccdddd\u2069").assertExists()
     }
+    @Test fun historyIdentifierFilterOpensOriginalReceiptRowAndCanReset() {
+        var opened: Int? = null
+        compose.setContent { AppTheme {
+            io.github.reihlinstinct.reporter.ui.ReportsScreen(emptyList(), {},
+                sentIdentifiers = listOf("TEST-A", "TEST-B"), onOpenSent = { opened = it })
+        } }
+        val search = compose.onNodeWithTag("history-search").performScrollTo()
+        search.performTextInput("test-b")
+        compose.onNodeWithText("TEST-A").assertDoesNotExist()
+        search.performImeAction()
+        compose.onNodeWithText("TEST-B").performScrollTo().assertIsDisplayed()
+        screenshot("history-filter-he.png")
+        compose.onNodeWithText("TEST-B").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+        search.performTextReplacement("unknown")
+        compose.onNodeWithText("לא נמצאו דיווחים תואמים").assertExists()
+        search.performTextClearance()
+        compose.onNodeWithText("TEST-A").assertExists()
+    }
+
+    @Test fun sentDetailCanCopyOnlyTheExactIdentifier() {
+        val identifier = "TEST-Ba0"
+        compose.setContent { AppTheme {
+            io.github.reihlinstinct.reporter.ui.SentReportDetailScreen(
+                io.github.reihlinstinct.reporter.ui.SentReportDetail(identifier, null, null, null), {})
+        } }
+        compose.onNodeWithTag("history-copy-identifier").performScrollTo().performClick()
+        compose.onNodeWithText("מזהה הפנייה הועתק").performScrollTo().assertIsDisplayed()
+        screenshot("history-detail-copy-he.png")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)!!
+        compose.runOnIdle {
+            assertEquals(identifier, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            if (android.os.Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
+        }
+    }
+
     @Test fun galleryImportPreservesBytesAndExifMetadata() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val src = File(context.cacheDir, "synthetic-pick.jpg")
