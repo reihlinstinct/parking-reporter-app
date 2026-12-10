@@ -13,6 +13,7 @@ distinct non-empty plate. outgoingSha256 declares that the one approved sanitize
 shared frame is shared too - it must then be the leading outgoing photo of every named case;
 without it, outgoing photos stay unique across the batch. A spec with sharedOriginals writes a
 version-2 head; an ordinary spec keeps version 1, readable by validators that predate groups.
+A matching regular-plate display token is converted to digits before preflight and hashing.
 The written package is read back through the same validator the worker uses, so a package that
 would be refused is refused here, before any encryption or upload. The caller encrypts and
 pins the outer file separately. No credentials, private data or network are involved in this tool.
@@ -20,21 +21,45 @@ pins the outer file separately. No credentials, private data or network are invo
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
+import unicodedata
 import zipfile
 
 from approved_report import JPEG_MAGIC, PNG_MAGIC, MAX_OUTGOING, MAX_ORIGINAL
 from approved_report_batch import LIMIT, validate_batch_package
+from approved_report_preflight import validate_reports
 from live_batch_input import need
 from outgoing_photo_limits import check_bridge_limits
 
 H = lambda data: hashlib.sha256(data).hexdigest()
 
 
-def build(spec, out_path, base=Path('.'), preflight=None, photo_check=None):
-    photo_check = check_bridge_limits if photo_check is None else photo_check
-    from approved_report_preflight import validate_reports
-    preflight = validate_reports if preflight is None else preflight
+def _normalize_regular_plate_mention(report):
+    # Only the standard display of this case's exact structured plate may be changed.
+    # In particular, do not turn a substring of a larger dash-separated ID into a match.
+    plate, text = report.get('plate'), report.get('text')
+    if report.get('plateClass', 'regular') != 'regular' or not isinstance(text, str):
+        return
+    if not isinstance(plate, str) or not re.fullmatch(r'[0-9]{7,8}', plate):
+        return
+    first = 2 if len(plate) == 7 else 3
+    last = first + (3 if len(plate) == 7 else 2)
+    display = '-'.join((plate[:first], plate[first:last], plate[last:]))
+    # A combining mark may be the nearest code point of an adjacent word.
+    def adjacent(char):
+        return unicodedata.category(char)[0] in 'LMN' or char in '-\u05BE\u2010\u2011\u2012\u2013\u2014\u2015\u2212'
+
+    def replace(match):
+        start, end = match.span()
+        if (start and adjacent(text[start - 1])) or (end < len(text) and adjacent(text[end])):
+            return match.group()
+        return plate
+
+    report['text'] = re.sub(re.escape(display), replace, text)
+
+
+def build(spec, out_path, base=Path('.')):
     reports = []
     cases = spec.get('cases') if isinstance(spec, dict) and set(spec) in (
         {'cases'}, {'cases', 'sharedOriginals'}) else None
@@ -55,9 +80,10 @@ def build(spec, out_path, base=Path('.'), preflight=None, photo_check=None):
         for path in outgoing:
             data = (Path(base) / path).read_bytes()
             need(0 < len(data) <= MAX_OUTGOING and data.startswith(JPEG_MAGIC), 'outgoing must be an approved JPEG')
-            photo_check(data)  # bridge size, side and pixel limits, before anything is built
+            check_bridge_limits(data)  # bridge size, side and pixel limits, before anything is built
             outgoing_data.append(data)
         report = dict(item['report'])
+        _normalize_regular_plate_mention(report)
         need('photos' not in report, 'photos are derived, not supplied')
         report['photos'] = [dict(path=f'photos/approved-{i + 1}.jpg', sha256=H(d)) for i, d in enumerate(outgoing_data)]
         reports.append(report)
@@ -78,7 +104,7 @@ def build(spec, out_path, base=Path('.'), preflight=None, photo_check=None):
         head['sharedOriginals'] = spec['sharedOriginals']
     entries['manifest.json'] = json.dumps(head, sort_keys=True).encode()
     # Shared production-JVM semantics before any package is written or published.
-    preflight(reports)
+    validate_reports(reports)
     out = Path(out_path)
     need(not out.exists(), 'refusing to overwrite an existing package')
     # 'x' makes the no-overwrite guarantee atomic: no check-then-open window.
