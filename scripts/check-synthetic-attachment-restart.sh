@@ -5,12 +5,16 @@ adb=${ADB:-adb}
 app=il.sidewalks.reporter
 runner=$app.test/androidx.test.runner.AndroidJUnitRunner
 class=io.github.reihlinstinct.reporter.ReviewedAttachmentKeystoreTest
-case "$($adb get-serialno)" in emulator-*) ;; *) echo 'Disposable emulator required' >&2; exit 1;; esac
+case "$("$adb" get-serialno)" in emulator-*) ;; *) echo 'Disposable emulator required' >&2; exit 1;; esac
+marker=no_backup/synthetic-attachment-restart-mode
+cleanup() { "$adb" shell run-as "$app" rm -f "$marker" >/dev/null 2>&1 || :; }
+trap cleanup EXIT
 phase() {
-    output=$($adb shell am instrument -w -r -e class "$class" -e attachmentRestartPhase "$1" "$runner")
+    printf %s "$1" | "$adb" shell "run-as $app sh -c 'cat > $marker'"
+    output=$("$adb" shell am instrument -w -r -e class "$class" "$runner")
     printf '%s\n' "$output"
     printf '%s\n' "$output" | tr -d '\r' | grep -q '^OK (1 test)$'
 }
 phase prepare
-$adb shell am force-stop "$app"
+"$adb" shell am force-stop "$app"
 phase restore

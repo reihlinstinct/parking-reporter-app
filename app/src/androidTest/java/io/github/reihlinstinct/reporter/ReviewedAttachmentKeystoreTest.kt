@@ -23,14 +23,19 @@ import org.junit.Test
 /** Synthetic only. Normal CI tests fresh Keystore handles; the opt-in two-process run also force-stops. */
 class ReviewedAttachmentKeystoreTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val mode = InstrumentationRegistry.getArguments().getString("attachmentRestartPhase")
     private val dir = File(context.noBackupFilesDir, "synthetic-reviewed-attachments-test")
     private val alias = "test-only-reviewed-attachments-aes-v1"
     private val checkpoint = File(dir, "synthetic-checkpoint")
+    private val restartMarker = File(context.noBackupFilesDir, "synthetic-attachment-restart-mode")
     private val draft = ReviewDraft(evidence('a'), "", "Synthetic location", "synthetic", "Synthetic report", emptySet(),
         extraPhotos = listOf(ExtraPhoto(evidence('b'), "originals/synthetic-b.jpg")))
 
     @Test fun exactBytesRestoreThroughFreshKeystoreHandle() {
+        // Only the disposable-emulator host script creates this app-private marker.
+        val mode = if (restartMarker.isFile) {
+            check(restartMarker.length() in 1L..8L)
+            restartMarker.readText()
+        } else null
         when (mode) {
             "prepare" -> { clean(); seed() }
             "restore" -> try {
