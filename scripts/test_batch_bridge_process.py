@@ -89,6 +89,22 @@ public class UnicodeProbe {
         self.assertTrue(b.poisoned)
         with self.assertRaises(InvalidBatch): b.request('create')
 
+    def test_bridge_exit_during_prepare_has_fixed_typed_failure(self):
+        from live_batch_hybrid import BridgePrepareFailure
+        b = self.bridge('import sys,os; sys.stdin.readline(); os._exit(7)')
+        with self.assertRaisesRegex(BridgePrepareFailure, '^bridge prepare did not complete$'):
+            b.preflight([{}])
+        self.assertTrue(b.poisoned)
+
+    def test_bridge_timeout_during_login_has_fixed_typed_failure(self):
+        from live_batch_hybrid import BridgeLoginFailure
+        program = ('import sys,time; sys.stdin.readline(); print(\'{"success":true}\', flush=True); '
+                   'sys.stdin.readline(); time.sleep(60)')
+        b = self.bridge(program, timeout=1)
+        with self.assertRaisesRegex(BridgeLoginFailure, '^bridge login did not complete$'):
+            b.preflight([{}])
+        self.assertTrue(b.poisoned)
+
     def test_malformed_negative_or_extra_responses_burn_session(self):
         for response in ['{"success":false,"success":true}', '{"success":true,"case":{"id":NaN}}', 'not-json', '{"success":false}', '[]', '{"success":true}\\n{"success":true}']:
             with self.subTest(response=response):
