@@ -2,27 +2,27 @@
   "schema": 1,
   "repository": "reihlinstinct/parking-reporter-app",
   "platform": "android",
-  "revision": "f7b59decfc2e25a9de8b6e23b9214453703ab6f5",
-  "updated_at": "2026-12-10T19:49:16Z",
+  "revision": "52fb3739c3dc6c1dbbf2bdccf30cec3d322b7b81",
+  "updated_at": "2026-12-10T23:24:24Z",
   "source": {
-    "application": 10571,
-    "tests": 21513
+    "application": 10612,
+    "tests": 21564
   },
   "source_scope": "cloc 2.08: app/src/main Kotlin/Java; tests app/src/test + androidTest; tracked code only; excludes comments/blank/data/debug/tools/config/docs",
   "issues": {
-    "open": 170,
-    "closed": 295
+    "open": 171,
+    "closed": 296
   },
   "coverage": {
-    "covered": 4351,
-    "missed": 3175,
-    "total": 7526,
-    "percent": 57.81,
-    "revision": "f7b59decfc2e25a9de8b6e23b9214453703ab6f5",
-    "measured_at": "2026-12-10T10:10:31Z",
-    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/48521204735",
-    "artifact_id": 16393251050,
-    "digest": "sha256:254d4292cdff523634d0e16c76dd9e6f1e458f2f3c7d45aea28b82c515c07cf8",
+    "covered": 4353,
+    "missed": 3200,
+    "total": 7553,
+    "percent": 57.63,
+    "revision": "81a36b841926ac24c41358b9eb5201359ab0484c",
+    "measured_at": "2026-12-10T23:12:37Z",
+    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/48668992684",
+    "artifact_id": 16467002673,
+    "digest": "sha256:590422db1ace8fa2ea089ed668303c62a3352954e3eb18f997ed35fe812fd73e",
     "scope": "Debug JVM app classes only; excludes api-bridge and emulator/E2E"
   },
   "history": [
@@ -172,11 +172,11 @@
     },
     {
       "date": "2026-12-10",
-      "revision": "f7b59decfc2e25a9de8b6e23b9214453703ab6f5",
-      "application": 10571,
-      "tests": 21513,
-      "issues_open": 170,
-      "issues_closed": 295
+      "revision": "52fb3739c3dc6c1dbbf2bdccf30cec3d322b7b81",
+      "application": 10612,
+      "tests": 21564,
+      "issues_open": 171,
+      "issues_closed": 296
     }
   ]
 }
