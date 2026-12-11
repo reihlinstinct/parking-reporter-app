@@ -19,6 +19,20 @@ VERDICT = re.compile(r'\bVerdict\b', re.I)
 BLOCK = re.compile(r'\b(?:FAIL|BLOCK|CHANGES\s+REQUESTED)\b', re.I)
 
 
+# Exempt only explicit test-execution limits, not source-review or reviewer disclaimers.
+TEST_EXECUTION_LIMIT = re.compile(
+    r"\b(?:I|we) (?:did not|didn't) independently (?:run|rerun|re-run|execute) "
+    r"(?:them|(?:(?:the|these) )?(?:tests?|checks?|CI)|(?:the )?test suite)"
+    r"(?=\s*(?:[.!?;,]|$))",
+    re.I,
+)
+NON_INDEPENDENT = re.compile(r"not independent|non[- ]independent|Instinct task agent", re.I)
+
+
+def disclaims_independence(body):
+    return bool(NON_INDEPENDENT.search(TEST_EXECUTION_LIMIT.sub('', body or '')))
+
+
 def verdict(body):
     """Only prose verdicts count; ambiguous verdicts block rather than fail open."""
     body = re.sub(r'(?s)<!--.*?(?:-->|$)', '', body or '')
@@ -155,7 +169,7 @@ def evaluate(head, reviews, author, comments=(), attestations=(), issues=None, r
             continue
         if state not in ('COMMENTED', 'APPROVED', 'CHANGES_REQUESTED'):
             continue
-        if re.search(r'not independent|Instinct task agent', r.get('body') or '', re.I):
+        if disclaims_independence(r.get('body')):
             continue
         if issue_linked(r, head, comments, attestations, issues, repo):
             passed.append(login)
@@ -181,7 +195,7 @@ def eligible(review, author):
         and isinstance(review.get('commit_id'), str)
         and re.fullmatch('[0-9a-f]{40}', review['commit_id']) is not None
         and bool((review.get('body') or '').strip())
-        and not re.search(r'not independent|Instinct task agent', review.get('body') or '', re.I))
+        and not disclaims_independence(review.get('body')))
 
 
 def comparison_hash(comparison):
@@ -337,7 +351,7 @@ def any_review_evaluate(reviews, author):
                 and user.get('type') != 'Bot'
                 and r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED', 'APPROVED')
                 and bool((r.get('body') or '').strip())
-                and not re.search(r'not independent|Instinct task agent', r.get('body') or '', re.I)):
+                and not disclaims_independence(r.get('body'))):
             return True, True, 'A qualifying review exists (any head, any verdict)'
     return False, False, 'No qualifying review exists on this pull request'
 
