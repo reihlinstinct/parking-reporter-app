@@ -1,6 +1,11 @@
 name: City read-only checks
 on:
   workflow_dispatch:
+    inputs:
+      stable_sha:
+        type: string
+        required: false
+        description: Optional reviewed Stable SHA for read-only probe parity with main (empty checks main)
 permissions:
   contents: read
 concurrency:
@@ -22,6 +27,30 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      - name: Verify the approved Stable pin and read-only probe parity
+        if: ${{ inputs.stable_sha != '' }}
+        env:
+          SOURCE_SHA: ${{ inputs.stable_sha }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          reviewed_sha=4a46bda8003354e0dc2114a6f0caa15eeaf3b13e
+          stable_branch=submission/stable-main-20261210
+          [[ "$SOURCE_SHA" == "$reviewed_sha" ]]
+          branch_json=$(gh api "repos/$GITHUB_REPOSITORY/branches/$stable_branch")
+          jq -e --arg sha "$reviewed_sha" '.protected == true and .commit.sha == $sha' <<<"$branch_json" >/dev/null
+          git fetch --no-tags --depth=1 origin refs/tags/Stable
+          [[ "$(git rev-parse 'FETCH_HEAD^{}')" == "$reviewed_sha" ]]
+          probe=scripts/city_readonly_check.py
+          main_probe=$(git rev-parse --verify "$GITHUB_SHA:$probe")
+          stable_probe=$(git rev-parse --verify "$reviewed_sha:$probe")
+          if [[ "$main_probe" != "$stable_probe" ]]; then
+            echo "FAIL: Stable and main read-only probes differ."
+            exit 1
+          fi
+          git cat-file blob "$stable_probe" | cmp -s - "$probe"
+          echo "Read-only probe parity verified: $reviewed_sha ($stable_branch); executing main $GITHUB_SHA with its dependency lock."
       - run: python3 --version | grep -q '^Python 3\.12\.'
       - name: Fetch the pinned read-only catalog client
         run: |
@@ -48,4 +77,20 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          python3 scripts/city_readonly_check.py
+          result=$(mktemp)
+          trap 'rm -f "$result"' EXIT
+          rc=0
+          python3 scripts/city_readonly_check.py >"$result" 2>/dev/null || rc=$?
+          # Never print raw probe output: exceptions may contain response text.
+          first=''
+          IFS= read -r first <"$result" || true
+          if [[ "$first" != 'PASS: login succeeded.' ]]; then
+            echo 'FAIL: city login was not confirmed; diagnostic details suppressed.'
+            exit 1
+          fi
+          echo 'PASS: city login confirmed.'
+          if [[ "$rc" -ne 0 ]]; then
+            echo 'FAIL: catalog read or fingerprint check did not pass; diagnostic details suppressed.'
+            exit 1
+          fi
+          echo 'PASS: city catalog read and fingerprint verified.'
