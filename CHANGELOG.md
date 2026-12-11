@@ -6,6 +6,39 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-11
+
+### Features
+
+- feat(photos): stage reviewed multi-photo bytes for offline recovery (f36cd73)
+- feat(history): search sent identifiers and copy exact city case number (bec8721)
+
+### Fixes
+
+- fix(submission): respect Unicode boundaries around displayed plates (eb07e8a)
+- fix(submission): normalize regular plate text before required preflight (9226c57)
+- fix(security): finish owned cleanup after malformed inventory (a6a2042)
+
+### Other changes
+
+- Merge pull request #937 from reihlinstinct/fix/808-cleanup-followup (12c6ea6)
+- Merge pull request #788 from reihlinstinct/security/config-storage-784 (4f73037)
+- Merge pull request #1051 from reihlinstinct/ci/review-disclaimer-context (6a95553)
+- ci: handle colon-separated test execution explanations (fdbe45c)
+- Merge pull request #1049 from reihlinstinct/ci/stable-city-probe-parity (33330ff)
+- ci: distinguish test execution limits from review disclaimers (00555b7)
+- ci: verify Stable city probe parity on the approved carrier (c1ba412)
+- Merge pull request #1046 from reihlinstinct/feat/offline-reviewed-attachment-recovery (b12bb0b)
+- test: initialize fresh-install directory for synthetic attachment restart (24b7b6a)
+- Merge pull request #1044 from reihlinstinct/fix/approved-batch-plate-preflight (52fb373)
+- Merge pull request #1045 from reihlinstinct/feat/local-history-search-copy (81a36b8)
+- test(photos): keep synthetic restart out of instrumentation arguments (17c2d23)
+- Merge pull request #1040 from reihlinstinct/deps/filelock-4.3.3 (f7b59de)
+- build(deps): bump filelock to 4.3.3 (symlink security fix) (635e92a)
+- Merge current qualified main into credential-safe preparation and cleanup (af794ce)
+- Merge current qualified main into credential-safe preparation and cleanup (d82f0b6)
+- Avoid plaintext prepared JSON and use keyed VPN cleanup tags (38613b1)
+
 ## [0.62.0] - 2026-12-09
 
 ### Features
