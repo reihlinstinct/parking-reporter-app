@@ -155,6 +155,36 @@ class ReviewGateTest(unittest.TestCase):
         for body in ['Instinct task agent (not independent)\nVerdict: PASS', '> Verdict: PASS', 'No Verdict: PASS', 'Verdict: PASSING']:
             self.assertFalse(evaluate(HEAD, [review(body=body)])[0])
 
+    def test_independent_source_review_can_rely_on_ci(self):
+        for wording in (
+            'CI reports green. I did not independently rerun them.',
+            'I did not independently rerun the tests: CI passed.',
+            "I didn't independently re-run the checks; I reviewed the source.",
+            'We did not independently execute the test suite.',
+        ):
+            with self.subTest(wording=wording):
+                r = review(body='Verdict: PASS\n' + wording, state='APPROVED',
+                           user={'login': 'reihl-pally', 'type': 'User'})
+                self.assertTrue(gate.any_review_evaluate([r], 'reihlinstinct')[0])
+                self.assertTrue(gate.eligible(r, 'reihlinstinct'))
+                self.assertTrue(evaluate(HEAD, [r])[0])
+
+    def test_actual_disclaimers_still_block_with_or_without_test_limit(self):
+        for wording in (
+            'This review is not independent.',
+            'I did not independently review the source.',
+            'The review was not independently authored.',
+            'This is a non-independent source review.',
+            'Instinct task agent. I did not independently rerun the tests.',
+            'I did not independently rerun them. I am not independent of the author.',
+            'I did not independently rerun the tests: this review is not independent.',
+        ):
+            with self.subTest(wording=wording):
+                r = review(body='Verdict: PASS\n' + wording, state='APPROVED')
+                self.assertFalse(gate.any_review_evaluate([r], 'reihlinstinct')[0])
+                self.assertFalse(gate.eligible(r, 'reihlinstinct'))
+                self.assertFalse(evaluate(HEAD, [r])[0])
+
     def test_other_trusted_reviewer_blocks(self):
         self.assertFalse(evaluate(HEAD, [review(), review(id=2, user={'login': 'reihl-poke'}, state='CHANGES_REQUESTED')])[0])
         self.assertFalse(evaluate(HEAD, [review(), review(id=2, body='**Verdict: FAIL**')])[0])
