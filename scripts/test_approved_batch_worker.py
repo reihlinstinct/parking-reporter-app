@@ -428,6 +428,43 @@ class SafeFailureTest(unittest.TestCase):
         self.assertEqual(w.safe_batch_failure(canary,ValueError(canary)),
                          'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
 
+    def test_bridge_phases_are_derived_only_from_typed_controller_failures(self):
+        from live_batch_hybrid import BridgeAdapter, BridgeLoginFailure, BridgePrepareFailure
+        from live_batch_input import InvalidBatch
+
+        canary = 'SYNTHETIC_BRIDGE_DETAIL_MUST_NOT_REACH_PUBLIC_OUTPUT'
+        for fault, expected_type, expected_calls, phase in (
+            ('prepare', BridgePrepareFailure, ['prepare'], 'BRIDGE_PREPARE'),
+            ('login', BridgeLoginFailure, ['prepare', 'prepare', 'login'], 'BRIDGE_LOGIN'),
+            ('create', InvalidBatch, ['prepare', 'prepare', 'login', 'create'], 'CONTROLLER'),
+        ):
+            with self.subTest(fault=fault):
+                adapter = object.__new__(BridgeAdapter)
+                calls = []
+
+                def request(operation, **payload):
+                    calls.append(operation)
+                    if operation == fault:
+                        raise InvalidBatch(canary)
+                    return {'success': True}
+
+                adapter.request = request
+                with self.assertRaises(expected_type) as caught:
+                    adapter.preflight([{'synthetic': canary}, {}])
+                    if fault == 'create':
+                        adapter.create({})
+                self.assertIs(type(caught.exception), expected_type)
+                self.assertEqual(calls, expected_calls)
+                result = w.safe_batch_failure('CONTROLLER', caught.exception)
+                self.assertEqual(result, 'APPROVED_BATCH_FAILURE phase=' + phase + ' reason=VALIDATION')
+                self.assertNotIn(canary, result)
+                if fault != 'create':
+                    self.assertNotIn(canary, str(caught.exception))
+                    self.assertEqual(w.safe_batch_failure(phase, InvalidBatch(canary)),
+                                     'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
+                    self.assertEqual(w.safe_batch_failure('BRIDGE_SETUP', caught.exception),
+                                     'APPROVED_BATCH_FAILURE phase=BRIDGE_SETUP reason=VALIDATION')
+
     def test_fetch_structured_reason_revalidated_and_content_free(self):
         from fetch_live_batch import BatchFetchFailure
         for value in ['HTTP_403','HTTP_599','TIMEOUT','TRANSPORT','LOCAL_IO','VALIDATION','REDIRECT','DIGEST','SIZE','INTERNAL']:
