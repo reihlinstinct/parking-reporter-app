@@ -9,6 +9,8 @@ case "$("$adb" get-serialno)" in emulator-*) ;; *) echo 'Disposable emulator req
 marker=no_backup/synthetic-attachment-restart-mode
 cleanup() { "$adb" shell run-as "$app" rm -f "$marker" >/dev/null 2>&1 || :; }
 trap cleanup EXIT
+# On a fresh install Android may not have created this until the app first opens it.
+"$adb" shell run-as "$app" mkdir -p no_backup
 phase() {
     printf %s "$1" | "$adb" shell "run-as $app sh -c 'cat > $marker'"
     output=$("$adb" shell am instrument -w -r -e class "$class" "$runner")
