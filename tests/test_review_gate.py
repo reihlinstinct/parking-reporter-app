@@ -158,6 +158,7 @@ class ReviewGateTest(unittest.TestCase):
     def test_independent_source_review_can_rely_on_ci(self):
         for wording in (
             'CI reports green. I did not independently rerun them.',
+            'I did not independently rerun the tests: CI passed.',
             "I didn't independently re-run the checks; I reviewed the source.",
             'We did not independently execute the test suite.',
         ):
@@ -176,6 +177,7 @@ class ReviewGateTest(unittest.TestCase):
             'This is a non-independent source review.',
             'Instinct task agent. I did not independently rerun the tests.',
             'I did not independently rerun them. I am not independent of the author.',
+            'I did not independently rerun the tests: this review is not independent.',
         ):
             with self.subTest(wording=wording):
                 r = review(body='Verdict: PASS\n' + wording, state='APPROVED')

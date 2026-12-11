@@ -23,7 +23,7 @@ BLOCK = re.compile(r'\b(?:FAIL|BLOCK|CHANGES\s+REQUESTED)\b', re.I)
 TEST_EXECUTION_LIMIT = re.compile(
     r"\b(?:I|we) (?:did not|didn't) independently (?:run|rerun|re-run|execute) "
     r"(?:them|(?:(?:the|these) )?(?:tests?|checks?|CI)|(?:the )?test suite)"
-    r"(?=\s*(?:[.!?;,]|$))",
+    r"(?=\s*(?:[.!?;,:]|$))",
     re.I,
 )
 NON_INDEPENDENT = re.compile(r"not independent|non[- ]independent|Instinct task agent", re.I)
