@@ -231,14 +231,16 @@ def down() -> None:
     try:
         written = json.loads((ROOT / 'generated-config.json').read_text())
         cleanup_key = (ROOT / 'cleanup-key').read_bytes()
-        if len(cleanup_key) != 32: raise ValueError('invalid cleanup key')
+        if not isinstance(written, dict) or len(cleanup_key) != 32:
+            raise ValueError('invalid cleanup inventory')
     except (OSError, ValueError):
         written, cleanup_key = {}, b''
     for name, path in config_destinations().items():
         try:
-            if name in written and hmac.compare_digest(
+            tag = written.get(name)
+            if isinstance(tag, str) and re.fullmatch(r'[0-9a-f]{64}', tag) and hmac.compare_digest(
                     hmac.new(cleanup_key, name.encode() + b'\x00' + path.read_bytes(), hashlib.sha256).hexdigest(),
-                    written[name]):
+                    tag):
                 path.unlink()
         except OSError: pass
     shutil.rmtree(ROOT,ignore_errors=True)

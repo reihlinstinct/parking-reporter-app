@@ -45,6 +45,38 @@ class VpnSubmitTest(unittest.TestCase):
                 self.assertTrue(host.exists())
                 self.assertFalse(root.exists())
 
+    def test_malformed_inventory_tags_do_not_abort_remaining_owned_cleanup(self):
+        import hashlib, hmac, tempfile
+        for bad in (None, 7, [], {}, True, 'é' * 64, 'x' * 64, '0' * 63):
+            with self.subTest(tag=bad), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / 'run'; root.mkdir()
+                bad_path = Path(directory) / 'bad'; bad_path.write_bytes(b'preexisting')
+                good = Path(directory) / 'good'; good.write_bytes(b'owned')
+                unrelated = Path(directory) / 'unrelated'; unrelated.write_bytes(b'host')
+                key = b'k' * 32
+                (root / 'cleanup-key').write_bytes(key)
+                tag = hmac.new(key, b'good\x00owned', hashlib.sha256).hexdigest()
+                (root / 'generated-config.json').write_text(json.dumps({'bad': bad, 'good': tag}))
+                with patch.object(vpn, 'ROOT', root), patch.object(vpn, 'run'), patch.object(vpn, 'config_destinations', return_value={'bad': bad_path, 'good': good}):
+                    vpn.down()
+                self.assertEqual(bad_path.read_bytes(), b'preexisting')
+                self.assertFalse(good.exists())
+                self.assertEqual(unrelated.read_bytes(), b'host')
+                self.assertFalse(root.exists())
+
+    def test_nonobject_inventory_preserves_host_files_and_removes_runtime(self):
+        import tempfile
+        for bad in (None, [], ['host'], 7, 'host'):
+            with self.subTest(inventory=bad), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / 'run'; root.mkdir()
+                host = Path(directory) / 'host'; host.write_bytes(b'preexisting')
+                (root / 'cleanup-key').write_bytes(b'k' * 32)
+                (root / 'generated-config.json').write_text(json.dumps(bad))
+                with patch.object(vpn, 'ROOT', root), patch.object(vpn, 'run'), patch.object(vpn, 'config_destinations', return_value={'host': host}):
+                    vpn.down()
+                self.assertEqual(host.read_bytes(), b'preexisting')
+                self.assertFalse(root.exists())
+
     def test_private_destinations_rejected_before_tunnel_start(self):
         with patch.object(vpn, 'run') as run:
             vpn.isolate_private_networks()
