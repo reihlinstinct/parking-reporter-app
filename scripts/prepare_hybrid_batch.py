@@ -32,11 +32,10 @@ def main(root=None):
         policy = json.loads(os.environ['BATCH_VERIFIED_TOPIC_POLICY'], object_pairs_hook=no_duplicates)
         data = validate_zip(source, expected_inner, set(policy),
                             expected_addresses, topic_policy=policy)
-        output = root / 'effective.json'
-        output.write_text(json.dumps(data, ensure_ascii=False, allow_nan=False))
+        payload = json.dumps(data, ensure_ascii=False, allow_nan=False).encode('utf-8')
         result = subprocess.run(['openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter', '200000', '-salt',
-                                 '-in', str(output), '-out', str(root / 'effective.json.enc'), '-pass', 'env:TRIAL_DATA_KEY'],
-                                 capture_output=True, timeout=60)
+                                 '-out', str(root / 'effective.json.enc'), '-pass', 'env:TRIAL_DATA_KEY'],
+                                 input=payload, capture_output=True, timeout=60)
         if result.returncode: raise ValueError()
         print('BATCH_PREPARED_OFFLINE_NO_SUBMISSION')
         return 0
