@@ -1,8 +1,17 @@
 package io.github.reihlinstinct.reporter
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -47,11 +56,68 @@ class TemplateReviewNoticeTest {
         show { ReviewScreen(draft(), null, { saved = it }, {},
             topicSnapshot = renamed(), topicsAvailable = true) }
         compose.onNodeWithTag("template-needs-review").performScrollTo().assertIsDisplayed()
-            .assertTextEquals(labels.t("review.template.needs_review"))
+            .assertTextEquals(expectedNotice(labels))
         screenshot("template-review-renamed-synthetic.png")
         compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("", saved!!.exactHebrewText); assertEquals("municipal:1145", saved!!.subject) }
     }
+    private fun expectedNotice(strings: Strings): String {
+        val reason = strings.t("review.template.needs_review")
+        val hint = strings.t("review.template.write_manually", mapOf("edit" to strings.t("review.edit.start")))
+        return "$reason $hint"
+    }
+
+    @Test fun compactHebrewWarningShowsEntireManualHintInRtl() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val catalog = AppCatalog.get(context)
+        val hebrew = catalog.languages.single { it.nativeName == "עברית" }
+        val strings = Strings(catalog, hebrew.code)
+        val edit = strings.t("review.edit.start")
+        val initial = draft().let { it.copy(evidence = it.evidence.copy(stableId = "template-compact-synthetic")) }
+        val topics = renamed()
+        val viewportTag = "template-compact-hebrew-viewport"
+        val file = File(context.filesDir, "template-review-hebrew-compact-synthetic.png")
+        if (file.exists()) assertTrue(file.delete())
+        compose.setContent {
+            ProvideStrings(catalog, hebrew) {
+                AppTheme {
+                    Box(Modifier.size(320.dp, 480.dp).clipToBounds().testTag(viewportTag)) {
+                        ReviewScreen(initial, null, {}, {}, onSubmit = null,
+                            topicSnapshot = topics, topicsAvailable = true)
+                    }
+                }
+            }
+        }
+        val viewport = compose.onNodeWithTag(viewportTag)
+        viewport.assertWidthIsEqualTo(320.dp).assertHeightIsEqualTo(480.dp)
+        val warning = compose.onNodeWithTag("template-needs-review", useUnmergedTree = true)
+        val notice = expectedNotice(strings)
+        warning.performScrollTo().assertIsDisplayed().assertTextEquals(notice)
+        assertTrue("Warning names the localized Edit action", notice.contains(edit))
+        val layouts = mutableListOf<TextLayoutResult>()
+        warning.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(LayoutDirection.Rtl, layout.layoutInput.layoutDirection)
+        assertFalse("Entire warning should fit and wrap", layout.hasVisualOverflow)
+        for (i in layout.layoutInput.text.indices) {
+            val char = layout.layoutInput.text[i]
+            if (char.isWhitespace() || Character.isIdentifierIgnorable(char)) continue
+            val bounds = layout.getBoundingBox(i)
+            assertTrue("Warning glyph $i crosses the text boundary",
+                bounds.left >= -0.5f && bounds.right <= layout.size.width + 0.5f &&
+                    bounds.top >= -0.5f && bounds.bottom <= layout.size.height + 0.5f)
+        }
+        val bounds = warning.fetchSemanticsNode().boundsInRoot
+        val frame = viewport.fetchSemanticsNode().boundsInRoot
+        assertTrue("The compact viewport must show the entire warning", bounds.width >= layout.size.width - 1f &&
+            bounds.height >= layout.size.height - 1f && bounds.left >= frame.left && bounds.right <= frame.right &&
+            bounds.top >= frame.top && bounds.bottom <= frame.bottom)
+        val bitmap = viewport.captureToImage().asAndroidBitmap()
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        assertTrue("Screenshot must not be empty", file.length() > 0)
+        compose.onNodeWithText(edit).performScrollTo().assertHasClickAction()
+    }
+
     @Test fun originalMappedCategoryFillsUntouchedDescriptionWithoutWarning() {
         var saved: ReviewDraft? = null
         show { ReviewScreen(draft(), null, { saved = it }, {},

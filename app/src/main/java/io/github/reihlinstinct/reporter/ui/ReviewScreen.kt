@@ -369,7 +369,11 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
         val sidewalkCode = io.github.reihlinstinct.reporter.recognition.SidewalkSuggestion.SIDEWALK_SUBJECT_CODE
         val sidewalkTopicAvailable = topicSnapshot?.topics.orEmpty().any { it.code == sidewalkCode }
         if (templateNeedsReview) {
-            Text(s.t("review.template.needs_review"), style = MaterialTheme.typography.bodySmall,
+            val reason = s.t("review.template.needs_review")
+            val notice = if (!editing && draft.exactHebrewText.isBlank()) {
+                "$reason ${s.t("review.template.write_manually", mapOf("edit" to s.t("review.edit.start")))}"
+            } else reason
+            Text(notice, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("template-needs-review").semantics {
                     liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite
                 })

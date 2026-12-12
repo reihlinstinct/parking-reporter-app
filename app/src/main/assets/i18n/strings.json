@@ -2885,6 +2885,14 @@
       "am": "የምድቡ ስም ከአብነቱ ዝግጅት በኋላ ተለውጧል። ለምድቡ የተዘጋጀው ጽሑፍ አልተጨመረም። ከመላክዎ በፊት መግለጫውን ይመልከቱ።",
       "fr": "Le nom de cette catégorie a changé depuis la préparation du modèle. Le texte propre à cette catégorie n'a pas été ajouté. Vérifiez la description avant l'envoi."
     },
+    "review.template.write_manually": {
+      "he": "כדי להוסיף תיאור, יש ללחוץ על {edit} ולכתוב אותו ידנית.",
+      "en": "To add a description, tap {edit} and write it yourself.",
+      "ar": "لإضافة وصف، اضغط على {edit} واكتبه بنفسك.",
+      "ru": "Чтобы добавить описание, нажмите {edit} и напишите его вручную.",
+      "am": "መግለጫ ለማከል {edit} ን ይንኩ እና መግለጫውን እራስዎ ይጻፉ።",
+      "fr": "Pour ajouter une description, touchez {edit} et rédigez-la vous-même."
+    },
     "photos.count_label": {
       "he": "תמונות בפנייה",
       "en": "Photos in this report",
