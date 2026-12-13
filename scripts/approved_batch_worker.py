@@ -111,9 +111,9 @@ def _source_guard_once(env, read, pin=None):
             need(more.get('total_count') == total and isinstance(page_rows, list)
                  and len(page_rows) == min(100, total-len(rows)), incomplete)
             rows.extend(page_rows)
-        ids = [row.get('id') for row in rows if isinstance(row, dict)]
-        need(len(ids) == total and all(type(i) is int and i > 0 for i in ids)
-             and len(set(ids)) == total, incomplete)
+    ids = [row.get('id') for row in rows if isinstance(row, dict)]
+    need(len(ids) == total and all(type(i) is int and i > 0 for i in ids)
+         and len(set(ids)) == total, incomplete)
     rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch'}]
     need(REQUIRED_CHECKS <= {r.get('name') for r in rows}, 'batch technical checks missing')
     diagnostics.check_green(rows, 'batch main technical CI not green')
