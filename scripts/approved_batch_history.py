@@ -1,7 +1,7 @@
 """Read-only conservative identity check against fixed private Git snapshots.
 
 No seeding, releasing, statuses, source execution, checkout, writes or claims.
-All matching aliases remain held, regardless of their recorded completion state.
+Unresolved matching aliases remain held, regardless of completion state.
 The worker owns live ref freshness and fencing every other writer.
 """
 import hashlib
@@ -166,24 +166,31 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
          all(isinstance(v, str) and re.fullmatch('[0-9a-f]{40}', v) for v in photo_oids.values()),
          'validated original and outgoing object identities required')
     wanted_oids = set(photo_oids.values())
-    oid_to_sha = {oid: sha for sha, oid in photo_oids.items()}
+    oid_to_sha = {}
+    for sha, oid in photo_oids.items():
+        oid_to_sha.setdefault(oid, set()).add(sha)
     wanted_texts = {hashlib.sha256(t['report']['text'].encode()).hexdigest() for t in trials}
-    wanted_plates = {}
+    wanted_plates, unqualified, repeated_pairs = {}, set(), set()
     for t in trials:
         plate = guard_plate(t['report'].get('plate'))
-        if plate is None:
-            continue  # No strict plate: this photo keeps the absolute hold.
         for k in ('originalSha256', 'outgoingSha256'):
-            wanted_plates.setdefault(t[k], set()).add(plate)
+            sha = t[k]
+            if plate is None:
+                unqualified.add(sha)
+                continue
+            plates = wanted_plates.setdefault(sha, set())
+            if plate in plates:
+                repeated_pairs.add(sha)
+            plates.add(plate)
     guard = load_guard(snapshots[1], guard_seed)
     released = collect_releases(snapshots, password)
     seen, total = set(), 0
     exempt, attribute, blob_intakes, intake_plates = set(), {}, {}, {}
-    doc_found = {}
+    parsed, unknown_intakes = {}, set()
     if guard is not None:
         guards, extensions = guard
         for photo, plates in wanted_plates.items():
-            if photo in extensions:
+            if photo in extensions or photo in unqualified or photo in repeated_pairs:
                 continue  # The one allowed extension of this frame is spent.
             guarded = {guard_sign(guard_seed, dict(domain=GUARD_DOMAIN, key_id=GUARD_KEY_ID,
                                                    photo_sha256=photo, plate=plate))
@@ -206,13 +213,15 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
                     plate = guard_plate(item)
                     if plate is not None:
                         found['plates'].add(plate)
+                    else:
+                        found['unknown'] = True
                 check(key, found)
                 check(item, found)
         elif isinstance(value, list):
             for item in value:
                 check(item, found)
 
-    for snapshot in snapshots:
+    for snapshot_index, snapshot in enumerate(snapshots):
         need('ledger.json' in snapshots[1].entries, 'private ledger missing')
         need(any(p.startswith('reports/') for p in snapshots[0].entries), 'private report archive missing')
         for path, (mode, kind, oid, size) in snapshot.entries.items():
@@ -229,57 +238,71 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
             # candidates need downloading; verify their SHA256 before holding.
             if photo and oid not in wanted_oids: continue
             need(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
-            if photo:
-                # Identical bytes share one Git blob ID across every intake that
-                # holds them: attribute EVERY path before any OID dedup skips
-                # bytes, or a repeated blob could hide a same-plate overlap.
-                sha = oid_to_sha.get(oid)
-                if sha in exempt and path.startswith(SCOPES):
-                    blob_intakes.setdefault(sha, set()).add('/'.join(path.split('/')[:2]))
             if claim:
                 identity = path.removeprefix('api-trials/').removesuffix('.aesgcm')
                 need(HEX.fullmatch(identity), 'private claim identity refused')
                 if identity in released:
-                    continue  # Owner release lifts this claim's hold and its aliases.
+                    continue  # A release lifts only its own claim path.
                 need(identity not in wanted_photos or identity in exempt, 'original already held')
             need(type(size) is int and 0 <= size <= (25 * 1024 * 1024 if photo else MAX_RECORD),
                  'historical object size refused')
-            if oid in seen:
-                found = doc_found.get(oid)
-                if found is not None and not claim and path.startswith(SCOPES):
-                    intake = '/'.join(path.split('/')[:2])
-                    intake_plates.setdefault(intake, set()).update(found['plates'])
-                    for sha in found['shas']:
-                        attribute.setdefault(sha, set()).update(found['plates'])
-                continue
-            seen.add(oid); total += size
-            need(0 <= total <= MAX_TOTAL, 'history capacity refused')
-            raw = snapshot.read(path, 25 * 1024 * 1024 if photo else MAX_RECORD)
+            if oid not in seen:
+                seen.add(oid); total += size
+                need(0 <= total <= MAX_TOTAL, 'history capacity refused')
+            # Verify/parse once per object and interpretation, but attribute every
+            # path. The same ciphertext can be present under distinct claim names.
+            cache_key = (oid, 'photo' if photo else 'claim' if claim else 'document')
+            if cache_key not in parsed:
+                raw = snapshot.read(path, 25 * 1024 * 1024 if photo else MAX_RECORD)
+                if photo:
+                    digest = hashlib.sha256(raw).hexdigest()
+                    need(digest in oid_to_sha[oid], 'historical photo object mismatch')
+                    need(digest not in wanted_photos or digest in exempt, 'historical photo held')
+                    parsed[cache_key] = digest
+                else:
+                    try:
+                        if claim: raw = decrypt_claim(raw, password)
+                        value = json.loads(raw, object_pairs_hook=no_duplicates,
+                                           parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                        found = {'shas': set(), 'plates': set(), 'unknown': False}
+                        check(value, found)
+                    except (ValueError, UnicodeError, RecursionError):
+                        raise ValueError('historical document unavailable or conflicting; reconcile without replay') from None
+                    parsed[cache_key] = found
+            result = parsed[cache_key]
+            intake = (snapshot_index, '/'.join(path.split('/')[:2]))
             if photo:
-                digest = hashlib.sha256(raw).hexdigest()
-                need(digest not in wanted_photos or digest in exempt, 'historical photo held')
-            else:
-                try:
-                    if claim: raw = decrypt_claim(raw, password)
-                    value = json.loads(raw, object_pairs_hook=no_duplicates,
-                                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
-                    found = {'shas': set(), 'plates': set()}
-                    check(value, found)
-                except (ValueError, UnicodeError, RecursionError):
-                    raise ValueError('historical document unavailable or conflicting; reconcile without replay') from None
-                if not claim:
-                    doc_found[oid] = found
-                if claim and identity in exempt:
-                    attribute.setdefault(identity, set()).update(found['plates'])
-                for sha in found['shas']:
-                    attribute.setdefault(sha, set()).update(found['plates'])
-                if not claim and path.startswith(SCOPES):
-                    intake = '/'.join(path.split('/')[:2])
-                    intake_plates.setdefault(intake, set()).update(found['plates'])
+                if result in exempt:
+                    blob_intakes.setdefault(result, set()).add(intake)
+                continue
+            aliases = set(result['shas'])
+            if claim and identity in exempt:
+                aliases.add(identity)
+            if claim and aliases:
+                need(result['plates'] and not result['unknown'], 'historical plate attribution unavailable')
+            if document and scope:
+                intake_plates.setdefault(intake, set()).update(result['plates'])
+                if result['unknown']:
+                    unknown_intakes.add(intake)
+                for sha in aliases:
+                    blob_intakes.setdefault(sha, set()).add(intake)
+            elif not claim and aliases and path != 'ledger.json':
+                need(result['plates'] and not result['unknown'], 'historical plate attribution unavailable')
+            elif path == 'ledger.json':
+                # Ledger pointers alone never authorize an exception. They must
+                # independently resolve through archive/claim evidence below.
+                for sha in aliases:
+                    attribute.setdefault(sha, set())
+                continue
+            for sha in aliases:
+                attribute.setdefault(sha, set()).update(result['plates'])
     for sha, intakes in blob_intakes.items():
         for intake in intakes:
-            attribute.setdefault(sha, set()).update(intake_plates.get(intake, set()))
+            plates = intake_plates.get(intake)
+            need(plates and intake not in unknown_intakes, 'historical plate attribution unavailable')
+            attribute.setdefault(sha, set()).update(plates)
     for sha, plates in attribute.items():
+        need(plates, 'historical plate attribution unavailable')
         need(not (wanted_plates.get(sha, set()) & plates), 'photo and plate already held')
     return {'archiveCommit': snapshots[0].commit, 'ledgerCommit': snapshots[1].commit,
             'checkedObjects': len(seen), 'checkedBytes': total}

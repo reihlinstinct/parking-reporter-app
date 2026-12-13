@@ -187,10 +187,34 @@ class HistoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'photo and plate already held'):
             self.scan_seed()
 
-    def test_unplated_historical_intake_allows_first_vehicle_filing(self):
+    def test_unattributed_historical_intake_keeps_hold(self):
         self.shared_frame(plate=None)
-        result = self.scan_seed()
-        self.assertGreater(result['checkedObjects'], 0)
+        with self.assertRaisesRegex(ValueError, 'historical plate attribution unavailable'):
+            self.scan_seed()
+
+    def test_invalid_historical_plate_does_not_prove_distinct_vehicle(self):
+        self.shared_frame(plate='not a plate')
+        with self.assertRaisesRegex(ValueError, 'historical plate attribution unavailable'):
+            self.scan_seed()
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_reused_ciphertext_is_attributed_to_each_claim_path(self):
+        identity = self.trials[0]['originalSha256']
+        self.assertNotEqual(identity, '0' * 64)
+        self.write_guard_index()
+        ciphertext = encrypt_record({'report': {'plate': '1234567'}}, self.password)
+        self.write('api-trials/' + '0' * 64 + '.aesgcm', ciphertext)
+        self.write('api-trials/' + identity + '.aesgcm', ciphertext)
+        with self.assertRaisesRegex(ValueError, 'photo and plate already held'):
+            self.scan_seed()
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_unattributed_claim_keeps_hold(self):
+        identity = self.trials[0]['originalSha256']
+        self.write_guard_index()
+        self.write('api-trials/' + identity + '.aesgcm', encrypt_record({'report': {}}, self.password))
+        with self.assertRaisesRegex(ValueError, 'historical plate attribution unavailable'):
+            self.scan_seed()
 
     def test_existing_guard_pair_holds(self):
         identity = self.shared_frame(plate='7654321')
