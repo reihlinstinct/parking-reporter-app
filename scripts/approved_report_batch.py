@@ -170,7 +170,8 @@ def validate_batch_package(path):
 
 def history_trials(manifests):
     """Per-photo identity pairs in the shape the read-only history check already understands."""
-    return [dict(originalSha256=o['sha256'], outgoingSha256=p['sha256'], report=dict(text=m['report']['text']))
+    return [dict(originalSha256=o['sha256'], outgoingSha256=p['sha256'],
+                 report=dict(text=m['report']['text'], plate=m['report'].get('plate', '')))
             for m in manifests for o, p in zip(m['originals'], m['report']['photos'])]
 
 

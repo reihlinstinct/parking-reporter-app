@@ -1,5 +1,6 @@
 """Synthetic immutable Git history; no accounts, secrets or external calls."""
 import hashlib
+import hmac
 import importlib.util
 import json
 from pathlib import Path
@@ -139,5 +140,121 @@ class HistoryTest(unittest.TestCase):
                         manifest={'report':{'photos':[{'sha256':self.trials[0]['outgoingSha256']}]}})})
         self.write('api-trials/'+'a'*64+'.aesgcm',encrypt_record(record,self.password))
         with self.assertRaises(ValueError):self.scan()
+    SEED = b'\x01' * 32
+
+    def guard_key(self, photo, plate, key_id='parking-guard', seed=None):
+        seed = self.SEED if seed is None else seed
+        return hmac.new(seed, json.dumps(dict(domain='parking-report/photo-vehicle/v1', key_id=key_id,
+                                              photo_sha256=photo, plate=plate),
+                                         sort_keys=True, separators=(',', ':')).encode(),
+                        hashlib.sha256).hexdigest()
+
+    def write_guard_index(self, key_id='parking-guard', seed=None, guards=None, extensions=None):
+        seed = self.SEED if seed is None else seed
+        verifier = self.guard_key('', '', key_id=key_id, seed=seed) if False else hmac.new(
+            seed, json.dumps(dict(domain='parking-report/photo-vehicle-key-verifier/v1',
+                                  key_id=key_id, check='verify-key'),
+                             sort_keys=True, separators=(',', ':')).encode(),
+            hashlib.sha256).hexdigest()
+        index = {'key': {'key_id': key_id, 'verifier': verifier},
+                 'guards': guards or {}, 'extensions': extensions or {}}
+        self.write('ledger.json', json.dumps({'version': 1, 'photos': {}, 'reports': {},
+                                              'photo_vehicle': index}).encode())
+
+    def scan_seed(self, seed=SEED):
+        self.git('add','.');self.git('-c','commit.gpgsign=false','commit','-qm','synthetic')
+        snap=Snapshot(self.root,self.git('rev-parse','HEAD'))
+        return reconcile([snap,snap],self.trials,self.password,self.oids,guard_seed=seed)
+
+    def shared_frame(self, plate=None, with_index=True):
+        identity = self.trials[0]['originalSha256']
+        original = b'original0'
+        self.oids[identity]=hashlib.sha1(b'blob '+str(len(original)).encode()+b'\x00'+original).hexdigest()
+        report = {'photo': identity}
+        if plate is not None: report['plate'] = plate
+        self.write('reports/old/photos/frame.jpg', original)
+        self.write('reports/old/report.json', json.dumps(report).encode())
+        if with_index: self.write_guard_index()
+        return identity
+
+    def test_shared_frame_new_plate_allowed_with_guard_index(self):
+        self.shared_frame(plate='7654321')
+        result = self.scan_seed()
+        self.assertGreater(result['checkedObjects'], 0)
+
+    def test_shared_frame_same_plate_holds_after_attribution(self):
+        self.shared_frame(plate='1234567')
+        with self.assertRaisesRegex(ValueError, 'photo and plate already held'):
+            self.scan_seed()
+
+    def test_unplated_historical_intake_allows_first_vehicle_filing(self):
+        self.shared_frame(plate=None)
+        result = self.scan_seed()
+        self.assertGreater(result['checkedObjects'], 0)
+
+    def test_existing_guard_pair_holds(self):
+        identity = self.shared_frame(plate='7654321')
+        self.write_guard_index(guards={self.guard_key(identity, '1234567'): 'c' * 64})
+        with self.assertRaises(ValueError):
+            self.scan_seed()
+
+    def test_spent_extension_keeps_absolute_hold(self):
+        identity = self.shared_frame(plate='7654321')
+        self.write_guard_index(extensions={identity: 'c' * 64})
+        with self.assertRaises(ValueError):
+            self.scan_seed()
+
+    def test_unplated_wanted_photo_keeps_absolute_hold(self):
+        self.shared_frame(plate='7654321')
+        self.trials[0]['report']['plate'] = ''
+        with self.assertRaisesRegex(ValueError, 'historical photo held'):
+            self.scan_seed()
+
+    def test_guard_index_requires_seed(self):
+        self.shared_frame(plate='7654321')
+        self.git('add','.');self.git('-c','commit.gpgsign=false','commit','-qm','synthetic')
+        snap=Snapshot(self.root,self.git('rev-parse','HEAD'))
+        with self.assertRaisesRegex(ValueError, 'guard seed required'):
+            reconcile([snap,snap],self.trials,self.password,self.oids)
+
+    def test_wrong_seed_fails_closed(self):
+        self.shared_frame(plate='7654321')
+        with self.assertRaisesRegex(ValueError, 'verification failed'):
+            self.scan_seed(seed=b'\x02' * 32)
+
+    def test_unknown_key_id_fails_closed(self):
+        self.shared_frame(plate='7654321')
+        self.write_guard_index(key_id='other-key')
+        with self.assertRaisesRegex(ValueError, 'guard key refused'):
+            self.scan_seed()
+
+    def test_malformed_guard_index_fails_closed(self):
+        self.shared_frame(plate='7654321')
+        self.write('ledger.json', json.dumps({'version': 1, 'photos': {}, 'reports': {},
+                                              'photo_vehicle': {'key': {}}}).encode())
+        with self.assertRaisesRegex(ValueError, 'guard index refused'):
+            self.scan_seed()
+
+    def test_pair_exemption_never_relaxes_text_aliases(self):
+        self.shared_frame(plate='7654321')
+        self.write('reports/old/note.json', json.dumps({'memo': self.trials[0]['report']['text']}).encode())
+        with self.assertRaises(ValueError):
+            self.scan_seed()
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_claim_same_frame_new_plate_allowed_same_plate_holds(self):
+        from supervised_api_trial import encrypt_record
+        identity = self.trials[0]['originalSha256']
+        self.write_guard_index()
+        self.write('api-trials/' + identity + '.aesgcm',
+                   encrypt_record({'report': {'plate': '7654321'}}, self.password))
+        result = self.scan_seed()
+        self.assertGreater(result['checkedObjects'], 0)
+        self.write('api-trials/' + identity + '.aesgcm',
+                   encrypt_record({'report': {'plate': '1234567'}}, self.password))
+        with self.assertRaisesRegex(ValueError, 'photo and plate already held'):
+            self.scan_seed()
+
+
 
 if __name__=='__main__':unittest.main()
