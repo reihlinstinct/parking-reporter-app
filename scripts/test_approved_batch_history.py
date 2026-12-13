@@ -256,5 +256,42 @@ class HistoryTest(unittest.TestCase):
             self.scan_seed()
 
 
+    def test_invalid_plate_string_never_qualifies_for_exception(self):
+        self.shared_frame(plate='7654321')
+        self.trials[0]['report']['plate'] = 'x1234567'
+        with self.assertRaisesRegex(ValueError, 'historical photo held'):
+            self.scan_seed()
+
+    def test_nine_digit_plate_never_qualifies(self):
+        self.shared_frame(plate='7654321')
+        self.trials[0]['report']['plate'] = '123456789'
+        with self.assertRaisesRegex(ValueError, 'historical photo held'):
+            self.scan_seed()
+
+    def test_standard_dashed_plate_form_normalizes(self):
+        self.shared_frame(plate='7654321')
+        self.trials[0]['report']['plate'] = '12-345-67'
+        result = self.scan_seed()
+        self.assertGreater(result['checkedObjects'], 0)
+
+    def test_dashed_form_same_plate_still_holds(self):
+        self.shared_frame(plate='1234567')
+        self.trials[0]['report']['plate'] = '12-345-67'
+        with self.assertRaisesRegex(ValueError, 'photo and plate already held'):
+            self.scan_seed()
+
+    def test_repeated_blob_oid_in_later_intake_still_attributes(self):
+        identity = self.trials[0]['originalSha256']
+        original = b'original0'
+        self.oids[identity] = hashlib.sha1(b'blob ' + str(len(original)).encode() + b'\x00' + original).hexdigest()
+        self.write('reports/old/photos/frame.jpg', original)
+        self.write('reports/old/report.json', json.dumps({'plate': '7654321'}).encode())
+        self.write('reports/other/photos/frame.jpg', original)
+        self.write('reports/other/report.json', json.dumps({'plate': '1234567'}).encode())
+        self.write_guard_index()
+        with self.assertRaisesRegex(ValueError, 'photo and plate already held'):
+            self.scan_seed()
+
+
 
 if __name__=='__main__':unittest.main()

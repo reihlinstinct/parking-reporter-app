@@ -21,7 +21,9 @@ MAX_TOTAL = 100 * 1024 * 1024
 GUARD_DOMAIN = 'parking-report/photo-vehicle/v1'
 GUARD_VERIFIER_DOMAIN = 'parking-report/photo-vehicle-key-verifier/v1'
 GUARD_KEY_ID = 'parking-guard'
-GUARD_PLATE = re.compile('[0-9]{7,8}\\Z')
+GUARD_PLATE_FORMS = tuple(re.compile(p) for p in
+                          ('[0-9]{7,8}\\Z', '[0-9]{2}-[0-9]{3}-[0-9]{2}\\Z',
+                           '[0-9]{3}-[0-9]{2}-[0-9]{3}\\Z'))
 GUARD_INDEX_KEYS = {'key', 'guards', 'extensions'}
 
 
@@ -32,11 +34,21 @@ def guard_sign(seed, fields):
 
 
 def guard_plate(value):
-    """Strictly normalized standard plate with leading zeros preserved, or None."""
+    """Strictly normalized standard plate with leading zeros preserved, or None.
+
+    The format is validated BEFORE any normalization, exactly as in the
+    helper's plate_digits: only pure 7/8-digit plates or the two standard
+    dashed forms qualify. An arbitrary string never normalizes into a
+    valid-looking plate, so it can never qualify for the shared-photo
+    exception.
+    """
     if not isinstance(value, str):
         return None
-    digits = re.sub('[^0-9]', '', value)
-    return digits if GUARD_PLATE.fullmatch(digits) else None
+    text = value.strip()
+    for pattern in GUARD_PLATE_FORMS:
+        if pattern.fullmatch(text):
+            return text.replace('-', '')
+    return None
 
 
 def load_guard(ledger_snapshot, seed):
@@ -154,6 +166,7 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
          all(isinstance(v, str) and re.fullmatch('[0-9a-f]{40}', v) for v in photo_oids.values()),
          'validated original and outgoing object identities required')
     wanted_oids = set(photo_oids.values())
+    oid_to_sha = {oid: sha for sha, oid in photo_oids.items()}
     wanted_texts = {hashlib.sha256(t['report']['text'].encode()).hexdigest() for t in trials}
     wanted_plates = {}
     for t in trials:
@@ -166,6 +179,7 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
     released = collect_releases(snapshots, password)
     seen, total = set(), 0
     exempt, attribute, blob_intakes, intake_plates = set(), {}, {}, {}
+    doc_found = {}
     if guard is not None:
         guards, extensions = guard
         for photo, plates in wanted_plates.items():
@@ -215,6 +229,13 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
             # candidates need downloading; verify their SHA256 before holding.
             if photo and oid not in wanted_oids: continue
             need(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
+            if photo:
+                # Identical bytes share one Git blob ID across every intake that
+                # holds them: attribute EVERY path before any OID dedup skips
+                # bytes, or a repeated blob could hide a same-plate overlap.
+                sha = oid_to_sha.get(oid)
+                if sha in exempt and path.startswith(SCOPES):
+                    blob_intakes.setdefault(sha, set()).add('/'.join(path.split('/')[:2]))
             if claim:
                 identity = path.removeprefix('api-trials/').removesuffix('.aesgcm')
                 need(HEX.fullmatch(identity), 'private claim identity refused')
@@ -223,15 +244,20 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
                 need(identity not in wanted_photos or identity in exempt, 'original already held')
             need(type(size) is int and 0 <= size <= (25 * 1024 * 1024 if photo else MAX_RECORD),
                  'historical object size refused')
-            if oid in seen: continue
+            if oid in seen:
+                found = doc_found.get(oid)
+                if found is not None and not claim and path.startswith(SCOPES):
+                    intake = '/'.join(path.split('/')[:2])
+                    intake_plates.setdefault(intake, set()).update(found['plates'])
+                    for sha in found['shas']:
+                        attribute.setdefault(sha, set()).update(found['plates'])
+                continue
             seen.add(oid); total += size
             need(0 <= total <= MAX_TOTAL, 'history capacity refused')
             raw = snapshot.read(path, 25 * 1024 * 1024 if photo else MAX_RECORD)
             if photo:
                 digest = hashlib.sha256(raw).hexdigest()
                 need(digest not in wanted_photos or digest in exempt, 'historical photo held')
-                if digest in exempt and path.startswith(SCOPES):
-                    blob_intakes.setdefault(digest, set()).add('/'.join(path.split('/')[:2]))
             else:
                 try:
                     if claim: raw = decrypt_claim(raw, password)
@@ -241,6 +267,8 @@ def reconcile(snapshots, trials, password, photo_oids, guard_seed=None):
                     check(value, found)
                 except (ValueError, UnicodeError, RecursionError):
                     raise ValueError('historical document unavailable or conflicting; reconcile without replay') from None
+                if not claim:
+                    doc_found[oid] = found
                 if claim and identity in exempt:
                     attribute.setdefault(identity, set()).update(found['plates'])
                 for sha in found['shas']:
