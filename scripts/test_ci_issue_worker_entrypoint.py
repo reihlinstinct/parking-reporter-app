@@ -22,6 +22,9 @@ class EntryTests(unittest.TestCase):
    with self.subTest(mode=mode):self.exercise(mode)
  def test_actual_worker_vehicle_after_uncertain_streetlight_never_creates(self):
   self.exercise('streetlight-uncertain')
+ def test_actual_worker_vehicle_without_exact_streetlight_archive_never_creates(self):
+  for case in ('streetlight-absent-archive','streetlight-wrong-receipt','streetlight-wrong-photo','streetlight-absent-sibling-photo'):
+   with self.subTest(case=case):self.exercise(case)
  def test_actual_worker_multi_original_issue_prepares_once_and_attaches_all(self):
   self.exercise('multi')
  def test_actual_worker_two_shared_issues_prepare_once_exact_receipts(self):
@@ -45,6 +48,7 @@ class EntryTests(unittest.TestCase):
   self.addCleanup(os.umask,old_umask)
   with tempfile.TemporaryDirectory() as td:
    root=Path(td);repo=root/'history';repo.mkdir();subprocess.run(['git','init','-q',str(repo)],check=True)
+   blocked_streetlight=mode in {'streetlight-uncertain','streetlight-absent-archive','streetlight-wrong-receipt','streetlight-wrong-photo','streetlight-absent-sibling-photo'}
    m,pin,files=case(1,'1280',2 if mode.startswith('multi') else 1);old=copy.deepcopy(m);
    if mode.startswith('multi'):
     old['originals']=old['originals'][:1];old['report']['photos']=old['report']['photos'][:1]
@@ -82,6 +86,15 @@ class EntryTests(unittest.TestCase):
     for evidence in prior['originals']+r['photos']:
      path=folder/evidence['path'];path.parent.mkdir(exist_ok=True)
      path.write_bytes(prior_files[evidence['path']])
+    if mode=='streetlight-absent-archive':
+     for path in folder.rglob('*'):
+      if path.is_file():path.unlink()
+    if mode=='streetlight-wrong-receipt':
+     (folder/'accepted-claim.json').write_text(json.dumps(dict(record,runId='synthetic-unmatched')))
+    if mode=='streetlight-wrong-photo':
+     (folder/prior['originals'][0]['path']).write_bytes(b'synthetic mismatched archive bytes')
+    if mode=='streetlight-absent-sibling-photo':
+     (folder/prior['originals'][1]['path']).unlink()
    elif mode=='issue-only':
     binding=bind(m,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-prior')
     prior=dict(schemaVersion=3,noReplay=True,issue=dict(binding,keyId='ci-issue-v1',stableIssueId='synthetic-prior'),
@@ -112,7 +125,9 @@ class EntryTests(unittest.TestCase):
     stable=None if kind=='vehicle' else f'synthetic-{i}'
     a=bind(manifest,key_id='ci-issue-v1',seed=seed,kind=kind,stable_issue_id=stable)
     from multi_original_issue import scan_manifest
-    if mode=='streetlight-uncertain':
+    if blocked_streetlight:
+     with self.assertRaisesRegex(ValueError,'(?:unresolved|not authenticated|binding differs|canonical streetlight archive)'):
+      scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
      state={'reused':True,'sameIssueHeld':False,'snapshot':'e'*64}  # Only the actual worker may reject this fixture.
     else:
      state=scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
@@ -184,13 +199,13 @@ class EntryTests(unittest.TestCase):
      return real_history(*args)
    env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
    with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    self.assertEqual(1 if mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','streetlight-uncertain'} else 0,worker.main())
+    self.assertEqual(1 if blocked_streetlight or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure'} else 0,worker.main())
    from approved_batch_history import decrypt_claim
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
    if mode.startswith('streetlight'):
     originals={p:e[2] for p,e in snap.entries.items() if p.startswith('api-trials/')}
     self.assertEqual(originals,{p:e for p,e in trees[0].items() if p.startswith('api-trials/')})
-    if mode=='streetlight-uncertain':
+    if blocked_streetlight:
      self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
     else:
      self.assertEqual(['preflight','create','attach','close'],events)

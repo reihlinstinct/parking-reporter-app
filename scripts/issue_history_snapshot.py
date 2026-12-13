@@ -108,6 +108,7 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
         if path not in snapshot.entries: continue
         value=json.loads(decrypt_claim(snapshot.read(path,1024*1024),password),object_pairs_hook=no_duplicates)
         authenticated.extend(value['cases'].values() if value.get('schemaVersion')==2 else [value])
+    verified_streetlight_archives = []
     for index,path,value in relevant:
         parts=PurePosixPath(path).parts
         parent=PurePosixPath(*parts[:2])
@@ -127,6 +128,7 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
         accepted=PurePosixPath(receipt_path).name=='accepted-claim.json'
         binding=(correlate_accepted_archive if accepted else correlate)(
             report,receipt,matching[0],original_sha)
+        streetlight = any(receipt == record for record in streetlight_claims)
         if accepted:
             photo_path=str(parent/report['photo']) if isinstance(report.get('photo'),str) else ''
             permitted={'original.png','original.jpg','original.jpeg'}
@@ -159,6 +161,23 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                      'nested archive photo not authenticated')
             need(hashlib.sha256(snapshot.read(photo_path,25*1024*1024)).hexdigest() in originals|outgoing,
                  'archive photo not authenticated')
+        if streetlight:
+            # A completed claim does not prove its evidence exists in the archive.
+            # Multi-photo archives must retain every declared original and attachment
+            # at the exact authenticated path, not just any photo that triggered a hit.
+            need(accepted, 'canonical streetlight archive receipt missing')
+            if report.get('status') == 'filed_photos_attached':
+                for evidence in receipt['manifest']['originals'] + receipt['manifest']['report']['photos']:
+                    evidence_path = str(parent/evidence['path'])
+                    need(evidence_path in snapshot.entries and
+                         hashlib.sha256(snapshot.read(evidence_path,25*1024*1024)).hexdigest() == evidence['sha256'],
+                         'canonical streetlight archive photo binding differs')
+            verified_streetlight_archives.append((receipt, parent))
+    for record in streetlight_claims:
+        # The same folder may appear on both immutable snapshot refs. Two different
+        # qualifying folders for one claim are ambiguous, even if their data matches.
+        need(len({parent for receipt,parent in verified_streetlight_archives if receipt == record}) == 1,
+             'canonical streetlight archive missing or ambiguous')
     need(type(allow_unclaimed) is bool,'fresh issue mode refused')
     need(bool(claim_results) or (allow_unclaimed and not relevant),
          'authenticated original claim missing')
