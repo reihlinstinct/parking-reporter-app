@@ -21,12 +21,12 @@ def contains(value, wanted):
     return False
 
 
-def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None):
+def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None):
     need(len(snapshots)==2 and all(isinstance(s,Snapshot) for s in snapshots), 'both immutable snapshots required')
     need('ledger.json' in snapshots[1].entries, 'legacy ledger missing')
     need(type(allow_unclaimed) is bool, 'fresh evidence mode refused')
     stable_held=False
-    wanted={original_sha,outgoing_sha};rows=[];total=0;claim_results=[];relevant=[];authenticated=[]
+    wanted={original_sha,outgoing_sha};rows=[];total=0;claim_results=[];relevant=[];authenticated=[];sibling_claims=[];streetlight_claims=[]
     need(set(photo_oids)==wanted and all(isinstance(x,str) and len(x)==40 and
          all(c in '0123456789abcdef' for c in x) for x in photo_oids.values()),
          'validated photo object ids required')
@@ -85,12 +85,22 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                 continue
             if not hit: continue
             if claim and PurePosixPath(path).stem==original_sha:
-                result=inspect(raw,password,original_sha,current_identity,key_id=key_id,seed=seed)
+                result=inspect(raw,password,original_sha,current_identity,key_id=key_id,seed=seed,current_kind=current_kind)
                 claim_results.append(result)
+                if current_kind == 'vehicle' and result.get('completedStreetlight') is True:
+                    streetlight_claims.append(value)
+            elif claim and current_kind == 'vehicle':
+                sibling_claims.append((PurePosixPath(path).stem,value))
             else:
                 # Until exact report/receipt/ledger alias correlation is implemented, refuse
                 # rather than treating a known hash or matching folder as harmless evidence.
                 relevant.append((index,path,value))
+    # Multi-photo completion is persisted to every original's raw claim. Only
+    # an exact copy of the already authenticated complete record at a declared
+    # sibling original is an alias; a different or uncertain record stays held.
+    for identity,value in sibling_claims:
+        need(any(value == record and any(p['sha256'] == identity for p in record['manifest']['originals'])
+                 for record in streetlight_claims), 'historical sibling claim unresolved')
     # Resolve only exact archived complete records against authenticated slots. Unknown
     # aliases, app journals and ledger pointers still refuse rather than infer equivalence.
     for snapshot in snapshots:

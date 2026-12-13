@@ -9,9 +9,10 @@ from approved_report import normalize
 from approved_batch_history import decrypt_claim
 from live_batch_input import need, no_duplicates
 from report_issue_identity import issue_identity
+from supervised_api_trial import attachable_receipt
 
 
-def inspect(encrypted, password, original_sha, current_identity, *, key_id, seed):
+def inspect(encrypted, password, original_sha, current_identity, *, key_id, seed, current_kind=None):
     raw = decrypt_claim(encrypted, password)
     value = json.loads(raw, object_pairs_hook=no_duplicates,
                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError('invalid claim')))
@@ -26,6 +27,7 @@ def inspect(encrypted, password, original_sha, current_identity, *, key_id, seed
              'historical claim schema unavailable')
         slots = [(value['manifest'].get('report', {}).get('reportId'), value)]
     identities=[]
+    completed_streetlight=False
     for report_id, record in slots:
         need(isinstance(record, dict) and record.get('schemaVersion') == 1 and
              record.get('noReplay') is True and
@@ -35,10 +37,24 @@ def inspect(encrypted, password, original_sha, current_identity, *, key_id, seed
         need(report['reportId'] == report_id and
              any(x['sha256'] == original_sha for x in manifest['originals']),
              'historical original binding unavailable')
+        # The historical streetlight category is independently identified by
+        # its code, not inferred from absent plate metadata. Only a completed
+        # original claim with every approved attachment acknowledged can serve
+        # as evidence for a distinct, explicitly bound vehicle issue.
+        if current_kind == 'vehicle' and value.get('schemaVersion') == 1 and report['subjectCode'] == '1330':
+            need('plate' not in report and 'plateClass' not in report and
+                 record.get('state') == 'complete' and
+                 record.get('municipalCreateAccepted') is True and
+                 record.get('photosAttached') is True and attachable_receipt(record.get('case')) and
+                 record.get('photos') == [dict(sha256=p['sha256'], state='attached') for p in report['photos']],
+                 'historical infrastructure effect unresolved')
+            completed_streetlight=True
+            continue
         # Missing old nonparking identity is unresolved, never declared a new issue.
         need(report['subjectCode'] in {'1144','1145'} and report.get('plateClass','regular') == 'regular',
              'historical nonparking or special identity unresolved')
         identities.append(issue_identity(original_sha,key_id=key_id,seed=seed,kind='vehicle',
             category=report['subjectCode'],real_plate=report.get('plate')))
     return dict(sourceSha256=hashlib.sha256(encrypted).hexdigest(),reused=True,
-                sameIssueHeld=current_identity in identities,identities=sorted(identities))
+                sameIssueHeld=current_identity in identities,identities=sorted(identities),
+                **({'completedStreetlight': True} if completed_streetlight else {}))

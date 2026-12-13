@@ -231,9 +231,9 @@ def history_snapshot(root, env, heads, photo_oids):
                     parse_constant=lambda _: (_ for _ in ()).throw(ValueError('invalid history')))
                 hit = contains(value, set(photo_oids))
             if hit:
-                parent = PurePosixPath(path).parent
-                if str(parent).startswith('reports/') and len(parent.parts) == 2:
-                    folders.add((index, parent))
+                parts = PurePosixPath(path).parts
+                if len(parts) >= 3 and parts[0] == 'reports':
+                    folders.add((index, PurePosixPath(*parts[:2])))
     additional = set()
     for index, parent in folders:
         for path, (mode, kind, oid, size) in snapshots[index].entries.items():
@@ -417,18 +417,13 @@ def main():
         snapshots = history_snapshot(root, env, heads, photo_oids)
         phase = 'HISTORY_RECONCILE'
         password = env['TRIAL_DATA_KEY'].encode()
-        guard_seed = None
-        raw_seed = env.get('PARKING_GUARD_SEED') or ''
-        if raw_seed:
-            need(re.fullmatch('[0-9a-fA-F]{32,}', raw_seed) is not None, 'guard seed refused')
-            guard_seed = bytes.fromhex(raw_seed)
         if issue:
             # Recomputed again by the controller. No new seed or silent acknowledgment.
             from issue_key_derivation import identity_key
             issue_seed=identity_key(password)
             history=dict(archiveCommit=heads[0],ledgerCommit=heads[1],issueMode=True)
         else:
-            history = reconcile(snapshots, trials, password, photo_oids, guard_seed=guard_seed)
+            history = reconcile(snapshots, trials, password, photo_oids)
         need(private_heads(env) == heads, 'private history moved during scan')
         phase = 'HISTORY_PERSIST'
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))

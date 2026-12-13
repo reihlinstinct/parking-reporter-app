@@ -107,3 +107,22 @@ updates are not applicable to this controller-only change.
 ## Multi-original issues in the reserve-all-before-create batch
 
 A multi-original nonvehicle issue now takes part in the same batch flow as single-original issues. History classification uses the fresh-evidence mode for every member, same-package reuse is detected across any shared original, and a multi-original issue reserves its one logical journal (no municipal effect) in the same reservation pass. Only after every issue in the batch has reserved does the first CreateCase run, so a later reservation conflict still prevents all creates.
+
+## Vehicle evidence from a completed legacy streetlight report
+
+In explicit version-3 vehicle mode, historical streetlight category 1330 can
+supply shared evidence only when an authenticated legacy claim binds the
+original to a plate-free manifest, a complete municipal result, and an
+acknowledgment for every approved attachment. A multi-photo sibling claim is
+recognized only if its identity names another original in that manifest and
+its decoded record matches the completed claim exactly. Archive cases still
+need the existing exact report/receipt/photo correlation; unknown aliases and
+uncertain legacy effects still hold. Absence of a plate alone never qualifies
+an old report. No replay or change to a prior infrastructure reservation is
+permitted.
+
+The new vehicle reserves only through the existing create-only keyed issue
+journal. Another attempt with the same original and normalized plate remains
+held; the legacy batch routes and their original-based reservation keys do not
+change. Worker tests use synthetic history, packages, and transport, not city
+data or a live filing.
