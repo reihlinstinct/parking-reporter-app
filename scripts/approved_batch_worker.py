@@ -231,9 +231,9 @@ def history_snapshot(root, env, heads, photo_oids):
                     parse_constant=lambda _: (_ for _ in ()).throw(ValueError('invalid history')))
                 hit = contains(value, set(photo_oids))
             if hit:
-                parent = PurePosixPath(path).parent
-                if str(parent).startswith('reports/') and len(parent.parts) == 2:
-                    folders.add((index, parent))
+                parts = PurePosixPath(path).parts
+                if len(parts) >= 3 and parts[0] == 'reports':
+                    folders.add((index, PurePosixPath(*parts[:2])))
     additional = set()
     for index, parent in folders:
         for path, (mode, kind, oid, size) in snapshots[index].entries.items():
