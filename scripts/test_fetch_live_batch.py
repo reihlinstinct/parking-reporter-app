@@ -182,7 +182,7 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(len(opener.calls), 3)
         self.assertFalse(self.dest.exists())
 
-
+    def test_bounded_retry_on_transient_failures(self):
         import urllib.error
         good = b'synthetic zip bytes'
         class Flaky:
