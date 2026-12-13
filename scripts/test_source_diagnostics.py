@@ -31,7 +31,9 @@ class GuardTests(unittest.TestCase):
                 moved = getattr(self, 'move_main_at', None) == state['attempt']
                 return {'object': {'sha': 'f' * 40 if moved else 'a' * 40}}
             rows = script[min(state['attempt'], len(script) - 1)]
-            return dict(total_count=len(rows), check_runs=rows)
+            # GitHub assigns a unique positive ID to each returned check run.
+            inventory = [dict(row, id=i) for i, row in enumerate(rows, 1)]
+            return dict(total_count=len(inventory), check_runs=inventory)
         return read
 
     def run_guard(self, script, wait):

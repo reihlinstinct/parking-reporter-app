@@ -16,7 +16,8 @@ class SourceTest(unittest.TestCase):
                       SUBMISSION_EXPIRES_AT=(self.now+timedelta(hours=1)).isoformat(),
                       BATCH_PRIVATE_REF='b'*40,BATCH_PRIVATE_PATH='batches/synthetic/input.zip.enc',
                       BATCH_APPROVED_OUTER_SHA256='c'*64)
-        self.checks=[dict(name=n,status='completed',conclusion='success') for n in w.REQUIRED_CHECKS]
+        self.checks=[dict(id=i, name=n,status='completed',conclusion='success')
+                     for i,n in enumerate(sorted(w.REQUIRED_CHECKS),1)]
 
     def guard(self,changes=None,checks=None,head=None,total=None):
         rows=self.checks if checks is None else checks
@@ -84,9 +85,41 @@ class SourceTest(unittest.TestCase):
                        dict(checks=self.checks+[dict(name='other',status='completed',conclusion='failure')])]:
             with self.assertRaises(ValueError):self.guard(**kwargs)
 
+    def test_paginated_source_requires_complete_unique_green_evidence(self):
+        rows = [dict(id=i+1, name='batch-source', status='completed', conclusion='failure')
+                for i in range(100)]
+        extra = [dict(row, id=i+101) for i,row in enumerate(self.checks)]
+        def check(page_two, total=None, second_total=None):
+            total = 100+len(extra) if total is None else total
+            def read(path, env):
+                if path.startswith('/git/ref/'): return {'object': {'sha': 'a'*40}}
+                if path.endswith('&page=2'):
+                    return dict(total_count=total if second_total is None else second_total, check_runs=page_two)
+                self.assertTrue(path.endswith('?per_page=100'))
+                return dict(total_count=total, check_runs=rows)
+            original=w.pin_inputs
+            with patch.object(w,'pin_inputs',side_effect=lambda e:original(e,self.now)):
+                w.source_guard(self.env,read)
+        check(extra)
+        with self.assertRaises(ValueError): check(extra[:-1])
+        with self.assertRaises(ValueError): check(extra, second_total=101)
+        with self.assertRaises(ValueError): check(extra, total=1001)
+        with self.assertRaises(ValueError): check([dict(extra[0], id=1), *extra[1:]])
+        with self.assertRaises(ValueError): check([dict(extra[0], conclusion='failure'), *extra[1:]])
+
+    def test_single_page_source_refuses_duplicate_or_malformed_ids(self):
+        for value in (self.checks[0]['id'], None, True, 0, -1, '500'):
+            # Require uniqueness before excluding the current workflow's rows.
+            rows = self.checks + [dict(id=value, name='batch-source',
+                                       status='completed', conclusion='success')]
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'checks incomplete'):
+                self.guard(checks=rows)
+        self.guard(checks=self.checks + [dict(id=500, name='batch-source',
+                                             status='in_progress', conclusion=None)])
+
     def test_running_own_checks_do_not_deadlock(self):
-        self.guard(checks=self.checks+[dict(name=n,status='in_progress',conclusion=None)
-                                      for n in ('batch-source','submit-batch')])
+        self.guard(checks=self.checks+[dict(id=i,name=n,status='in_progress',conclusion=None)
+                                      for i,n in enumerate(('batch-source','submit-batch'),500)])
 
     def test_default_off_main_only_workflow_shared_writer_and_encrypted_cleanup(self):
         # Text checks avoid an unpinned YAML test dependency.
