@@ -182,6 +182,21 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(len(opener.calls), 3)
         self.assertFalse(self.dest.exists())
 
+    def test_unexpected_diagnostic_stream_error_keeps_digest_and_retries(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+
+        class FailingStream(io.StringIO):
+            def write(self, text):
+                raise RuntimeError('synthetic output failure')
+
+        opener = Opener(payload=b'wrong synthetic fixture')
+        with redirect_stdout(FailingStream()), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'DIGEST')
+        self.assertEqual(len(opener.calls), 3)
+        self.assertFalse(self.dest.exists())
+
     def test_bounded_retry_on_transient_failures(self):
         import urllib.error
         good = b'synthetic zip bytes'

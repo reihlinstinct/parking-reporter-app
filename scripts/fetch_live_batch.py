@@ -99,7 +99,7 @@ def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
                     try:
                         print(f'BATCH_FETCH_DIGEST attempt={attempt} bytes={"EMPTY" if not total else "PRESENT"} '
                               f'media={media} encoding={encoding} declared_length={framing}')
-                    except (OSError, ValueError):
+                    except Exception:
                         pass  # Logging must not change the existing refusal or retry budget.
                     raise ValueError('batch digest mismatch')
             except Exception as error:
