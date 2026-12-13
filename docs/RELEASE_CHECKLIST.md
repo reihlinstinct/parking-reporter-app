@@ -25,3 +25,31 @@ This does not replace Android SDK `zipalign -c -P 16 -v 4`, release signing
 verification, target SDK policy verification or an actual target-device run.
 No libraries reports zero, not proof of compatibility. Debug APK inspection is
 not release-artifact acceptance. Existing APKs are never modified by the tool.
+
+## GitHub source release procedure
+
+This does not publish an APK, update Play, move `Stable`, or file a report.
+The read-only candidate workflow runs on trusted `main` and uses the existing
+release triggers. Its artifact is a proposal, not a release approval.
+
+1. Compare the candidate manifest with current `main` and the latest reachable
+   version tag. Discard and recompute stale candidates. Verify both checksums,
+   then inspect the patch (only `CHANGELOG.md` and `app/build.gradle.kts`) and
+   bilingual notes for details that should not become public.
+2. Open an unlabeled version-bump PR through a qualified fork, with one signed
+   commit. Obtain independent review and every required check. Before merging,
+   recheck the head, base, baseline version tag and candidate version. If main
+   moved, regenerate the candidate instead of merging stale release contents.
+3. After the normal merge, separately authorize publication. Confirm the exact
+   landed commit contains the reviewed version, code and CHANGELOG. If the tag
+   does not exist, create it on that exact commit through the normal authorized
+   GitHub publishing route. Never retarget a tag, and never publish if a
+   preexisting tag points elsewhere. Create the GitHub Release from the verified
+   tag with the reviewed bilingual notes. On interruption, read back the tag
+   and release separately; if the tag is correct and publication is missing,
+   only publication remains.
+
+A scheduled candidate can recur while an earlier one is in review. Once the
+tracked version differs from the reachable tag, preparation stops pending
+verification of publication. Handle one version at a time. This procedure does not automate branch
+creation or release publication, or change any permissions or repository rules.

@@ -6,31 +6,12 @@ inventory of every workflow. It changes no permissions, tokens or settings.
 
 ## Release
 
-`.github/workflows/release.yml` defaults to `contents: read`.
-Only the `release` job retains `contents: write`. This job-token grant is
-unused while RELEASE_PAT is set: git pushes and GitHub release publication
-use the PAT, not the job token. Narrowing the retained grant is a separate
-owner-approved permission change, not part of this PR. The trigger is a push
-to main; the job skips release commits and runs are serialized.
-
-Checkout sets `persist-credentials: false`. Release preparation runs the
-repository's script from main, before the publishing step receives credentials.
-The publishing step receives the existing `RELEASE_PAT` and a `GH_TOKEN`
-which uses that PAT when present, otherwise the job token. The explicit git
-fetch/push URLs use `RELEASE_PAT`; the fallback for `gh` does not make the
-whole workflow operable without that secret. No broader credential is added.
-
-The workflow pushes the release commit directly to main with the PAT. Its
-comments describe a protected-main owner bypass, but current branch-protection
-and bypass settings were not independently verified in this review. That commit is validated by follow-on push CI, not by a PR before
-landing. This is a limit of the current release process, not a permission this
-document grants. The job token grant alone does not constrain the PAT's scopes.
-
-Version and release-note paths enter the shell through environment variables;
-notes are passed as a file. The destination is this repository. The workflow
-writes CHANGELOG.md, app/build.gradle.kts, the version tag and release metadata.
-No PR trigger or untrusted pull-request checkout is used. The separate summary
-job explicitly has `contents: read` and does not persist checkout credentials.
+`.github/workflows/release.yml` has `contents: read`, with `pull-requests: read`
+only for the merged PR label lookup. Preparation uses the trusted main checkout
+without stored credentials and uploads only the candidate patch, notes and
+manifest. It has no publishing token and cannot write a branch, tag or release.
+The version bump lands through the usual reviewed PR; publication is a separate
+operator action once that exact merge is verified. No repo settings change.
 
 ## Wiki
 
@@ -56,7 +37,6 @@ job timeout; this document does not change those settings.
 
 | Path | Rule | Job | Evidence | Tracking |
 |---|---|---|---|---|
-| release.yml | job-write | release | contents: write | #71, retained; unused while RELEASE_PAT is set |
 | wiki-sync.yml | job-write | sync | contents: write | #71, same repository wiki publication |
 | codeql.yml | job-write | analyze | security-events: write | #395, CodeQL result upload; schedule and manual dispatch only; Default setup is turned off first, then one dispatch, and it is turned back on if that run fails |
 

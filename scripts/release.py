@@ -8,6 +8,7 @@ release notes. Prints key=value outputs for the workflow. Exits without
 releasing when there is no baseline tag, no new commits, or only release
 commits.
 """
+import argparse
 import os
 import re
 import subprocess
@@ -41,11 +42,24 @@ def emit(name: str, value: str) -> None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--candidate-only", action="store_true",
+                        help="Stop while a version bump is merged but not yet tagged")
+    args = parser.parse_args()
     tag = last_tag()
     if not tag:
         print("No baseline v* tag exists; skipping automated release.")
         emit("released", "false")
         return 0
+    if args.candidate_only:
+        current = re.search(r'versionName\s*=\s*"([^"]+)"', GRADLE.read_text(encoding="utf-8"))
+        if not current:
+            print("app/build.gradle.kts missing versionName", file=sys.stderr)
+            return 1
+        if current.group(1) != tag.removeprefix("v"):
+            print("Tracked version and reachable tag differ; verify the pending publication first.")
+            emit("released", "false")
+            return 0
     log = git("log", f"{tag}..HEAD", "--pretty=%H%x00%s")
     commits = [line.split("\x00", 1) for line in log.splitlines() if "\x00" in line]
     subjects = [(sha[:7], subject) for sha, subject in commits if not subject.startswith(RELEASE_COMMIT_PREFIX)]
