@@ -24,7 +24,7 @@ class CandidateTest(unittest.TestCase):
         (self.root / 'scripts').mkdir()
         (self.root / 'CHANGELOG.md').write_text('## [Unreleased]\n\n## [1.2.3]\n')
         (self.root / 'app/build.gradle.kts').write_text('versionCode = 10\nversionName = "1.2.3"\n')
-        for name in ('release.py', 'package_release_candidate.sh'):
+        for name in ('release.py', 'package_release_candidate.sh', 'verify_release_candidate.py'):
             shutil.copyfile(SCRIPTS / name, self.root / 'scripts' / name)
         self.commit('chore: initial')
         self.run_cmd('git', 'tag', 'v1.2.3')
@@ -59,13 +59,41 @@ class CandidateTest(unittest.TestCase):
         self.assertIn('Changes in v1.2.4', notes)
         self.assertIn('שינויים בגרסה', notes)
         manifest = (self.output / 'candidate.txt').read_text()
-        self.assertIn(f'source_sha={sha}\nbaseline_tag=v1.2.3\nversion_tag=v1.2.4', manifest)
+        base = self.run_cmd('git', 'rev-parse', 'v1.2.3^{commit}').stdout.strip()
+        self.assertIn(f'source_sha={sha}\nbaseline_tag=v1.2.3\nbaseline_commit={base}\nversion_tag=v1.2.4', manifest)
+        self.assertEqual(self.verify().stdout.strip(), f'{sha} {base} v1.2.4')
         self.assertEqual(set(p.name for p in self.output.iterdir()), {'candidate.txt', 'notes.md', 'version.patch'})
         patch = self.output / 'version.patch'
         self.assertNotIn('notes.md', patch.read_text())
         self.run_cmd('git', 'apply', '--reverse', '--check', str(patch))
         self.assertEqual(self.run_cmd('git', 'rev-parse', 'HEAD').stdout.strip(), sha)
         self.assertEqual(self.run_cmd('git', 'tag').stdout.strip(), 'v1.2.3')
+
+    def verify(self, check=True):
+        return self.run_cmd(sys.executable, 'scripts/verify_release_candidate.py', str(self.output), check=check)
+
+    def setup_fixed_candidate(self):
+        self.commit('chore: intermediate ancestor')
+        self.commit('fix: synthetic candidate')
+        self.candidate()
+        self.package()
+
+    def test_retarget_of_same_tag_is_rejected(self):
+        self.setup_fixed_candidate()
+        self.run_cmd('git', 'tag', '-fa', 'v1.2.3', '-m', 'synthetic replacement', 'HEAD^')
+        self.assertIn('Baseline tag resolves to a different commit', self.verify(check=False).stderr)
+
+    def test_moved_head_new_version_tag_and_corrupt_notes_are_rejected(self):
+        self.setup_fixed_candidate()
+        self.run_cmd('git', 'reset', '--hard', 'HEAD')
+        self.commit('chore: new head')
+        self.assertIn('Source SHA changed', self.verify(check=False).stderr)
+        self.run_cmd('git', 'reset', '--hard', 'HEAD^')
+        self.run_cmd('git', 'tag', 'v1.2.4', self.run_cmd('git', 'rev-parse', 'ORIG_HEAD').stdout.strip())
+        self.assertIn('Candidate version tag already exists', self.verify(check=False).stderr)
+        self.run_cmd('git', 'tag', '-d', 'v1.2.4')
+        (self.output / 'notes.md').write_text('altered')
+        self.assertIn('Checksum mismatch for notes.md', self.verify(check=False).stderr)
 
     def test_unrelated_tracked_change_rejected(self):
         self.commit('fix: synthetic candidate')

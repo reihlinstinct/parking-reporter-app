@@ -32,14 +32,22 @@ This does not publish an APK, update Play, move `Stable`, or file a report.
 The read-only candidate workflow runs on trusted `main` and uses the existing
 release triggers. Its artifact is a proposal, not a release approval.
 
-1. Compare the candidate manifest with current `main` and the latest reachable
-   version tag. Discard and recompute stale candidates. Verify both checksums,
-   then inspect the patch (only `CHANGELOG.md` and `app/build.gradle.kts`) and
+1. In a freshly updated checkout of `main`, run
+   `python3 scripts/verify_release_candidate.py path/to/artifact`. It checks
+   the source SHA, the latest reachable baseline tag and the commit it resolves
+   to, both checksums, and that the version tag does not already exist locally.
+   Refresh remote tags before running it; this command uses local refs only.
+   Discard and recompute stale candidates. Inspect the two-file patch and
    bilingual notes for details that should not become public.
-2. Open an unlabeled version-bump PR through a qualified fork, with one signed
-   commit. Obtain independent review and every required check. Before merging,
-   recheck the head, base, baseline version tag and candidate version. If main
-   moved, regenerate the candidate instead of merging stale release contents.
+2. Check live open release-bump PRs before opening or replacing one. Use the
+   tuple `(source_sha, baseline_commit, version_tag)` as the candidate identity:
+   reuse an existing PR for that identity and keep at most one open bump PR per
+   version. A superseded candidate may be replaced only through the normal PR
+   process. Open the signed PR through a qualified fork, without a `release`
+   label; require independent review and all required checks. Before merging,
+   refresh main and tags, rerun the verifier, confirm the exact reviewed head
+   and recheck live open bump PRs. Repo concurrency serializes workflow runs
+   but does not deduplicate them; a read-only workflow cannot reserve a PR.
 3. After the normal merge, separately authorize publication. Confirm the exact
    landed commit contains the reviewed version, code and CHANGELOG. If the tag
    does not exist, create it on that exact commit through the normal authorized
