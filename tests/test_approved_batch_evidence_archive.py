@@ -20,6 +20,7 @@ class EvidenceArchiveTest(unittest.TestCase):
             (stage/'reports/synthetic/photos/approved.jpg').write_bytes(b'synthetic-photo')
             for name in ('history-check.json.enc', 'result.json.enc', 'bridge-private.stderr'):
                 (stage/name).write_text('needed synthetic evidence')
+            (stage/'fetch-byte-counts.json').write_text('{"schema_version":1,"attempts":[{"attempt":1,"bytes_read":12347,"read_state":"complete"}]}')
             plain = base/'evidence.tgz'; cipher = base/'evidence.tgz.enc'
             # A stale prior artifact must not escape a later failed attempt.
             cipher.write_bytes(b'stale ciphertext')
@@ -45,8 +46,9 @@ else:shutil.copyfile(src,dst)
             if mode!='success':self.assertFalse(cipher.exists());return
             with tarfile.open(fileobj=io.BytesIO(cipher.read_bytes()),mode='r:gz') as archive:
                 names=set(archive.getnames())
-            self.assertTrue({'./history-check.json.enc','./result.json.enc','./bridge-private.stderr','./reports/synthetic/photos/approved.jpg'} <= names)
+            self.assertTrue({'./fetch-byte-counts.json','./history-check.json.enc','./result.json.enc','./bridge-private.stderr','./reports/synthetic/photos/approved.jpg'} <= names)
             self.assertFalse(any(n.startswith('./history.git') or n.startswith('./input.zip') for n in names),names)
+            self.assertNotIn(b'12347', result.stdout + result.stderr)
 
     def test_real_inventory_excludes_history_and_all_input_package_variants(self):self.run_archive('success')
     def test_plaintext_partial_cipher_and_stale_cipher_removed_on_each_failure(self):

@@ -5,6 +5,7 @@ same redirect-free credential boundary as fetch-live-photo.py. Caller encrypts
 outputs and cleans private staging; credentials never appear in the manifest.
 """
 import hashlib
+import http.client
 import os
 from pathlib import Path
 import re
@@ -49,7 +50,7 @@ def _digest_context(response, total):
         return 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'
 
 
-def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
+def stage(destination, env=os.environ, opener=None, *, encrypted_only=True, private_counts=None):
     ref = env.get('BATCH_PRIVATE_REF', '')
     path = env.get('BATCH_PRIVATE_PATH', '')
     digest = env.get('BATCH_APPROVED_OUTER_SHA256', '')
@@ -83,15 +84,18 @@ def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
         attempt = 0
         while True:
             attempt += 1
+            total, body_started, body_complete, verified = 0, False, False, False
             try:
-                sha, total = hashlib.sha256(), 0
+                sha = hashlib.sha256()
                 with os.fdopen(fd, 'wb') as out, opener.open(request, timeout=60) as response:
+                    body_started = True
                     while chunk := response.read(64 * 1024):
                         total += len(chunk)
                         if total > MAX_BYTES:
                             raise ValueError('batch exceeds size limit')
                         sha.update(chunk)
                         out.write(chunk)
+                    body_complete = True
                     out.flush()
                     os.fsync(out.fileno())
                 if not total or sha.hexdigest() != digest:
@@ -102,7 +106,12 @@ def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
                     except Exception:
                         pass  # Logging must not change the existing refusal or retry budget.
                     raise ValueError('batch digest mismatch')
+                verified = True
             except Exception as error:
+                # HTTPResponse may expose its most recent unreturned read in the
+                # exception. Count those bytes for evidence only; never stage them.
+                if type(error) is http.client.IncompleteRead and type(error.partial) is bytes:
+                    total += len(error.partial)
                 # Only fixed enums and bounded status integers survive this boundary.
                 if isinstance(error, urllib.error.HTTPError):
                     code = error.code
@@ -126,6 +135,17 @@ def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
                     os.unlink(name)
                 fd, name = tempfile.mkstemp(prefix='.batch-', dir=destination.parent)
                 continue
+            finally:
+                # The read count is null if no response was opened. A partial read
+                # counts only body bytes observed in Python, never a server header.
+                try:
+                    if type(private_counts) is list:
+                        private_counts.append({"attempt": attempt,
+                                               "bytes_read": total if body_started else None,
+                                               "read_state": ('verified' if verified else 'complete' if body_complete
+                                                              else 'partial' if body_started else 'unavailable')})
+                except Exception:
+                    pass  # Diagnostic collection must not change admission or retries.
             os.replace(name, destination)
             break
     finally:

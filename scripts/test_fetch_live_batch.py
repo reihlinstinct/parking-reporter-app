@@ -197,6 +197,78 @@ class FetchTest(unittest.TestCase):
         self.assertEqual(len(opener.calls), 3)
         self.assertFalse(self.dest.exists())
 
+    def test_private_byte_counts_reflect_actual_read_not_header(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+
+        payload = b'x' * 12347
+        class Response(io.BytesIO):
+            headers = {'Content-Length': '900001', 'Content-Type': 'application/octet-stream'}
+        class Fixture(Opener):
+            def open(self, request, timeout):
+                self.calls.append((request, timeout))
+                return Response(payload)
+
+        private_counts = []
+        public = io.StringIO()
+        with redirect_stdout(public), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, Fixture(), encrypted_only=False, private_counts=private_counts)
+        self.assertEqual(caught.exception.reason, 'DIGEST')
+        self.assertEqual(private_counts, [{'attempt': i, 'bytes_read': len(payload), 'read_state': 'complete'} for i in range(1, 4)])
+        self.assertFalse(self.dest.exists())
+        self.assertNotIn('12347', public.getvalue())
+        self.assertNotIn('900001', public.getvalue())
+
+    def test_private_byte_counts_mark_unavailable_partial_and_verified(self):
+        from contextlib import redirect_stdout
+        import urllib.error
+
+        class Partial(io.BytesIO):
+            calls = 0
+            def read(self, *args):
+                self.calls += 1
+                if self.calls == 2:
+                    raise TimeoutError()
+                return super().read(*args)
+        class Fixture(Opener):
+            def open(self, request, timeout):
+                self.calls.append((request, timeout))
+                if len(self.calls) == 1:
+                    raise urllib.error.URLError('synthetic')
+                if len(self.calls) == 2:
+                    return Partial(b'x' * 12347)
+                return io.BytesIO(self.payload)
+        private, public = [], io.StringIO()
+        with redirect_stdout(public):
+            stage(self.dest, self.env, Fixture(), encrypted_only=False, private_counts=private)
+        self.assertEqual(private, [
+            {'attempt': 1, 'bytes_read': None, 'read_state': 'unavailable'},
+            {'attempt': 2, 'bytes_read': 12347, 'read_state': 'partial'},
+            {'attempt': 3, 'bytes_read': len(b'synthetic zip bytes'), 'read_state': 'verified'},
+        ])
+        self.assertEqual(self.dest.read_bytes(), b'synthetic zip bytes')
+        self.assertNotIn('12347', public.getvalue())
+
+    def test_private_count_includes_incomplete_read_partial_without_staging(self):
+        import http.client
+        from fetch_live_batch import BatchFetchFailure
+
+        class Incomplete(io.BytesIO):
+            def read(self, *args):
+                raise http.client.IncompleteRead(b'partial', 100)
+        class Fixture(Opener):
+            def open(self, request, timeout):
+                self.calls.append((request, timeout))
+                return Incomplete()
+        counts = []
+        opener = Fixture()
+        with self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False, private_counts=counts)
+        self.assertEqual(caught.exception.reason, 'INTERNAL')
+        self.assertEqual(len(opener.calls), 1)
+        self.assertEqual(counts, [{'attempt': 1, 'bytes_read': 7, 'read_state': 'partial'}])
+        self.assertFalse(self.dest.exists())
+
     def test_bounded_retry_on_transient_failures(self):
         import urllib.error
         good = b'synthetic zip bytes'

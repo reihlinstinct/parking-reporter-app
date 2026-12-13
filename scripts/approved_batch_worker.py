@@ -405,7 +405,21 @@ def main():
         stage_name = 'fetch'
         from fetch_live_batch import stage
         phase = 'FETCH'
-        stage(root/'input.zip.enc', env=env, encrypted_only=True)
+        private_fetch_counts = []
+        try:
+            stage(root/'input.zip.enc', env=env, encrypted_only=True,
+                  private_counts=private_fetch_counts)
+        finally:
+            if private_fetch_counts:
+                try:
+                    # Parent is freshly created mode 0700 with umask 077. The existing
+                    # always-run evidence step encrypts these bytes before upload.
+                    record = json.dumps({'schema_version': 1, 'attempts': private_fetch_counts})
+                    with (root/'fetch-byte-counts.json').open('x', encoding='utf-8') as evidence:
+                        evidence.write(record)
+                        evidence.write('\n')
+                except Exception:
+                    pass  # Never echo private evidence or change the fetch result.
         phase = 'DECRYPT'
         subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
                         '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY'],

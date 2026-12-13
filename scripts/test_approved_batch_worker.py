@@ -6,6 +6,46 @@ from unittest.mock import patch
 import approved_batch_worker as w
 
 
+class PrivateFetchEvidenceTest(unittest.TestCase):
+    def test_private_evidence_error_does_not_replace_original_refusal(self):
+        from contextlib import redirect_stdout
+        from tempfile import TemporaryDirectory
+        import io
+        import os
+        from fetch_live_batch import BatchFetchFailure
+
+        def stage(_, **kw):
+            kw['private_counts'].append({'attempt': 1, 'bytes_read': 12347, 'read_state': 'partial'})
+            raise BatchFetchFailure('DIGEST')
+
+        for fail in (False, True):
+            with self.subTest(evidence_failure=fail), TemporaryDirectory() as tmp:
+                root = Path(tmp)/'private'
+                env = {'APPROVED_BATCH_ROUTE_ENABLED': 'APPROVED_BATCH_V1',
+                       'BATCH_CONFIRM': 'FILE_APPROVED_BATCH_ONCE'}
+                stdout = io.StringIO()
+                from contextlib import nullcontext
+                evidence = patch.object(w.json, 'dumps', side_effect=OSError('private synthetic fault')) if fail else nullcontext()
+                mask = os.umask(0o077)
+                try:
+                    with patch.dict(w.os.environ, env, clear=True), patch.object(w.sys, 'argv', ['worker']), \
+                         patch.object(w, 'Path', return_value=root), patch.object(w, 'source_guard'), \
+                         patch.object(w, 'take_bridge_identity'), patch('fetch_live_batch.stage', side_effect=stage), \
+                         patch.object(w.subprocess, 'run') as downstream, redirect_stdout(stdout), evidence:
+                        self.assertEqual(w.main(), 1)
+                    downstream.assert_not_called()
+                finally:
+                    os.umask(mask)
+                self.assertIn('DIGEST', stdout.getvalue())
+                self.assertNotIn('12347', stdout.getvalue())
+                if not fail:
+                    artifact = root/'fetch-byte-counts.json'
+                    self.assertEqual(artifact.stat().st_mode & 0o777, 0o600)
+                    self.assertIn('12347', artifact.read_text())
+                else:
+                    self.assertFalse((root/'fetch-byte-counts.json').exists())
+
+
 class SourceTest(unittest.TestCase):
     def setUp(self):
         self.now=datetime(2026,11,21,16,tzinfo=timezone.utc)
