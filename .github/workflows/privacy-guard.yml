@@ -40,5 +40,35 @@ jobs:
             echo "$GUARD_RESULT"
             echo '```'
             echo
-            echo 'Advisory mode: findings are reported, not enforced. Counts only - no finding values or paths, by design.'
+            echo 'Findings are advisory. An unavailable or invalid scan fails the job.'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Require a usable scan
+        if: always()
+        env:
+          GUARD_OUTCOME: ${{ steps.guard.outcome }}
+          GUARD_RESULT: ${{ steps.guard.outputs.result }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+
+          try:
+              result = json.loads(os.environ['GUARD_RESULT'])
+              outcome = os.environ['GUARD_OUTCOME']
+              keys = {'schema_version', 'status', 'counts', 'text_files', 'binary_files_unscanned'}
+              count_keys = {'email', 'phone', 'id', 'secret', 'sensitive_filename'}
+              valid = False
+              if (isinstance(result, dict) and set(result) == keys
+                      and type(result['schema_version']) is int and result['schema_version'] == 1):
+                  counts = result['counts']
+                  if isinstance(counts, dict) and set(counts) == count_keys:
+                      files = [result['text_files'], result['binary_files_unscanned']]
+                      valid = (all(type(n) is int and 0 <= n <= 20000 for n in [*counts.values(), *files])
+                               and sum(files) <= 20000
+                               and (outcome, result['status'], any(counts.values()))
+                               in (('success', 'pass', False), ('failure', 'findings', True)))
+          except (KeyError, ValueError):
+              valid = False
+          if not valid:
+              raise SystemExit('Privacy guard did not produce a usable scan result.')
+          PY
