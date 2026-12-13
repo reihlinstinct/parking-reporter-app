@@ -94,9 +94,26 @@ def _source_guard_once(env, read, pin=None):
     tail = filing_ref_tail(env)
     need(read('/git/ref/heads/' + tail, env)['object']['sha'] == env['GITHUB_SHA'],
          'batch source is not the exact current filing branch head')
-    checks = read('/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100', env)
-    rows = checks.get('check_runs', [])
-    need(checks.get('total_count') == len(rows) and 0 < len(rows) <= 100, 'batch main checks incomplete')
+    path = '/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100'
+    checks = read(path, env)
+    total = checks.get('total_count')
+    rows = checks.get('check_runs')
+    # Same ten-page bound as the single-case guard. Check completeness before
+    # removing this workflow's own records or evaluating technical CI.
+    incomplete = 'batch main checks incomplete'
+    need(type(total) is int and 0 < total <= 1000, incomplete)
+    need(isinstance(rows, list) and len(rows) == min(100, total), incomplete)
+    if total > 100:
+        rows = list(rows)
+        for page in range(2, (total + 99) // 100 + 1):
+            more = read(path+'&page='+str(page), env)
+            page_rows = more.get('check_runs')
+            need(more.get('total_count') == total and isinstance(page_rows, list)
+                 and len(page_rows) == min(100, total-len(rows)), incomplete)
+            rows.extend(page_rows)
+        ids = [row.get('id') for row in rows if isinstance(row, dict)]
+        need(len(ids) == total and all(type(i) is int and i > 0 for i in ids)
+             and len(set(ids)) == total, incomplete)
     rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch'}]
     need(REQUIRED_CHECKS <= {r.get('name') for r in rows}, 'batch technical checks missing')
     diagnostics.check_green(rows, 'batch main technical CI not green')

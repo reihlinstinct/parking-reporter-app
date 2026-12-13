@@ -84,6 +84,28 @@ class SourceTest(unittest.TestCase):
                        dict(checks=self.checks+[dict(name='other',status='completed',conclusion='failure')])]:
             with self.assertRaises(ValueError):self.guard(**kwargs)
 
+    def test_paginated_source_requires_complete_unique_green_evidence(self):
+        rows = [dict(id=i+1, name='batch-source', status='completed', conclusion='failure')
+                for i in range(100)]
+        extra = [dict(row, id=i+101) for i,row in enumerate(self.checks)]
+        def check(page_two, total=None, second_total=None):
+            total = 100+len(extra) if total is None else total
+            def read(path, env):
+                if path.startswith('/git/ref/'): return {'object': {'sha': 'a'*40}}
+                if path.endswith('&page=2'):
+                    return dict(total_count=total if second_total is None else second_total, check_runs=page_two)
+                self.assertTrue(path.endswith('?per_page=100'))
+                return dict(total_count=total, check_runs=rows)
+            original=w.pin_inputs
+            with patch.object(w,'pin_inputs',side_effect=lambda e:original(e,self.now)):
+                w.source_guard(self.env,read)
+        check(extra)
+        with self.assertRaises(ValueError): check(extra[:-1])
+        with self.assertRaises(ValueError): check(extra, second_total=101)
+        with self.assertRaises(ValueError): check(extra, total=1001)
+        with self.assertRaises(ValueError): check([dict(extra[0], id=1), *extra[1:]])
+        with self.assertRaises(ValueError): check([dict(extra[0], conclusion='failure'), *extra[1:]])
+
     def test_running_own_checks_do_not_deadlock(self):
         self.guard(checks=self.checks+[dict(name=n,status='in_progress',conclusion=None)
                                       for n in ('batch-source','submit-batch')])
