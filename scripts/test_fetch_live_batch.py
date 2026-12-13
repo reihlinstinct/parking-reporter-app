@@ -150,6 +150,53 @@ class FetchTest(unittest.TestCase):
             stage(self.dest, self.env, Opener(error=ValueError('unexpected synthetic')), encrypted_only=False)
         self.assertEqual(caught.exception.reason, 'VALIDATION')
 
+    def test_digest_metadata_is_bounded_and_does_not_change_admission(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+        class Response(io.BytesIO):
+            headers = {'Content-Type': 'application/json; secret-media-canary',
+                       'Content-Encoding': 'secret-encoding-canary',
+                       'Content-Length': '999'}
+        class Fixture(Opener):
+            def open(self, request, timeout):
+                self.calls.append((request, timeout))
+                return Response(b'secret-body-canary')
+        out=io.StringIO();opener=Fixture()
+        with redirect_stdout(out), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest,self.env,opener,encrypted_only=False)
+        self.assertEqual(caught.exception.reason,'DIGEST')
+        self.assertEqual(len(opener.calls),3);self.assertFalse(self.dest.exists())
+        self.assertEqual(out.getvalue().splitlines(),[
+            f'BATCH_FETCH_DIGEST attempt={i} bytes=PRESENT media=JSON encoding=OTHER declared_length=MISMATCH'
+            for i in range(1,4)])
+
+    def test_closed_diagnostic_output_retains_digest_refusal_and_retries(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+        output = io.StringIO()
+        output.close()
+        opener = Opener(payload=b'wrong synthetic fixture')
+        with redirect_stdout(output), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'DIGEST')
+        self.assertEqual(len(opener.calls), 3)
+        self.assertFalse(self.dest.exists())
+
+    def test_unexpected_diagnostic_stream_error_keeps_digest_and_retries(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+
+        class FailingStream(io.StringIO):
+            def write(self, text):
+                raise RuntimeError('synthetic output failure')
+
+        opener = Opener(payload=b'wrong synthetic fixture')
+        with redirect_stdout(FailingStream()), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'DIGEST')
+        self.assertEqual(len(opener.calls), 3)
+        self.assertFalse(self.dest.exists())
+
     def test_bounded_retry_on_transient_failures(self):
         import urllib.error
         good = b'synthetic zip bytes'

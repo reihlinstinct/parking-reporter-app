@@ -32,6 +32,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError('batch redirects are forbidden')
 
 
+def _digest_context(response, total):
+    """Fixed categories only, never response values, size, digest or endpoint."""
+    try:
+        headers = response.headers
+        media = headers.get('Content-Type', '').partition(';')[0].strip().lower()
+        media = ('JSON' if media in {'application/json', 'application/vnd.github+json'} else
+                 'RAW' if media in {'application/octet-stream', 'application/vnd.github.raw+json'} else
+                 'OTHER' if media else 'UNKNOWN')
+        encoding = headers.get('Content-Encoding', '').strip().lower()
+        encoding = 'IDENTITY' if encoding in {'', 'identity'} else 'OTHER'
+        length = headers.get('Content-Length', '')
+        framing = ('MATCH' if int(length) == total else 'MISMATCH') if re.fullmatch(r'[0-9]{1,10}', length) else 'UNKNOWN'
+        return media, encoding, framing
+    except Exception:
+        return 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'
+
+
 def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
     ref = env.get('BATCH_PRIVATE_REF', '')
     path = env.get('BATCH_PRIVATE_PATH', '')
@@ -78,6 +95,12 @@ def stage(destination, env=os.environ, opener=None, *, encrypted_only=True):
                     out.flush()
                     os.fsync(out.fileno())
                 if not total or sha.hexdigest() != digest:
+                    media, encoding, framing = _digest_context(response, total)
+                    try:
+                        print(f'BATCH_FETCH_DIGEST attempt={attempt} bytes={"EMPTY" if not total else "PRESENT"} '
+                              f'media={media} encoding={encoding} declared_length={framing}')
+                    except Exception:
+                        pass  # Logging must not change the existing refusal or retry budget.
                     raise ValueError('batch digest mismatch')
             except Exception as error:
                 # Only fixed enums and bounded status integers survive this boundary.
