@@ -15,6 +15,9 @@ from test_approved_report_batch import case
 import approved_batch_worker as worker
 
 class EntryTests(unittest.TestCase):
+ def test_actual_worker_exact_recovery_and_unacknowledged_recovery(self):
+  for mode in ('recover','recover-bad-ack'):
+   with self.subTest(mode=mode):self.exercise(mode)
  def test_actual_worker_second_attachment_uncertainty_preserves_durable_issue_receipt(self):
   self.exercise('multi-fail')
  def test_actual_worker_vehicle_after_completed_two_photo_streetlight(self):
@@ -100,6 +103,13 @@ class EntryTests(unittest.TestCase):
     prior=dict(schemaVersion=3,noReplay=True,issue=dict(binding,keyId='ci-issue-v1',stableIssueId='synthetic-prior'),
                record=dict(schemaVersion=1,noReplay=True,manifest=m,state='creating'))
     (repo/'api-issues').mkdir();(repo/'api-issues'/(binding['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(prior,pw))
+   elif mode.startswith('recover'):
+    binding=bind(m,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-0')
+    target='api-issues/'+binding['issueIdentity']+'.aesgcm'
+    prior=dict(schemaVersion=3,noReplay=True,issue=dict(binding,keyId='ci-issue-v1',stableIssueId='synthetic-0'),
+      record=dict(schemaVersion=1,noReplay=True,manifest=m,state='creating',runId='501',
+        photos=[dict(sha256=p['sha256'],state='pending') for p in m['report']['photos']]))
+    (repo/'api-issues').mkdir();(repo/target).write_bytes(encrypt_record(prior,pw))
    elif mode!='mixed-fresh':
     if mode=='extra-photo':
      extra=b'\xff\xd8synthetic-extra-original'
@@ -116,7 +126,7 @@ class EntryTests(unittest.TestCase):
    snap=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
    oids={hashlib.sha256(data).hexdigest():hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest() for name,data in files.items() if name.startswith(('originals/','photos/'))}
    manifests=[m,copy.deepcopy(m)];manifests[1]['report']['reportId']='synthetic-second'
-   if mode.startswith('streetlight'): manifests=manifests[:1]
+   if mode.startswith(('streetlight','recover')): manifests=manifests[:1]
    if mode.startswith(('mixed','streetlight')):
     manifests[0]['report'].update(subjectCode='1145',plate='7654321',plateClass='regular')
    approvals=[];pins=[];entries={}
@@ -125,17 +135,19 @@ class EntryTests(unittest.TestCase):
     stable=None if kind=='vehicle' else f'synthetic-{i}'
     a=bind(manifest,key_id='ci-issue-v1',seed=seed,kind=kind,stable_issue_id=stable)
     from multi_original_issue import scan_manifest
-    if blocked_streetlight:
+    if mode.startswith('recover'):
+     state=dict(reused=True,sameIssueHeld=True,snapshot='e'*64)
+    elif blocked_streetlight:
      with self.assertRaisesRegex(ValueError,'(?:unresolved|not authenticated|binding differs|canonical streetlight archive)'):
       scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
      state={'reused':True,'sameIssueHeld':False,'snapshot':'e'*64}  # Only the actual worker may reject this fixture.
     else:
      state=scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
-    self.assertEqual(mode!='mixed-fresh',state['reused']);self.assertFalse(state['sameIssueHeld'])
+    self.assertEqual(mode!='mixed-fresh',state['reused']);self.assertEqual(mode.startswith('recover'),state['sameIssueHeld'])
     from report_issue_identity import admit
     choice=admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=None)
     self.assertFalse(choice['mayReserve'])
-    if kind=='nonvehicle':
+    if kind=='nonvehicle' and not mode.startswith('recover'):
      a['acknowledgment']=warning(sha,a['issueIdentity'],a['manifestSha256'],state['snapshot'])
      self.assertEqual(choice['warning'],a['acknowledgment'])
     self.assertFalse(admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=dict(warning(sha,a['issueIdentity'],a['manifestSha256'],state['snapshot']),evidenceSnapshot='f'*64))['mayReserve'])
@@ -143,12 +155,17 @@ class EntryTests(unittest.TestCase):
     raw=json.dumps(manifest).encode();pins.append(dict(pin,trialSha256=hashlib.sha256(raw).hexdigest()))
     for name,data in dict(files,**{'trial.json':raw}).items():entries[f'cases/{i:03d}/{name}']=data
    if mode=='mixed-noack':approvals[1]['admission'].pop('acknowledgment')
-   entries['manifest.json']=json.dumps(dict(schemaVersion=3,cases=pins,issueApprovals=approvals)).encode()
+   head=dict(schemaVersion=3,cases=pins,issueApprovals=approvals)
+   if mode.startswith('recover'):
+    head['recovery']=dict(heldBlob=snap.entries[target][2],heldRunId='501',
+     nonIntake='OWNER_ATTESTS_106_CONFIRMED_NON_INTAKE',evidenceSha256='e'*64)
+   entries['manifest.json']=json.dumps(head).encode()
    package=root/'input.zip'
    with zipfile.ZipFile(package,'w') as z:
     for name,data in entries.items():z.writestr(name,data)
    durable=[]
    work=root/'private';trees=[{p:e[2] for p,e in snap.entries.items()} for _ in range(2)];events=[];written={}
+   if mode.startswith('recover'):trees[1].pop(target)
    class Response(io.BytesIO):
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
@@ -159,7 +176,7 @@ class EntryTests(unittest.TestCase):
      if trees[0].get(path)!=body.get('sha'):raise ValueError('synthetic CAS')
      trees[0][path]=oid;durable.append(blob)
      if path.startswith('api-issues/'):written[path]=blob
-     return Response(json.dumps(dict(content=dict(sha=oid))).encode())
+     return Response(json.dumps(dict(content=dict(sha='f'*40 if mode=='recover-bad-ack' else oid))).encode())
    from issue_claim_store import IssueClaim as RealClaim
    def claim(*args,**kwargs):return RealClaim(*args,**dict(kwargs,opener=Open()))
    class Api:
@@ -196,12 +213,24 @@ class EntryTests(unittest.TestCase):
     def open(self,*args,**kwargs):return Response(json.dumps(tree).encode())
    def history(*args):
     with patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()):
-     return real_history(*args)
+     result=real_history(*args)
+    if mode.startswith('recover'):result[1].entries.pop(target)
+    return result
    env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    self.assertEqual(1 if blocked_streetlight or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure'} else 0,worker.main())
+   prior_run=dict(id=501,path='.github/workflows/approved-case-batch.yml',event='workflow_dispatch',
+     run_attempt=1,status='completed',conclusion='failure',actor={'id':int(worker.OWNER_ID)})
+   if mode.startswith('recover'):env.update(BATCH_CONFIRM=worker.RECOVERY_CONFIRM,GITHUB_RUN_ID='502')
+   with patch.object(worker,'github_read',return_value=prior_run),patch('held_issue_recovery.IssueClaim',side_effect=claim),patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
+    self.assertEqual(1 if blocked_streetlight or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','recover-bad-ack'} else 0,worker.main())
    from approved_batch_history import decrypt_claim
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
+   if mode.startswith('recover'):
+    journal=json.loads(decrypt_claim(written[target],pw))['record']
+    self.assertEqual(head['recovery'],journal['recovery'])
+    self.assertEqual(['preflight','close'] if mode=='recover-bad-ack' else ['preflight','create','attach','close'],events)
+    self.assertEqual('creating' if mode=='recover-bad-ack' else 'complete',journal['state'])
+    self.assertEqual(0 if mode=='recover-bad-ack' else 1,len(result['reports']))
+    return
    if mode.startswith('streetlight'):
     originals={p:e[2] for p,e in snap.entries.items() if p.startswith('api-trials/')}
     self.assertEqual(originals,{p:e for p,e in trees[0].items() if p.startswith('api-trials/')})

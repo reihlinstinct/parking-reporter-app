@@ -3,7 +3,7 @@ name: Approved multi-case batch, one main-only run (default off)
   workflow_dispatch:
     inputs:
       confirm:
-        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals), or RELEASE_HELD_CLAIM (release one held claim; batch pins left blank)
+        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals), RELEASE_HELD_CLAIM (legacy release), or RECOVER_RECONCILED_ISSUE_ONCE (separately enabled, exact private package)
         required: true
         type: string
       private_ref:
@@ -59,6 +59,7 @@ jobs:
         BATCH_CONFIRM: ${{ inputs.confirm }}
         RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: python3 scripts/approved_batch_worker.py --source-only
   submit-batch:
     name: submit-batch
@@ -125,6 +126,7 @@ jobs:
         BATCH_CONFIRM: ${{ inputs.confirm }}
         RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py
     - name: Encrypt all private diagnostics even on refusal or uncertainty
       if: always()
