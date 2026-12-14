@@ -34,7 +34,7 @@ RENDER_EXECUTION_LIMIT = re.compile(
     r"not independently( reproduced here\.)",
     re.I,
 )
-NON_INDEPENDENT = re.compile(r"not independent|non[- ]independent|Instinct task agent", re.I)
+NON_INDEPENDENT = re.compile(r"\bnot independen(?:t|tly|ce)\b|non[- ]independent|Instinct task agent", re.I)
 
 
 def disclaims_independence(body):
