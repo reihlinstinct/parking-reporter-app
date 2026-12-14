@@ -21,7 +21,7 @@ def contains(value, wanted):
     return False
 
 
-def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None):
+def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None, recovered_revision=None):
     need(len(snapshots)==2 and all(isinstance(s,Snapshot) for s in snapshots), 'both immutable snapshots required')
     need('ledger.json' in snapshots[1].entries, 'legacy ledger missing')
     need(type(allow_unclaimed) is bool, 'fresh evidence mode refused')
@@ -73,6 +73,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                 expected=bind(record['manifest'],key_id=key_id,seed=seed,kind=binding.get('kind'),
                               stable_issue_id=binding.get('stableIssueId'))
                 need(all(binding.get(k)==v for k,v in expected.items()),'historical issue binding mismatch')
+                if index == 0 and recovered_revision == (current_identity, oid) and binding['issueIdentity'] == current_identity:
+                    continue
                 if stable_issue_id is not None and binding.get('kind') == 'nonvehicle' and binding.get('stableIssueId') == stable_issue_id:
                     stable_held=True
                 same_original=any(x['sha256']==original_sha for x in record['manifest']['originals'])
