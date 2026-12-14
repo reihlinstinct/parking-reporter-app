@@ -161,6 +161,7 @@ class ReviewGateTest(unittest.TestCase):
             'I did not independently rerun the tests: CI passed.',
             "I didn't independently re-run the checks; I reviewed the source.",
             'We did not independently execute the test suite.',
+            'CI cannot independently confirm a private event.',
         ):
             with self.subTest(wording=wording):
                 r = review(body='Verdict: PASS\n' + wording, state='APPROVED',
@@ -172,6 +173,7 @@ class ReviewGateTest(unittest.TestCase):
     def test_actual_disclaimers_still_block_with_or_without_test_limit(self):
         for wording in (
             'This review is not independent.',
+            'I am not independent because I helped author this change.',
             'I did not independently review the source.',
             'The review was not independently authored.',
             'This is a non-independent source review.',
