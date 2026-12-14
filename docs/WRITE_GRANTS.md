@@ -58,7 +58,7 @@ job timeout; this document does not change those settings.
 |---|---|---|---|---|
 | release.yml | job-write | release | contents: write | #71, retained; unused while RELEASE_PAT is set |
 | wiki-sync.yml | job-write | sync | contents: write | #71, same repository wiki publication |
-| codeql.yml | job-write | analyze | security-events: write | #395, CodeQL result upload; schedule and manual dispatch only; Default setup is turned off first, then one dispatch, and it is turned back on if that run fails |
+| codeql.yml | job-write | analyze | security-events: write | #395/#786, CodeQL result upload; pushes to `main`, weekly schedule, and manual dispatch on `main`. Turn off default setup before the initial qualification dispatch and restore it if that run fails. The filing source policy does not require CodeQL job names among its fixed required checks. A pending or failed CodeQL row in the returned check inventory affects admission; a missing row is not evidence that CodeQL ran or passed. |
 
 Each reason names this document. The existing guard compares exact path, rule,
 job and evidence: a new write, a top-level write, or a summary write is not
