@@ -132,6 +132,17 @@ class AcceptedArchiveSnapshotTests(unittest.TestCase):
    def scan_now():
     s=snapshot();return scan([s,s],sha,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),photo_oids={sha:oid,out:'b'*40})
    self.assertFalse(scan_now()['sameIssueHeld'])
+   unrelated=root/'reports/unrelated/originals';unrelated.mkdir(parents=True)
+   alias=unrelated/'photo-1.jpg';alias.write_bytes(photo)
+   with self.assertRaisesRegex(ValueError,'archive canonical pair missing or ambiguous'):
+    scan_now()
+   alias.unlink()
+   # Symlink contents are not the evidence blob. They cannot stand in for the required regular photo.
+   primary=folder/'originals/photo-1.jpg';primary.unlink();primary.symlink_to('other.jpg')
+   with self.assertRaisesRegex(ValueError,'tracked regular file required'):
+    scan_now()
+   primary.unlink();primary.write_bytes(photo)
+   self.assertFalse(scan_now()['sameIssueHeld'])
    (folder/'originals/unlisted.jpg').write_bytes(photo)
    with self.assertRaisesRegex(ValueError,'nested archive photo not authenticated'):scan_now()
    (folder/'originals/unlisted.jpg').unlink()
@@ -167,5 +178,29 @@ class AcceptedArchiveSnapshotTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'binding'):scan_now()
    report['photo']='originals/photo-1.jpg';(folder/'report.json').write_text(json.dumps(report));(folder/'originals/photo-1.jpg').write_bytes(b'changed')
    with self.assertRaisesRegex(ValueError,'binding'):scan_now()
+
+ def test_authenticated_streetlight_uncertainty_refuses_before_archive_correlation(self):
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);subprocess.run(['git','init','-q',td],check=True)
+   manifest=fixture(count=1,category='1330')[0];sha=manifest['originals'][0]['sha256']
+   out=manifest['report']['photos'][0]['sha256'];pw=b'synthetic-password'
+   (root/'api-trials').mkdir();claim=root/'api-trials'/f'{sha}.aesgcm'
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   for state,accepted in [('creating',False),('attaching',True)]:
+    with self.subTest(state=state):
+     record=dict(schemaVersion=1,noReplay=True,manifest=manifest,state=state,
+                 municipalCreateAccepted=accepted,photosAttached=False,
+                 photos=[dict(sha256=out,state='attaching' if accepted else 'pending')])
+     if accepted:record['case']=dict(CaseIdInCRM='synthetic-crm',WebCaseIdInCRM='synthetic-web')
+     claim.write_bytes(encrypt_record(record,pw))
+     subprocess.run(['git','-C',td,'add','.'],check=True)
+     subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','synthetic'],check=True)
+     snap=Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+     with patch('issue_history_snapshot.correlate_accepted_archive') as correlate:
+      with self.assertRaisesRegex(ValueError,'historical infrastructure effect unresolved'):
+       scan([snap,snap],sha,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),
+            photo_oids={sha:'a'*40,out:'b'*40},allow_unclaimed=True,current_kind='vehicle')
+      correlate.assert_not_called()
 
 if __name__=='__main__':unittest.main()
