@@ -8,9 +8,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -29,6 +31,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -80,6 +83,8 @@ class AppShellMultiPhotoDeviceTest {
     private var pickDelivery: ((List<Uri>) -> Unit)? = null
     /** The temp file the synthetic shutter wrote, so the test can watch the shell claim then delete it. */
     private var cameraFile: File? = null
+    private val cameraRequestObserved = AtomicBoolean()
+    private val captureFixtureComposed = AtomicBoolean()
 
     @Before fun resetLocale() {
         seedSyntheticCityTopics()
@@ -150,6 +155,8 @@ class AppShellMultiPhotoDeviceTest {
     private fun launchApp(entryUri: Uri = primaryUri): MutableState<EntrySignal> {
         pickDelivery = null
         cameraFile = null
+        cameraRequestObserved.set(false)
+        captureFixtureComposed.set(false)
         // Completed-onboarding settings: null settings land on the first-run screen,
         // which defers the shared-photo entry and the review never appears.
         val settings = ReporterSettings(
@@ -160,7 +167,10 @@ class AppShellMultiPhotoDeviceTest {
         val signal = mutableStateOf(EntrySignal(1, EntryIntents.Request.SharedPhoto(entryUri.toString())))
         compose.setContent {
             AppTheme {
-                AppShell(authenticate = { _, _, action -> action() }, requestCamera = { it() },
+                AppShell(authenticate = { _, _, action -> action() }, requestCamera = { resume ->
+                    cameraRequestObserved.set(true)
+                    resume()
+                },
                     readSettings = { settings }, saveSettings = {}, entry = signal,
                     streetDirectoryLoader = { syntheticStreetDirectory() },
                     pickAdditionalPhotos = { deliver -> pickDelivery = deliver },
@@ -173,6 +183,7 @@ class AppShellMultiPhotoDeviceTest {
     /** Replaces only the CameraX surface; writes a real JPEG the shell then imports through its own path. */
     @Composable
     private fun SyntheticCaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
+        SideEffect { captureFixtureComposed.set(true) }
         Column(Modifier.fillMaxSize()) {
             Button(onClick = {
                 val file = File(context.cacheDir, "synthetic-capture-${UUID.randomUUID()}.jpg")
@@ -306,7 +317,15 @@ class AppShellMultiPhotoDeviceTest {
             awaitReviewWithOnePhoto()
             // Cancel first: the append wiring returns to the same review untouched.
             compose.onNodeWithText("צלם תמונה נוספת").performScrollTo().performClick()
-            compose.waitUntil(10_000) { compose.onAllNodesWithTag("synthetic-capture-cancel").fetchSemanticsNodes().isNotEmpty() }
+            try {
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithTag("synthetic-capture-cancel").fetchSemanticsNodes().isNotEmpty()
+                }
+            } catch (timeout: ComposeTimeoutException) {
+                throw AssertionError(
+                    "Synthetic camera Cancel did not appear: requestObserved=${cameraRequestObserved.get()}, " +
+                        "captureFixtureComposed=${captureFixtureComposed.get()}", timeout)
+            }
             compose.onNodeWithTag("synthetic-capture-cancel").performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithText("תמונות בפנייה 1/5").fetchSemanticsNodes().isNotEmpty() }
             // The capture joins the SAME report; the claimed copy is kept, the temp source deleted.
