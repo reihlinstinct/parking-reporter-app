@@ -30,6 +30,56 @@ class SnapshotTests(unittest.TestCase):
    for extra in ({},dict(allow_unclaimed=True)):
     with self.assertRaisesRegex(ValueError,'authenticated original claim missing: unmatched issue evidence alias'):
      scan([snap,snap],out,out,'f'*64,pw,**dict(args,photo_oids={out:'b'*40},**extra))
+ def test_tracked_photo_mode_and_bytes_are_authenticated(self):
+  # A tracked photo whose stored bytes differ from its declared object id is
+  # refused, and a non-regular-file entry is refused before bytes are trusted.
+  import os
+  pw=b'synthetic-password';wanted='c'*64;out='d'*64
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);subprocess.run(['git','init','-q',str(root)],check=True)
+   folder=root/'reports/synthetic';folder.mkdir(parents=True)
+   photo=b'synthetic tracked bytes';(folder/'original.jpg').write_bytes(photo)
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   def snap():
+    subprocess.run(['git','-C',td,'add','.'],check=True)
+    subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','--allow-empty','-qm','synthetic'],check=True)
+    return Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   oid=hashlib.sha1(b'blob '+str(len(photo)).encode()+b'\0'+photo).hexdigest()
+   s=snap()
+   with self.assertRaisesRegex(ValueError,'historical photo object mismatch'):
+    scan([s,s],wanted,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),photo_oids={wanted:oid,out:'b'*40})
+   (folder/'original.jpg').unlink();os.symlink('elsewhere',folder/'original.jpg')
+   link_oid=hashlib.sha1(b'blob 9\0elsewhere').hexdigest()
+   s=snap()
+   with self.assertRaisesRegex(ValueError,'historical photo refused'):
+    scan([s,s],wanted,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),photo_oids={wanted:link_oid,out:'b'*40})
+ def test_uncertain_streetlight_effect_refuses_before_reservation(self):
+  # Direct scan() coverage: a matching authenticated legacy streetlight claim whose
+  # municipal effect or attachment is uncertain is refused at the history boundary,
+  # before any reservation. The actual-worker tests stay the integration coverage.
+  from test_approved_report_batch import case
+  from issue_key_derivation import identity_key
+  pw=b'synthetic-password';seed=identity_key(pw)
+  prior,_,_=case(1,'1330',2)
+  sha=prior['originals'][0]['sha256'];out=prior['report']['photos'][0]['sha256']
+  base=dict(schemaVersion=1,noReplay=True,manifest=prior,state='complete',
+     municipalCreateAccepted=True,photosAttached=True,
+     case=dict(CaseIdInCRM='synthetic-crm',WebCaseIdInCRM='synthetic-web'),
+     photos=[dict(sha256=x['sha256'],state='attached') for x in prior['report']['photos']])
+  variants={'attaching':(dict(base,state='attaching',photosAttached=False),'historical infrastructure effect unresolved'),
+            'unattached':(dict(base,photosAttached=False),'historical infrastructure effect unresolved'),
+            'uncertain-photo':(dict(base,photos=[dict(sha256=x['sha256'],state='uncertain') for x in prior['report']['photos']]),'historical infrastructure effect unresolved'),
+            'absent-archive':(base,'canonical streetlight archive missing or ambiguous')}
+  for name,(record,error) in variants.items():
+   with self.subTest(name=name),tempfile.TemporaryDirectory() as td:
+    root=Path(td);subprocess.run(['git','init','-q',str(root)],check=True)
+    (root/'api-trials').mkdir();(root/'api-trials'/(sha+'.aesgcm')).write_bytes(encrypt_record(record,pw))
+    (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+    subprocess.run(['git','-C',td,'add','.'],check=True)
+    subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','synthetic'],check=True)
+    snap=Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+    with self.assertRaisesRegex(ValueError,error):
+     scan([snap,snap],sha,out,'f'*64,pw,key_id='ci-issue-v1',seed=seed,photo_oids={sha:'a'*40,out:'b'*40},current_kind='vehicle')
  def test_complete_pair_and_unknown_alias_refuses(self):
   with tempfile.TemporaryDirectory() as root:
    root=Path(root);subprocess.run(['git','init','-q',str(root)],check=True)
@@ -113,6 +163,30 @@ class AcceptedArchiveSnapshotTests(unittest.TestCase):
    report['photo']='original.png';(folder/'report.json').write_text(json.dumps(report));(folder/'original.png').write_bytes(b'changed')
    with self.assertRaisesRegex(ValueError,'photo binding'):scan_now()
 
+ def test_byte_identical_photo_in_another_folder_stays_held(self):
+  # Folder isolation: the same bytes under a different report folder without that
+  # folder's own authenticated canonical pair never become eligible evidence.
+  from test_issue_archive_alias import NestedAcceptedArchiveTests as AcceptedArchiveTests
+  test=AcceptedArchiveTests();test.setUp();record=test.receipt;report=test.report
+  photo=b'synthetic original bytes';sha=hashlib.sha256(photo).hexdigest()
+  record['manifest']['originals'][0]['sha256']=sha;report['photo_sha256']=sha;report['originals'][0]['sha256']=sha
+  out=record['manifest']['report']['photos'][0]['sha256'];pw=b'synthetic-password'
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);subprocess.run(['git','init','-q',str(root)],check=True)
+   folder=root/'reports/synthetic';folder.mkdir(parents=True);(folder/'originals').mkdir();(folder/'originals/photo-1.jpg').write_bytes(photo)
+   (root/'api-trials').mkdir();(root/'api-trials'/(sha+'.aesgcm')).write_bytes(encrypt_record(record,pw))
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   (folder/'report.json').write_text(json.dumps(report));(folder/'accepted-claim.json').write_text(json.dumps(record))
+   def snapshot():
+    subprocess.run(['git','-C',td,'add','.'],check=True)
+    subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','--allow-empty','-qm','synthetic'],check=True)
+    return Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   oid=hashlib.sha1(b'blob '+str(len(photo)).encode()+b'\0'+photo).hexdigest()
+   def scan_now():
+    s=snapshot();return scan([s,s],sha,out,'f'*64,pw,key_id='synthetic',seed=bytes(range(32)),photo_oids={sha:oid,out:'b'*40})
+   self.assertFalse(scan_now()['sameIssueHeld'])
+   other=root/'reports/other/originals';other.mkdir(parents=True);(other/'dup.jpg').write_bytes(photo)
+   with self.assertRaisesRegex(ValueError,'archive canonical pair missing or ambiguous'):scan_now()
  def test_nested_tracked_photo_authenticated_pair_and_refusals(self):
   from test_issue_archive_alias import NestedAcceptedArchiveTests as AcceptedArchiveTests
   test=AcceptedArchiveTests();test.setUp();record=test.receipt;report=test.report
