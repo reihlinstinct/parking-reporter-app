@@ -8,12 +8,15 @@ import unittest
 
 from audit_legacy_history import Snapshot
 from approved_batch_worker import verified_ack_source
-from issue_ack_builder import acknowledged_approvals
+from issue_ack_transport_producer import prepare_upload
+from issue_transport_lineage import ArchiveRevision, LedgerRevision
+from issue_batch_package import validate
 from bound_issue_input import bind
 from issue_history_snapshot import scan
 from report_issue_identity import admit, warning
 from supervised_api_trial import encrypt_record
-from test_approved_report import fixture
+from test_approved_report_batch import case as fixture_case, package as fixture_package
+import shutil
 
 
 class IssueTransportSnapshotTests(unittest.TestCase):
@@ -28,7 +31,8 @@ class IssueTransportSnapshotTests(unittest.TestCase):
                                 'user.email=test@example.invalid', 'commit', '-qm', 'fixture'], check=True)
                 return Snapshot(root, subprocess.check_output(['git', '-C', td, 'rev-parse', 'HEAD'], text=True).strip())
 
-            case = fixture(count=1, category='1280')[0]
+            fixture = fixture_case(1, '1280', 1)
+            case = fixture[0]
             original = case['originals'][0]['sha256']
             outgoing = case['report']['photos'][0]['sha256']
             seed, key = bytes(range(32)), b'synthetic-test-key'
@@ -45,14 +49,37 @@ class IssueTransportSnapshotTests(unittest.TestCase):
 
             path='batches/fixture/input.zip.enc'
             approval = dict(kind='nonvehicle',stableIssueId='current',admission=current)
-            oids={original:'a'*40,outgoing:'b'*40}
-            built=acknowledged_approvals([case],[approval],archive_snapshot=parent,ledger_snapshot=parent,photo_oids=oids,
-                    key_id='synthetic',seed=seed,password=key,transport_path=path)
-            ack=built[0]['admission']['acknowledgment']
+            def v3(entries):
+                head=json.loads(entries['manifest.json'])
+                head.update(schemaVersion=3,issueApprovals=[approval])
+                entries['manifest.json']=json.dumps(head).encode()
+            inner=fixture_package([fixture],tamper=v3)
+            self.addCleanup(shutil.rmtree,inner.parent)
+            args=dict(archive_snapshot=parent,ledger_snapshot=parent,transport_path=path,
+                      key_id='synthetic',seed=seed,password=key)
+            prepared=prepare_upload(inner,**args)
             upload=root/path
             upload.parent.mkdir(parents=True)
-            upload.write_bytes(b'synthetic ciphertext, not a real package')
+            upload.write_bytes(prepared.ciphertext)
             child=commit()
+            self.assertEqual((parent.commit,parent.commit), prepared.verify_readback(
+                archive_parent=ArchiveRevision(parent.commit,(),parent.entries),
+                ledger_parent=LedgerRevision(parent.commit),
+                child=ArchiveRevision(child.commit,(parent.commit,),child.entries),
+                ledger_now=LedgerRevision(parent.commit),ciphertext=upload.read_bytes()))
+            with self.assertRaises(ValueError):
+                prepared.verify_readback(archive_parent=ArchiveRevision(parent.commit,(),parent.entries),
+                    ledger_parent=LedgerRevision(parent.commit),child=ArchiveRevision(child.commit,(parent.commit,),child.entries),
+                    ledger_now=LedgerRevision(parent.commit),ciphertext=b'changed')
+            with self.assertRaises(ValueError):
+                prepare_upload(inner,**dict(args,archive_snapshot=child))
+            decrypted=Path(inner.parent)/'decoded.zip'
+            proc=subprocess.run(['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
+                               '-in',str(upload),'-pass','stdin'],input=key+b'\n',capture_output=True,check=True)
+            decrypted.write_bytes(proc.stdout)
+            manifests,_,_,oids,built=validate(decrypted)
+            self.assertEqual([case],manifests)
+            ack=built[0]['admission']['acknowledgment']
             def row(name, value):
                 mode, kind, oid, size = value
                 return dict(path=name,mode=mode,type=kind,sha=oid,size=size)
@@ -76,6 +103,12 @@ class IssueTransportSnapshotTests(unittest.TestCase):
                     manifest_sha=current['manifestSha256'],evidence_snapshot=state['snapshot'],
                     evidence_reused=state['reused'],same_issue_held=state['sameIssueHeld'],acknowledgment=ack)
             self.assertTrue(decision(child)['mayReserve'])
+            wrong_path = 'batches/another-fixture/input.zip.enc'
+            wrong_state=scan((parent,parent),original,outgoing,current['issueIdentity'],key,key_id='synthetic',
+                             seed=seed,photo_oids=oids,transport_path=wrong_path)
+            self.assertFalse(admit(kind='nonvehicle',original_sha=original,identity=current['issueIdentity'],
+                manifest_sha=current['manifestSha256'],evidence_snapshot=wrong_state['snapshot'],
+                evidence_reused=True,same_issue_held=False,acknowledgment=ack)['mayReserve'])
             # The apparent ledger files stay unchanged, but the commit identity must not.
             self.assertFalse(decision(child,ledger=child)['mayReserve'])
             # An identical archive tree under a different ancestry cannot carry the ack.
