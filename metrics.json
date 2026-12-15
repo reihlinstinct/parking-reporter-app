@@ -2,8 +2,8 @@
   "schema": 1,
   "repository": "reihlinstinct/parking-reporter-app",
   "platform": "android",
-  "revision": "db12faae529145a61f5c18217cdc26077e9f552f",
-  "updated_at": "2026-12-15T05:13:31Z",
+  "revision": "e890e830638fedc6528abb39717a6b1527406e01",
+  "updated_at": "2026-12-15T07:59:37Z",
   "source": {
     "application": 10737,
     "tests": 21825
@@ -18,11 +18,11 @@
     "missed": 3207,
     "total": 7639,
     "percent": 58.02,
-    "revision": "db12faae529145a61f5c18217cdc26077e9f552f",
-    "measured_at": "2026-12-15T05:03:40Z",
-    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/49467057244",
-    "artifact_id": 16845178077,
-    "digest": "sha256:7fe64165b9945d8a5261a68cdd68ae29f74a86fac9555400becf3505c3d1d692",
+    "revision": "e890e830638fedc6528abb39717a6b1527406e01",
+    "measured_at": "2026-12-15T07:49:17Z",
+    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/49490456106",
+    "artifact_id": 16855697878,
+    "digest": "sha256:1736d6cca058989e8b49c3885d8ef88720f29828f538e8e0ca7466e7bed45de6",
     "scope": "Debug JVM app classes only; excludes api-bridge and emulator/E2E"
   },
   "history": [
@@ -212,7 +212,7 @@
     },
     {
       "date": "2026-12-15",
-      "revision": "db12faae529145a61f5c18217cdc26077e9f552f",
+      "revision": "e890e830638fedc6528abb39717a6b1527406e01",
       "application": 10737,
       "tests": 21825,
       "issues_open": 174,
