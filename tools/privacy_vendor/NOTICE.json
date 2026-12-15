@@ -9,7 +9,7 @@
   "files": [
     {
       "path": "actions/privacy/bootstrap.py",
-      "sha256": "033dc51776f30158a688140e5e2e8b9c36d3d0d39a4e336599adfd597ca88180"
+      "sha256": "3fcd4917c929a88d0082bb211daabf692a5575d0d4230781877f3da3c70f6e90"
     },
     {
       "path": "src/repo_checks/__init__.py",
@@ -25,11 +25,15 @@
     },
     {
       "path": "src/repo_checks/privacy.py",
-      "sha256": "54b45de36b8c40fda4ca0087ab7000582ef1633cce61ba8db498a770267b118c"
+      "sha256": "96f54729296d7f493205f1fd1d65cfc79240523e6337618fd04163d0d4250e4b"
     },
     {
       "path": "src/repo_checks/secret_output.py",
       "sha256": "611bb996b6e1c5ec4acba08b7c5d5bf385a5b14c08e25560f68c7b7d023b829f"
     }
+  ],
+  "local_changes": [
+    "Structured coverage of all bounded JSON inputs",
+    "Isolation from the entire trusted checkout"
   ]
 }

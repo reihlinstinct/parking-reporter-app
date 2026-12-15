@@ -14,7 +14,7 @@ import subprocess
 import time
 import signal
 import sys
-from repo_checks.inputs import Inputs, InputError, git_output, MAX_FILE, MAX_TOTAL, MAX_PATHS
+from repo_checks.inputs import Inputs, InputError, git_output, MAX_PATHS
 from pathlib import Path
 
 VERSION = 1
@@ -81,7 +81,7 @@ def text_categories(text: str, path: str = "") -> set[str]:
     return found
 
 
-def large_json_categories(text: str) -> set[str]:
+def json_categories(text: str, path: str) -> set[str]:
     """Cover every raw byte as text and every decoded JSON key and string."""
     def unique(pairs):
         result = {}
@@ -113,9 +113,9 @@ def large_json_categories(text: str) -> set[str]:
         raise ScanError() from None
     if not isinstance(parsed, (dict, list)):
         raise ScanError()
-    findings = text_categories(text)
+    findings = text_categories(text, path)
     for value in visit(parsed):
-        findings.update(text_categories(value))
+        findings.update(text_categories(value, path))
     return findings
 
 
@@ -142,13 +142,13 @@ def scan(root: Path, *, large_json: bool = False) -> dict:
                 # We can identify the envelope, not attest the encrypted content.
                 # Move and verify real bundles in their separately authorized lane.
                 raise ScanError()
-            if len(data) > MAX_FILE:
+            if large_json and name.endswith(".json"):
                 try:
                     text = data.decode("utf-8", errors="strict")
                 except UnicodeError:
                     raise ScanError() from None
                 text_files += 1
-                found.update(large_json_categories(text))
+                found.update(json_categories(text, name))
             elif b"\0" in data:
                 binary_files += 1
             else:

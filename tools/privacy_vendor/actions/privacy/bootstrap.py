@@ -39,13 +39,13 @@ def unrelated(a, b):
     return a != b and a not in b.parents and b not in a.parents
 
 
-def safe_root(value, workspace, action):
+def safe_root(value, workspace, trusted_checkout):
     supplied = Path(value)
     if not supplied.is_absolute() or not supplied.is_dir() or supplied.is_symlink():
         raise ValueError()
     resolved = supplied.resolve(strict=True)
     # Reject lexical aliases and all symlink ancestors, not only final symlink.
-    if supplied != resolved or resolved == action or not unrelated(resolved, action):
+    if supplied != resolved or not unrelated(resolved, trusted_checkout):
         raise ValueError()
     resolved.relative_to(workspace)
     return resolved
@@ -54,8 +54,13 @@ def safe_root(value, workspace, action):
 def main():
     try:
         action = Path(__file__).resolve().parent
+        # Use the fixed repository layout, never a caller-selected trust boundary.
+        trusted_checkout = action.parents[3]
+        if (action != trusted_checkout / 'tools/privacy_vendor/actions/privacy'
+                or not (trusted_checkout / '.git').exists()):
+            raise ValueError()
         workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve(strict=True)
-        root = safe_root(os.environ['CHECK_ROOT'], workspace, action)
+        root = safe_root(os.environ['CHECK_ROOT'], workspace, trusted_checkout)
         source = action.parents[1] / 'src'
         if source.is_symlink() or not source.is_dir() or source.resolve() != source:
             raise ValueError()
