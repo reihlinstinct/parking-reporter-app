@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "license": "MIT",
+  "license_text": "MIT License\n\nCopyright (c) 2026 reihlinstinct\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n",
+  "source_repo": "reihlinstinct/repo-checks",
+  "upstream_base": "5243ada60843a22d8ee1ab68eb8de813f021bc10",
+  "review_candidate_commit": "47b349c078559ad6f1510ccc36ded8bbd4718c5f",
+  "maintenance_owner": "@reihl",
+  "files": [
+    {
+      "path": "actions/privacy/bootstrap.py",
+      "sha256": "033dc51776f30158a688140e5e2e8b9c36d3d0d39a4e336599adfd597ca88180"
+    },
+    {
+      "path": "src/repo_checks/__init__.py",
+      "sha256": "21f2c1852c3d742c5f8fabc5b2ed5cce46e397b7b4ca2fd5ac72c32de777f2f2"
+    },
+    {
+      "path": "src/repo_checks/inputs.py",
+      "sha256": "4818b44d1831e592af6edb60170018029b21aa11bcec17e72fc974fe2db2ea79"
+    },
+    {
+      "path": "src/repo_checks/name_hmac_policy.py",
+      "sha256": "039319aef4bbc38f5badc384c373a4c4fd3d90f9ad69b9f9957a6ee1a6dcb0d4"
+    },
+    {
+      "path": "src/repo_checks/privacy.py",
+      "sha256": "54b45de36b8c40fda4ca0087ab7000582ef1633cce61ba8db498a770267b118c"
+    },
+    {
+      "path": "src/repo_checks/secret_output.py",
+      "sha256": "611bb996b6e1c5ec4acba08b7c5d5bf385a5b14c08e25560f68c7b7d023b829f"
+    }
+  ]
+}
