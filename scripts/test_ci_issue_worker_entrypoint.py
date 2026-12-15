@@ -43,6 +43,12 @@ class EntryTests(unittest.TestCase):
   self.exercise('mixed-cas-conflict')
  def test_mixed_second_create_uncertain_preserves_first_receipt_and_holds(self):
   self.exercise('mixed-create-failure')
+ def test_legacy_ack_without_preselected_path_never_reserves(self):
+  self.exercise('transport-old-ack')
+ def test_wrong_ciphertext_digest_never_reserves(self):
+  self.exercise('transport-wrong-digest')
+ def test_transport_with_extra_archive_change_never_reserves(self):
+  self.exercise('transport-extra-change')
  def exercise(self,mode):
   old_umask=os.umask(0o077)
   self.addCleanup(os.umask,old_umask)
@@ -119,6 +125,8 @@ class EntryTests(unittest.TestCase):
    if mode.startswith('streetlight'): manifests=manifests[:1]
    if mode.startswith(('mixed','streetlight')):
     manifests[0]['report'].update(subjectCode='1145',plate='7654321',plateClass='regular')
+   transport_path='batches/synthetic-entrypoint/input.zip.enc'
+   transport_bytes=b'synthetic-encrypted-input'
    approvals=[];pins=[];entries={}
    for i,manifest in enumerate(manifests):
     kind='vehicle' if mode.startswith(('mixed','streetlight')) and i==0 else 'nonvehicle'
@@ -130,7 +138,8 @@ class EntryTests(unittest.TestCase):
       scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
      state={'reused':True,'sameIssueHeld':False,'snapshot':'e'*64}  # Only the actual worker may reject this fixture.
     else:
-     state=scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
+     state=scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True,
+         transport_path=transport_path if kind=='nonvehicle' and mode!='transport-old-ack' else None)
     self.assertEqual(mode!='mixed-fresh',state['reused']);self.assertFalse(state['sameIssueHeld'])
     from report_issue_identity import admit
     choice=admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=None)
@@ -147,8 +156,13 @@ class EntryTests(unittest.TestCase):
    package=root/'input.zip'
    with zipfile.ZipFile(package,'w') as z:
     for name,data in entries.items():z.writestr(name,data)
+   target=repo/transport_path;target.parent.mkdir(parents=True);target.write_bytes(transport_bytes)
+   if mode=='transport-extra-change': (repo/'unrelated.txt').write_text('synthetic unrelated archive change')
+   subprocess.run(['git','-C',str(repo),'add','.'],check=True)
+   subprocess.run(['git','-C',str(repo),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','transport'],check=True)
+   transported=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
    durable=[]
-   work=root/'private';trees=[{p:e[2] for p,e in snap.entries.items()} for _ in range(2)];events=[];written={}
+   work=root/'private';trees=[{p:e[2] for p,e in source.entries.items()} for source in (transported,snap)];events=[];written={}
    class Response(io.BytesIO):
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
@@ -181,7 +195,7 @@ class EntryTests(unittest.TestCase):
     def close(self):events.append('close')
    real_path=Path
    def path(value):return work if value=='/tmp/approved-case-batch' else real_path(value)
-   def stage(destination,*args,**kwargs):destination.write_bytes(b'synthetic-encrypted-input')
+   def stage(destination,*args,**kwargs):destination.write_bytes(transport_bytes)
    real_run=subprocess.run
    def command(args,**kwargs):
     if args[0]=='git':
@@ -190,18 +204,29 @@ class EntryTests(unittest.TestCase):
      return real_run(args,**kwargs)
 
     assert args[0]=='openssl';(work/'input.zip').write_bytes(package.read_bytes())
-   real_history=worker.history_snapshot
-   tree=dict(truncated=False,tree=[dict(path=p,mode=e[0],type=e[1],sha=e[2],size=e[3]) for p,e in snap.entries.items()])
+   def tree(source):
+    return dict(truncated=False,tree=[dict(path=p,mode=e[0],type=e[1],sha=e[2],size=e[3]) for p,e in source.entries.items()])
    class HistoryOpen:
-    def open(self,*args,**kwargs):return Response(json.dumps(tree).encode())
-   def history(*args):
-    with patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()):
-     return real_history(*args)
-   env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    self.assertEqual(1 if blocked_streetlight or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure'} else 0,worker.main())
+    def open(self,request,timeout):
+     prefix='https://api.github.com/repos/reihlinstinct/parking-reports/'
+     assert request.full_url.startswith(prefix), 'unexpected synthetic read'
+     path=request.full_url[len(prefix):]
+     if path=='git/commits/'+transported.commit:
+      return Response(json.dumps(dict(sha=transported.commit,parents=[dict(sha=snap.commit)])).encode())
+     for source in (snap,transported):
+      if path=='git/trees/'+source.commit+'?recursive=1':
+       return Response(json.dumps(tree(source)).encode())
+     raise AssertionError('unexpected synthetic Git read')
+   env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic',BATCH_PRIVATE_REF=transported.commit,BATCH_PRIVATE_PATH=transport_path,
+       BATCH_APPROVED_OUTER_SHA256='f'*64 if mode=='transport-wrong-digest' else hashlib.sha256(transport_bytes).hexdigest())
+   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[transported.commit,snap.commit]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
+    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure'} else 0,worker.main())
    from approved_batch_history import decrypt_claim
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
+   if mode.startswith('transport-'):
+    self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
+    self.assertEqual([],durable)
+    return
    if mode.startswith('streetlight'):
     originals={p:e[2] for p,e in snap.entries.items() if p.startswith('api-trials/')}
     self.assertEqual(originals,{p:e for p,e in trees[0].items() if p.startswith('api-trials/')})
