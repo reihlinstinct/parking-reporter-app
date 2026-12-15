@@ -22,7 +22,7 @@ public, non-identifying preparation document. No environment or workflow changes
 are included.
 
 The repository documents multiple historical input mechanisms. The current
-protected encrypted-bundle mechanism is in `LIVE_ENCRYPTED_BUNDLE.md`; its
+the legacy encrypted-bundle mechanism was retired 2026-12-15; its
 historical public publication contract is superseded for future real inputs.
 This does not retire the implemented validation mechanism or supply the
 separately reviewed private-binding implementation. The older

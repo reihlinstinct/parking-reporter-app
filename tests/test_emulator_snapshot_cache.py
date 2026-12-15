@@ -487,10 +487,6 @@ class WorkflowBoundaryTest(unittest.TestCase):
         self.assertIn("github.ref == 'refs/heads/main' || inputs.allow-trial-ref == true", t)
         self.assertIn('contents: read', t)
 
-    def test_live_workflow_not_referencing_the_cache(self):
-        t = self.text('.github/workflows/live-emulator-e2e.yml')
-        self.assertNotIn('snapshot', t.lower())
-
 
 if __name__ == '__main__':
     unittest.main()

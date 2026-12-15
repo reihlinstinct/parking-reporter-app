@@ -6,11 +6,10 @@ GitHub Actions. Design:
 - **Engine-level**: `EngineLiveTrialTest` drives the app's real classes
   (`SubmissionCoordinator`, `SubmissionStateMachine`, `OkHttpMunicipalClient`,
   `StreetDirectory`) on the JVM. No emulator, no screens.
-- **Two phases** (workflow_dispatch input):
-  1. `login-only` - diagnostic Login call only. No case writes.
-  2. `submit` - one real case, gated by `approved_sha256`: the approved
-     text must hash to the dispatch input the owner approved in chat.
-     Same binding as the helper pipeline's `--approved-sha256`.
+- **Phase**: `login-only` (workflow_dispatch input) - diagnostic Login call
+  only. No case writes. The `submit` phase, the live-emulator E2E lane and the
+  trial-data rotation workflow were retired 2026-12-15 (owner decision): the
+  approved-case-batch route is the standing filing path.
 - **Transport**: login-only retains its diagnostic direct-first behavior.
   Real submit is VPN-first: validate mandatory inputs, bring up the owner's
   L2TP/IPsec tunnel once, verify every municipal IPv4 route uses PPP, then
@@ -27,12 +26,9 @@ GitHub Actions. Design:
   Public CI still requires trusted, reviewed code: secrets masking does not
   protect against malicious workflow/dependency code. Do not add PR/fork secret
   jobs. Keep all report data out of source, output and artifacts.
-- **Privacy**: report specifics (plate, address, coordinates, capture time,
-  street lookup) live only in Actions secrets and are passed as env; the
-  photo lives here only as `trial-photo.jpg.enc` (AES-256-CBC/PBKDF2, key
-  in the `TRIAL_DATA_KEY` secret, decrypted to /tmp inside the runner and
-  deleted in the always-cleanup step). Nothing report-specific is printed;
-  outcomes print only a fixed `TRIAL_RESULT` line.
+- **Privacy**: diagnostic specifics live only in Actions secrets and are
+  passed as env. The legacy encrypted trial inputs were removed with the
+  retired lanes; nothing report-specific is printed.
 - The workflow refuses to run from any ref except `main`.
 - `TRIAL_SUBJECT` must name a supported app category (for example
   `sidewalk_parking` or `bollard_request`). There is no default: a missing or
@@ -41,8 +37,8 @@ GitHub Actions. Design:
 - Adding a category does not authorize a filing or bypass the environment
   approval gate. Every real submit still needs its exact approved text hash.
 
-After the trial concludes, this directory and the workflow are removed and
-the `TRIAL_*` secrets deleted.
+The remaining `trial/` content is the login-only diagnostic plus the VPN
+helper used by the approved batch route.
 
 Note: the encrypted photo blob stays in this repo's git history even after
 trial/ is removed; the TRIAL_DATA_KEY's secrecy is the only protection, so
