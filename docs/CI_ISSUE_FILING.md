@@ -126,3 +126,14 @@ journal. Another attempt with the same original and normalized plate remains
 held; the legacy batch routes and their original-based reservation keys do not
 change. Worker tests use synthetic history, packages, and transport, not city
 data or a live filing.
+
+## Filing preflight
+
+For a nonvehicle issue, use the schema's explicit stable issue ID and leave
+out the vehicle plate field. Do not invent a plate for an infrastructure report.
+
+Before dispatch, check the evidence against the current claims archive; do
+not rely on memory or a prior run's result. Where reuse is detected, follow
+the existing bound warning and acknowledgment contract in
+[REPORT_IDENTITY_WARNING.md](REPORT_IDENTITY_WARNING.md). If history is
+uncertain or a required acknowledgment is unavailable, stop for reconciliation.
