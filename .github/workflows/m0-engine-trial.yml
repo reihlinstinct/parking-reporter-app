@@ -3,18 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       phase:
-        description: 'login-only (diagnostic, no case writes) or submit (one approved case)'
+        description: 'Login-only diagnostic (no case writes)'
         required: true
         type: choice
-        options: [login-only, submit]
-      approved_photo_sha256:
-        description: 'sha256 of the exact approved original photo (submit only)'
-        required: false
-        default: ''
-      approved_sha256:
-        description: 'sha256 of the exact owner-approved Hebrew text (submit phase only)'
-        required: false
-        default: ''
+        options: [login-only]
 permissions:
   contents: read
 concurrency:
