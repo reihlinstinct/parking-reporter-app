@@ -5,7 +5,6 @@ Unrecognized aliases refuse. Caller still verifies both live refs and fences wri
 """
 import hashlib
 import json
-import re
 from pathlib import PurePosixPath
 from approved_batch_history import decrypt_claim, PHOTOS, SCOPES, MAX_TOTAL
 from audit_legacy_history import Snapshot
@@ -22,7 +21,7 @@ def contains(value, wanted):
     return False
 
 
-def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None):
+def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None, transport_path=None):
     need(len(snapshots)==2 and all(isinstance(s,Snapshot) for s in snapshots), 'both immutable snapshots required')
     need('ledger.json' in snapshots[1].entries, 'legacy ledger missing')
     need(type(allow_unclaimed) is bool, 'fresh evidence mode refused')
@@ -182,14 +181,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
     need(type(allow_unclaimed) is bool,'fresh issue mode refused')
     need(bool(claim_results) or (allow_unclaimed and not relevant),
          'authenticated original claim missing')
-    # Uploading the acknowledged package itself changes the archive commit.
-    # Bind every other tree entry instead, including claims, ledgers, aliases,
-    # and photos. The independent writer fence still checks complete live trees.
-    transport = re.compile(r'batches/[A-Za-z0-9][A-Za-z0-9_-]{0,79}/input\.zip\.enc')
-    trees = [[(path, *entry) for path, entry in sorted(s.entries.items())
-              if not (index == 0 and entry[:2] == ('100644', 'blob')
-                      and transport.fullmatch(path))]
-             for index, s in enumerate(snapshots)]
-    digest=hashlib.sha256(json.dumps(dict(version=2,trees=trees,rows=rows),
+    archive, ledger = snapshots
+    digest=hashlib.sha256(json.dumps(dict(version=3,archiveCommit=archive.commit,
+        ledgerCommit=ledger.commit,transportPath=transport_path,rows=rows),
         sort_keys=True,separators=(',',':')).encode()).hexdigest()
     return dict(snapshot=digest,reused=bool(claim_results),sameIssueHeld=stable_held or any(r['sameIssueHeld'] for r in claim_results))

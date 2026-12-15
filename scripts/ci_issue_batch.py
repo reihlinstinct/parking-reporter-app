@@ -14,7 +14,7 @@ from report_issue_identity import admit
 
 
 def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,token,
-            api,guard,current_trees,run_id,opener=None,results=None):
+            api,guard,current_trees,run_id,opener=None,results=None,reuse_source=None):
     need(len(manifests)==len(approvals) and 1<=len(manifests)<=10,'issue batch shape refused')
     done=results if results is not None else []
     need(done==[] and isinstance(run_id,str) and 0<len(run_id)<=100,'issue batch run refused')
@@ -24,6 +24,7 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
     trees=[{p:e[2] for p,e in s.entries.items()} for s in snapshots]
     need(len(trees)==2,'both snapshots required')
     fence=WriterFence(*trees);states=[];seen=set();report_ids=set();stable_ids=set()
+    acknowledged_source=None
     # Full package identity and history validation before any reservation or effects.
     for m,a in zip(manifests,approvals):
         need(isinstance(a,dict) and set(a)=={'kind','stableIssueId','admission'},'issue approval envelope refused')
@@ -34,8 +35,14 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
             need(a['stableIssueId'] not in stable_ids,'duplicate stable nonvehicle issue')
             stable_ids.add(a['stableIssueId'])
         originals={x['sha256'] for x in m['originals']}
-        state=scan_manifest(m, a, snapshots=snapshots, photo_oids=photo_oids,
-            key_id=key_id, seed=seed, password=password, allow_unclaimed=True)
+        source, path = snapshots, None
+        if 'acknowledgment' in a['admission']:
+            need(callable(reuse_source), 'verified transport lineage required')
+            if acknowledged_source is None:
+                acknowledged_source=reuse_source()
+            source, path = acknowledged_source
+        state=scan_manifest(m, a, snapshots=source, photo_oids=photo_oids,
+            key_id=key_id, seed=seed, password=password, allow_unclaimed=True, transport_path=path)
         # Same-package evidence reuse also needs the explicit nonvehicle Warning choice.
         others=[x for x in manifests if x is not m]
         state['reused']=state['reused'] or any(originals & {y['sha256'] for y in x['originals']} for x in others)

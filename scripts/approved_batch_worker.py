@@ -268,6 +268,56 @@ def history_snapshot(root, env, heads, photo_oids):
     return snapshots
 
 
+def verified_ack_source(env, package, *, archive, ledger, read=None):
+    """Prove the pinned transport commit has the acknowledged history as its parent."""
+    import copy
+    import hashlib
+    from issue_transport_lineage import ArchiveRevision, LedgerRevision, reuse_coordinates
+    from private_tree_read import read_complete_tree
+    pinned = env['BATCH_PRIVATE_REF']
+    path = env['BATCH_PRIVATE_PATH']
+    need(archive.commit == pinned, 'additional archive changes after transport')
+    if read is None:
+        def read(endpoint, limit):
+            request = urllib.request.Request('https://api.github.com/repos/reihlinstinct/parking-reports/'+endpoint,
+                headers={'Authorization':'Bearer '+env['BATCH_PRIVATE_CONTENTS_TOKEN'],
+                         'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+            with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+                return response.read(limit+1)
+    meta = read('git/commits/'+pinned, 65536)
+    need(len(meta)<=65536, 'transport commit metadata too large')
+    commit = json.loads(meta)
+    parents = commit.get('parents')
+    need(commit.get('sha')==pinned and isinstance(parents,list) and len(parents)==1,
+         'fixed transport must have one parent')
+    parent = parents[0].get('sha')
+    need(isinstance(parent,str) and re.fullmatch('[0-9a-f]{40}',parent), 'transport parent refused')
+    tree = read_complete_tree(lambda:read('git/trees/'+parent+'?recursive=1',8*1024*1024),
+                              bounded_history_tree)
+    entries = {}
+    for row in tree['tree']:
+        name = row['path']
+        need(isinstance(name,str) and name not in entries, 'archive parent tree path refused')
+        if row['type']=='tree': continue
+        need(re.fullmatch('[0-9a-f]{40}',row['sha']), 'archive parent object refused')
+        entries[name] = (row['mode'],row['type'],row['sha'],row.get('size',-1))
+    size = package.stat().st_size
+    object_hash = hashlib.sha1(f'blob {size}\0'.encode(),usedforsecurity=False)
+    ciphertext_hash = hashlib.sha256()
+    with package.open('rb') as f:
+        while chunk := f.read(65536):
+            object_hash.update(chunk);ciphertext_hash.update(chunk)
+    need(ciphertext_hash.hexdigest()==env['BATCH_APPROVED_OUTER_SHA256'], 'pinned ciphertext changed')
+    ledger_revision = LedgerRevision(ledger.commit)
+    # The v3 digest then compares the approved ledger revision to this exact live revision.
+    reuse_coordinates(approved_archive=ArchiveRevision(parent,(),entries),
+        approved_ledger=ledger_revision,live_archive=ArchiveRevision(pinned,(parent,),archive.entries),
+        live_ledger=ledger_revision,transport_path=path,pinned_blob_oid=object_hash.hexdigest())
+    approved_archive=copy.copy(archive)
+    approved_archive.commit, approved_archive.entries=parent, entries
+    return (approved_archive,ledger),path
+
+
 def private_trees(env):
     """Read both complete current trees. Caller compares exact path/object identities."""
     result=[]
@@ -489,7 +539,8 @@ def main():
                     result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
                         photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
                         token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
-                        current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done)
+                        current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done,
+                        reuse_source=lambda:verified_ack_source(env,root/'input.zip.enc',archive=snapshots[0],ledger=snapshots[1]))
                     need(result['outcome']=='complete','conscious issue warning acknowledgment required')
                 finally:
                     (root/'result.json.enc').write_bytes(encrypt_record({'reports':done},password))
