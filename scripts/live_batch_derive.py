@@ -252,6 +252,9 @@ def derive_manifest(m, files, directory, subjects, topic_policy):
             if 'sha256' in photo:
                 digest(photo['sha256']); need(photo['sha256'] == actual, 'photo digest mismatch')
             photos.append({'path': path, 'sha256': actual})
+        if not photos:
+            need(topic_policy[code].get('photoOptional') is True,
+                 'photo-less report requires a trusted photo-optional topic')
         need(type(lat) in (int, float) and type(lon) in (int, float) and -90 <= lat <= 90 and -180 <= lon <= 180 and -90 <= lat <= 90 and -180 <= lon <= 180 and math.isfinite(lat) and math.isfinite(lon), 'invalid coordinates')
         captured = raw.get('capturedAt')
         if captured is None:
