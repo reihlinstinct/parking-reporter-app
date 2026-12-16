@@ -77,6 +77,14 @@ class RuntimeTranslationTest {
                     }
                     "attempt_send" -> {
                         val result = state.outgoing(languages, QualificationPolicy { qualified })
+                        val expectedLanguageRefusal = when (case.getString("id")) {
+                            "unknown_language_never_inherits_ui" -> Refusal.UNKNOWN_LANGUAGE
+                            "mixed_language_requires_resolution" -> Refusal.UNSUPPORTED_LANGUAGE
+                            else -> null
+                        }
+                        if (expectedLanguageRefusal != null) {
+                            assertEquals(case.getString("id"), Outgoing.Blocked(expectedLanguageRefusal), result)
+                        }
                         outgoing = result
                         outgoingLabel = when (result) {
                             is Outgoing.Eligible -> if (result.transformed) "eligible_transformed" else "eligible_passthrough"
