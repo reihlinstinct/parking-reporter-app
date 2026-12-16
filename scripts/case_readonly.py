@@ -83,7 +83,7 @@ MAX_HISTORY_DAYS = 90
 # Upper bound: the GetContactCases API documents only the `from` lower bound, and
 # no upper-bound contract is verified, so none is sent. A response may therefore
 # hold records newer than the window (for example future-dated ones). They are
-# fetched in memory only; on_authorized_day drops everything after `day` locally
+# fetched in memory only; the exclusion loop drops records outside the day locally
 # before anything is staged, written or encrypted.
 
 def history_start(day, env=None):
@@ -123,12 +123,6 @@ def exclusion_reason(record, day, start=None):
         return None if (start or day) <= local <= day else 'outside_authorized_day'
     except (ValueError, OverflowError):
         return 'malformed_timestamp'
-
-def on_authorized_day(record, day, start=None):
-    # The established app history contract uses createdon. Unzoned provider
-    # timestamps have no proven zone. Keep only dates that agree under both
-    # UTC and Jerusalem interpretations; explicit offsets are converted.
-    return exclusion_reason(record, day, start) is None
 
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))

@@ -74,7 +74,7 @@ class ReadOnly(unittest.TestCase):
     def test_selected_day_filters_actual_aware_dates_not_old_constant(self):
         from datetime import date
         for stamp,expected in [('2026-11-25T10:00:00+02:00',True),('2026-11-25T08:00:00Z',True),('2026-11-23T10:00:00+02:00',False),('2026-11-24T21:59:59Z',False),('2026-11-24T22:00:00Z',True),('2026-11-25T22:00:00Z',False)]:
-            self.assertEqual(r.on_authorized_day(dict(createdon=stamp),date(2026,11,25)),expected,stamp)
+            self.assertEqual(r.exclusion_reason(dict(createdon=stamp),date(2026,11,25)) is None,expected,stamp)
     def test_reader_source_contains_no_fixed_calendar_date(self):
         source=Path(r.__file__).read_text()
         self.assertNotRegex(source,r'2026|Nov23|20261123')
