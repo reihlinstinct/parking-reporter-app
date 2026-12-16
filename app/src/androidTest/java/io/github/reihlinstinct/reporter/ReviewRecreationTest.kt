@@ -100,8 +100,9 @@ class ReviewRecreationTest {
                 val busy = compose.onAllNodesWithText(busyText).fetchSemanticsNodes().isNotEmpty()
                 val failed = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().isNotEmpty()
                 if (!busy || attempts >= 3) {
+                    val revision = runBlocking { db.reports().find(id)?.revision }
                     fail("draft save did not reach revision 8 after $attempts attempt(s): busyShown=$busy failedShown=$failed revision=" +
-                        runBlocking { db.reports().find(id)!!.revision })
+                        (revision?.toString() ?: "missing"))
                 }
             }
             compose.onNodeWithText(savedText).assertIsDisplayed()
