@@ -22,7 +22,7 @@ snapshot. Architecture and feature wording rechecked on 2026-11-16; the CI recei
   workflow exist. This is **not** automatic filing permission or production
   enrollment. Regular CI stages no live case and files nothing. A real case
   requires the documented approval, staging and duplicate/uncertain-outcome
-  safeguards. See [live E2E limits and gates](docs/LIVE_E2E.md). Separate manual
+  safeguards. The legacy live E2E lane was retired 2026-12-15. Separate manual
   encrypted-package single-case and one-run batch routes also exist, with
   distinct dispatch gates ([architecture](ARCHITECTURE.md#ci-and-external-effects));
   regular CI never dispatches them.
