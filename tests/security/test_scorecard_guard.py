@@ -300,8 +300,15 @@ class PublishingGrantTests(unittest.TestCase):
             mutated=re.sub(r'uses: (actions/checkout@[a-f0-9]{40})',r'uses: "\1"',mutated)
             with self.assertRaises(AssertionError): self.assert_checkouts_do_not_persist(mutated)
 
-    def test_exact_release_and_wiki_reasons(self):
-        for filename,job in [('release.yml','release'),('wiki-sync.yml','sync')]:
+    def test_exact_wiki_reason_and_read_only_release(self):
+        path = '.github/workflows/release.yml'
+        text = (ROOT/path).read_text()
+        self.assertFalse(any(e['path'] == path for e in self.baseline['findings']))
+        self.assertFalse(g.scan_text(path, text))
+        self.assertNotRegex(text, r'\b(?:git\s+(?:push|tag)|gh\s+release\s+create|RELEASE_PAT)\b')
+        self.assertNotIn('pull_request', text)
+        self.assert_checkouts_do_not_persist(text)
+        for filename,job in [('wiki-sync.yml','sync')]:
             path='.github/workflows/'+filename
             entries=[e for e in self.baseline['findings'] if e['path']==path]
             self.assertEqual(len(entries),1)
@@ -330,5 +337,41 @@ class PublishingGrantTests(unittest.TestCase):
             for changed in mutations:
                 with self.subTest(filename=filename,changed=changed):
                     self.assertTrue(g.evaluate(g.scan_text(path,changed),self.baseline)[0])
+
+class ReleasePreparationTests(unittest.TestCase):
+    def test_declines_an_already_advanced_version_before_writing(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        release_spec = importlib.util.spec_from_file_location(
+            "release_prepare", ROOT / "scripts/release.py"
+        )
+        release = importlib.util.module_from_spec(release_spec)
+        release_spec.loader.exec_module(release)
+        with tempfile.TemporaryDirectory() as d:
+            temp = Path(d)
+            gradle = temp / "build.gradle.kts"
+            changelog = temp / "CHANGELOG.md"
+            notes = temp / "notes.md"
+            gradle.write_text('versionName = "0.1.1"\nversionCode = 2\n')
+            changelog.write_text('## [Unreleased]\n')
+            env = {"RELEASE_NOTES_PATH": str(notes)}
+            with patch.multiple(release, GRADLE=gradle, CHANGELOG=changelog), \
+                    patch.object(release, "last_tag", return_value="v0.1.0"), \
+                    patch.object(release, "git", return_value="123456789abcdef\x00fix: synthetic test"), \
+                    patch.dict(release.os.environ, env, clear=True), \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(release.main(), 1)
+                self.assertFalse(notes.exists())
+                self.assertEqual(changelog.read_text(), '## [Unreleased]\n')
+                self.assertIn('versionCode = 2', gradle.read_text())
+                gradle.write_text('versionName = "0.1.0"\nversionCode = 1\n')
+                self.assertEqual(release.main(), 0)
+                self.assertIn('versionName = "0.1.1"', gradle.read_text())
+                self.assertIn('versionCode = 2', gradle.read_text())
+                self.assertIn('## [0.1.1]', changelog.read_text())
+                self.assertIn('synthetic test', notes.read_text())
+
 
 if __name__=='__main__':unittest.main()

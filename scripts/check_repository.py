@@ -73,12 +73,14 @@ def check() -> list[str]:
     release_workflow = ROOT / ".github" / "workflows" / "release.yml"
     if release_workflow.is_file():
         workflow_text = release_workflow.read_text(encoding="utf-8")
-        # Any explicit push of the tag by name satisfies this (origin or an
-        # authenticated URL remote); --follow-tags never does, since it skips
-        # lightweight tags.
-        explicit_tag_push = re.search(r'git push\s+\S+\s+"v\$\{NEW_VERSION\}"', workflow_text)
-        if not explicit_tag_push or "--follow-tags" in workflow_text:
-            errors.append("release.yml must push the release tag explicitly; --follow-tags skips lightweight tags")
+        if (
+            re.search(r"(?m)^\s*contents:\s*write\s*$", workflow_text)
+            or re.search(r"\b(?:git\s+(?:push|tag)|gh\s+release\s+create)\b", workflow_text)
+            or "RELEASE_PAT" in workflow_text
+            or "version.patch" not in workflow_text
+            or "source_commit=%s" not in workflow_text
+        ):
+            errors.append("release.yml must only prepare a pinned candidate; do not give it repository or release writes")
     readme = (ROOT / "README.md").read_text(encoding="utf-8") if (ROOT / "README.md").exists() else ""
     for milestone in range(7):
         if f"M{milestone}" not in readme:
