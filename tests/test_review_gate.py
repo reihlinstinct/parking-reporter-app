@@ -84,6 +84,30 @@ def run_update(client, first, second=None):
 
 
 class ReviewGateTest(unittest.TestCase):
+    def test_relaxed_native_review_requires_valid_revision_and_identity(self):
+        legitimate = review(commit_id='b' * 40, body='Substantive source findings, not an approval.')
+        self.assertTrue(gate.any_review_evaluate([legitimate], 'reihlinstinct')[0])
+        for revision in (None, '', 'deadbeef', 'x' * 40, 42):
+            with self.subTest(revision=revision):
+                self.assertFalse(gate.any_review_evaluate(
+                    [dict(legitimate, commit_id=revision)], 'reihlinstinct')[0])
+        for identity in (None, 0, True, '12'):
+            with self.subTest(identity=identity):
+                self.assertFalse(gate.any_review_evaluate(
+                    [dict(legitimate, id=identity)], 'reihlinstinct')[0])
+
+    def test_relaxed_native_review_cannot_count_after_later_dismissal(self):
+        original = review(commit_id='b' * 40)
+        dismissed = review(id=2, state='DISMISSED', commit_id=HEAD)
+        for rows in ([original, dismissed], [dismissed, original]):
+            self.assertFalse(gate.any_review_evaluate(rows, 'reihlinstinct')[0])
+        self.assertFalse(gate.any_review_evaluate(
+            [original, dict(dismissed, id=None)], 'reihlinstinct')[0])
+        fresh = review(id=3)
+        self.assertTrue(gate.any_review_evaluate([original, dismissed, fresh], 'reihlinstinct')[0])
+        unrelated = review(id=4, user={'login': 'reihl-tab', 'type': 'User'})
+        self.assertTrue(gate.any_review_evaluate([original, dismissed, unrelated], 'reihlinstinct')[0])
+
     def test_tab_exact_head_pass_keeps_all_rejections(self):
         tab = review(user={'login': 'reihl-tab', 'type': 'User'})
         self.assertTrue(evaluate(HEAD, [tab])[0])

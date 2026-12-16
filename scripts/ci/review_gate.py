@@ -338,20 +338,23 @@ def split_evaluate(head, reviews, author, comments, attestations, issues, repo, 
 
 
 def any_review_evaluate(reviews, author):
-    """Relaxed gate: it is enough that one qualifying review exists on the PR.
-
-    The review need not be on the current head and need not carry a PASS verdict.
-    It must still come from a trusted reviewer account that is not the PR author or a
-    bot, be a nonempty native review, not be dismissed, and not self-declare as
-    non-independent. split_evaluate stays available for the stricter exact-head mode.
-    """
-    for r in reviews:
-        user = r.get('user') or {}
-        if (user.get('login') in REVIEWERS and user.get('login') != author
-                and user.get('type') != 'Bot'
-                and r.get('state') in ('COMMENTED', 'CHANGES_REQUESTED', 'APPROVED')
-                and bool((r.get('body') or '').strip())
-                and not disclaims_independence(r.get('body'))):
+    """Verify one qualifying native review without making approval or head policy."""
+    dismissed = {}
+    ambiguous = set()
+    for review in reviews:
+        login = (review.get('user') or {}).get('login')
+        if login not in REVIEWERS or review.get('state') != 'DISMISSED':
+            continue
+        rid = review.get('id')
+        if type(rid) is not int or rid < 1:
+            ambiguous.add(login)
+        else:
+            dismissed[login] = max(dismissed.get(login, 0), rid)
+    for review in reviews:
+        login = (review.get('user') or {}).get('login')
+        rid = review.get('id')
+        if (type(rid) is int and rid > dismissed.get(login, 0)
+                and login not in ambiguous and eligible(review, author)):
             return True, True, 'A qualifying review exists (any head, any verdict)'
     return False, False, 'No qualifying review exists on this pull request'
 
