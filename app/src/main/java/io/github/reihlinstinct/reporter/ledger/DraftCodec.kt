@@ -13,6 +13,8 @@ object DraftCodec {
         put("originalTime", d.evidence.capturedAtIso); put("originalLat", d.evidence.latitude); put("originalLon", d.evidence.longitude)
         put("plateRequired", d.plateRequired); put("time", d.confirmedTime); put("lat", d.confirmedLatitude); put("lon", d.confirmedLongitude)
         put("plate", d.plate); put("address", d.address); put("subject", d.subject); put("text", d.exactHebrewText)
+        // Absent when unknown: legacy rows keep their exact shape and never inherit a language.
+        if (d.descriptionLanguage != null) put("descriptionLanguage", d.descriptionLanguage)
         if (d.plateClass != io.github.reihlinstinct.reporter.core.PlateClass.REGULAR) put("plateClass", d.plateClass.code)
         put("unresolved", JSONArray(d.unresolved.sorted()))
         // Draft-only unfinished lookup inputs. Never substitute for approved address.
@@ -33,7 +35,7 @@ object DraftCodec {
             confirmedTime = text("time"), confirmedLatitude = number("lat"), confirmedLongitude = number("lon"), plateRequired = if (j.has("plateRequired") && !j.isNull("plateRequired")) j.getBoolean("plateRequired") else null,
             plateClass = io.github.reihlinstinct.reporter.core.PlateClass.fromCode(text("plateClass")),
             pendingStreet = text("pendingStreet").orEmpty(), pendingHouse = text("pendingHouse").orEmpty(),
-            pendingCross = text("pendingCross").orEmpty(),
+            pendingCross = text("pendingCross").orEmpty(), descriptionLanguage = text("descriptionLanguage"),
             extraPhotos = if (j.has("photos") && !j.isNull("photos")) j.getJSONArray("photos").let { a ->
                 (0 until a.length()).map { i -> a.getJSONObject(i).let { x ->
                     fun xt(k: String): String? = if (x.has(k) && !x.isNull(k)) x.getString(k) else null
