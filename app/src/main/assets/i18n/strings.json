@@ -2013,6 +2013,22 @@
       "am": "አንድ ብቸኛ አድራሻ አልተገኘም ወይም የክልሉ ውሂብ አይገኝም። ግንኙነቱን፣ መንገዱን እና የቤቱን ቁጥር ያረጋግጡ። አካባቢ አይገምቱ።",
       "fr": "Aucune adresse unique n'a été trouvée, ou les données régionales sont indisponibles. Vérifiez la connexion, la rue et le numéro. Ne devinez pas un lieu."
     },
+    "review.location.lookup_unavailable": {
+      "he": "נתוני הכתובות לא זמינים במכשיר. אפשר לייבא או לרענן אותם בהגדרות. אין לנחש מיקום.",
+      "en": "Address data is not available on this device. Import or refresh it in Settings. Do not guess a location.",
+      "ar": "بيانات العناوين غير متاحة على هذا الجهاز. استوردها أو حدّثها من الإعدادات. لا تخمّن الموقع.",
+      "ru": "Данные адресов недоступны на этом устройстве. Импортируйте или обновите их в настройках. Не угадывайте местоположение.",
+      "am": "የአድራሻ ውሂብ በዚህ መሣሪያ ላይ አይገኝም። በቅንብሮች ያስመጡ ወይም ያድሱ። አካባቢ አይገምቱ።",
+      "fr": "Les données d'adresses ne sont pas disponibles sur cet appareil. Importez-les ou actualisez-les dans les Réglages. Ne devinez pas un lieu."
+    },
+    "review.location.lookup_no_match": {
+      "he": "לא נמצאה כתובת יחידה. בדוק את שם הרחוב ומספר הבית. אין לנחש מיקום.",
+      "en": "No unique address was found. Check the street name and house number. Do not guess a location.",
+      "ar": "لم يُعثر على عنوان فريد. تحقّق من اسم الشارع ورقم المنزل. لا تخمّن الموقع.",
+      "ru": "Однозначный адрес не найден. Проверьте название улицы и номер дома. Не угадывайте местоположение.",
+      "am": "አንድ ብቸኛ አድራሻ አልተገኘም። የመንገዱን ስም እና የቤቱን ቁጥር ያረጋግጡ። አካባቢ አይገምቱ።",
+      "fr": "Aucune adresse unique n'a été trouvée. Vérifiez le nom de la rue et le numéro. Ne devinez pas un lieu."
+    },
     "review.location.gps_button": {
       "he": "השתמש במיקום הנוכחי שלי",
       "en": "Use my current location",

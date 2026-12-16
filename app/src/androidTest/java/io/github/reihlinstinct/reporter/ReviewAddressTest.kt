@@ -43,6 +43,7 @@ class ReviewAddressTest {
         compose.onNodeWithText("רחוב בירושלים").performScrollTo().performTextReplacement("אגריפס")
         compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("12")
         compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("נתוני הכתובות לא זמינים במכשיר. אפשר לייבא או לרענן אותם בהגדרות. אין לנחש מיקום.").performScrollTo().assertIsDisplayed()
         val out = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "address-unavailable-disabled.png")
         out.outputStream().use { compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -66,7 +67,7 @@ class ReviewAddressTest {
                     topicSnapshot = syntheticCityTopics(), topicsAvailable = true) }
             }
         }
-        compose.onNodeWithText(labels.t("review.location.lookup_failed"))
+        compose.onNodeWithText(labels.t("review.location.lookup_unavailable"))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(labels.t("review.location.offline_note")).assertIsDisplayed()
         val out = File(context.filesDir, "french-regional-address-copy-synthetic.png")
@@ -85,6 +86,21 @@ class ReviewAddressTest {
         compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("12")
         compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().performClick()
         compose.waitForIdle()
+        compose.onNodeWithText("חפש כתובת מדויקת").assertIsNotEnabled()
+        compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("14")
+        compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun noMatchLookupShowsDistinctMessageAndDisablesUntilInputChanges() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null), confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
+            manualAddressLookup = { _, _ -> throw io.github.reihlinstinct.reporter.municipal.MunicipalInputException("synthetic no unique match") },
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText("רחוב בירושלים").performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("לא נמצאה כתובת יחידה. בדוק את שם הרחוב ומספר הבית. אין לנחש מיקום.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("חפש כתובת מדויקת").assertIsNotEnabled()
         compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("14")
         compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().assertIsEnabled()
