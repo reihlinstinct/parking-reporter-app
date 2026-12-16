@@ -441,11 +441,16 @@ class M1ShellTest {
             io.github.reihlinstinct.reporter.ui.SentReportDetailScreen(
                 io.github.reihlinstinct.reporter.ui.SentReportDetail(identifier, null, null, null), {})
         } }
-        compose.onNodeWithTag("history-copy-identifier").performScrollTo().performClick()
-        compose.onNodeWithText("מזהה הפנייה הועתק").performScrollTo().assertIsDisplayed()
-            .assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
-                androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
-                androidx.compose.ui.semantics.LiveRegionMode.Polite))
+        fun copyAndReadConfirmation(): Int {
+            compose.onNodeWithTag("history-copy-identifier").performScrollTo().performClick()
+            return compose.onNodeWithTag("history-copy-confirmation").performScrollTo().assertIsDisplayed()
+                .assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
+                    androidx.compose.ui.semantics.LiveRegionMode.Polite))
+                .fetchSemanticsNode().id
+        }
+        val firstConfirmation = copyAndReadConfirmation()
+        org.junit.Assert.assertNotEquals(firstConfirmation, copyAndReadConfirmation())
         screenshot("history-detail-copy-he.png")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)!!
