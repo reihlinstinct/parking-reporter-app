@@ -25,6 +25,12 @@ class AdmissionTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         validate(changed, self.now)
 
+    def test_valid_probe_sha_must_equal_running_commit(self):
+        # Two syntactically valid but different SHAs must refuse via the
+        # equality binding, not the format regex (secondary review, PR #1081).
+        with self.assertRaises(ValueError):
+            validate({**self.env, 'PROBE_SOURCE_SHA': 'b' * 40}, self.now)
+
     def test_expiry_is_future_and_bounded(self):
         for expiry in ['2026-11-25T04:00:00Z', '2026-11-25T03:59:59Z',
                        '2026-11-25T04:30:01Z', '2026-11-25T04:20:00+00:00',
