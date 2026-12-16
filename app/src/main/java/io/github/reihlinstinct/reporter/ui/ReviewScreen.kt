@@ -535,16 +535,17 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
             if (crossingLookup != null) {
                 OutlinedTextField(manualCross, { manualCross = it; crossingResult = null; manualGeneration++; manualError = false; manualNoMatch = false }, label = { Text(s.t("review.location.cross_street")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 if (manualCross.isNotBlank() && manualHouse.isBlank()) {
-                    Button(enabled = addressDataAvailable && !manualError && !manualBusy && manualStreet.isNotBlank(), onClick = {
+                    Button(enabled = addressDataAvailable && !manualError && !manualNoMatch && !manualBusy && manualStreet.isNotBlank(), onClick = {
                         val generation = manualGeneration
                         val a = manualStreet
                         val b = manualCross
-                        manualBusy = true; manualError = false; manualResult = null; crossingResult = null
+                        manualBusy = true; manualError = false; manualNoMatch = false; manualResult = null; crossingResult = null
                         scope.launch {
                             try {
                                 val result = withContext(Dispatchers.IO) { crossingLookup.invoke(a, b) }
                                 if (generation == manualGeneration) crossingResult = result
                             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (_: io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch) { if (generation == manualGeneration) manualNoMatch = true }
                             catch (_: Exception) { if (generation == manualGeneration) manualError = true }
                             finally { manualBusy = false }
                         }
@@ -578,14 +579,14 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                         val result = withContext(Dispatchers.IO) { manualAddressLookup!!.invoke(street, house) }
                         if (generation == manualGeneration) manualResult = result
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (_: io.github.reihlinstinct.reporter.municipal.MunicipalInputException) { if (generation == manualGeneration) manualNoMatch = true }
+                    catch (_: io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch) { if (generation == manualGeneration) manualNoMatch = true }
                     catch (_: Exception) { if (generation == manualGeneration) manualError = true }
                     finally { manualBusy = false }
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text(s.t("review.location.find_address")) }
-            if (!addressDataAvailable || manualAddressLookup == null) Text(s.t("review.location.lookup_unavailable"))
+            if (!addressDataAvailable) Text(s.t("review.location.lookup_unavailable"))
             else if (manualNoMatch) Text(s.t("review.location.lookup_no_match"))
-            else if (manualError) Text(s.t("review.location.lookup_failed"))
+            else if (manualError || (manualAddressLookup == null && crossingLookup == null)) Text(s.t("review.location.lookup_failed"))
             LaunchedEffect(addressDataAvailable) { if (addressDataAvailable) { manualError = false; manualNoMatch = false } }
             manualResult?.let { result ->
                 Text(reviewAddressSuggestionText(s, result.address))
