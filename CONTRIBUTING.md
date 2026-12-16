@@ -21,7 +21,7 @@
 ## Versioning
 
 - Semantic Versioning, derived from conventional commit subjects: `fix` bumps PATCH, `feat` bumps MINOR, a breaking change (`BREAKING CHANGE` or `!:`) bumps MAJOR.
-- Releases are automated and lightweight: `.github/workflows/release.yml` runs `scripts/release.py` only when the merged PR has the `release` label, once a day if a feat/fix/perf/revert/breaking commit landed since the last release, or on demand (workflow_dispatch). It bumps `versionName`/`versionCode`, adds the CHANGELOG.md entry, tags `v<version>` and creates the GitHub release with notes in Hebrew and English (commit subjects stay in English). Merges without the label do not release by themselves.
+- The release workflow prepares a version patch and notes on qualifying main events. Reuse or open one signed, reviewed release PR with the normal protected-main gates. Tagging and publication are a separate authorized step after the exact release commit lands; see [release preparation](docs/WRITE_GRANTS.md#release).
 - Every bug fix ships with a regression test.
 - The version is visible in the app (Settings screen).
 - No distribution outside this repository (APK, stores, municipality) without explicit owner approval.

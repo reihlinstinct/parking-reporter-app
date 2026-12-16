@@ -10,14 +10,6 @@
       "reason": "Manual signing-test job pushes one isolated signed empty branch; contents: write is now scoped to that job only, top level is contents: read (#73)."
     },
     {
-      "path": ".github/workflows/release.yml",
-      "rule": "job-write",
-      "scope": "release",
-      "evidence": "contents: write",
-      "issue": "https://github.com/reihlinstinct/parking-reporter-app/issues/71",
-      "reason": "Retained release-job contents: write; unused while RELEASE_PAT is set because pushes and release publication use that PAT. Narrowing is a separate owner-approved change. Top level remains contents: read; see docs/WRITE_GRANTS.md."
-    },
-    {
       "path": ".github/workflows/scorecard.yml",
       "rule": "job-write",
       "scope": "analysis",
