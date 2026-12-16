@@ -80,16 +80,17 @@ class ReviewRecreationTest {
             val busyText = strings.t("shell.status.busy")
             val failedText = strings.t("shell.status.draft_save_failed")
             val savedText = strings.t("shell.status.draft_saved")
+            val saveButtonText = strings.t("review.save_draft")
+            compose.onNodeWithText(savedText).assertDoesNotExist()
             // The app refuses a save while another ledger operation is in flight and says so ("busy"). That refusal is
             // by design, so a slow emulator must not turn it into a silent timeout: click again only when the busy
             // message is visible, and name the visible status when the save never lands (CI run 48016007712, API 30).
             var attempts = 0
             while (true) {
                 attempts++
-                compose.onNodeWithText("שמור טיוטה").performScrollTo().performClick()
-                // The ledger write completes before the saved confirmation is shown, so polling the
-                // visible status carries the same truth without a blocking main-thread DB read on
-                // every waitUntil poll (#1034).
+                compose.onNodeWithText(saveButtonText).performScrollTo().performClick()
+                // Wait for visible feedback without a blocking database read on each poll.
+                // Verify the exact persisted revision separately once the wait finishes (#1034).
                 val landed = try {
                     compose.waitUntil(15_000) { compose.onAllNodesWithText(savedText).fetchSemanticsNodes().isNotEmpty() }
                     true
@@ -106,6 +107,7 @@ class ReviewRecreationTest {
             compose.onNodeWithText(savedText).assertIsDisplayed()
             compose.waitForIdle()
             val saved = runBlocking { db.reports().find(id)!! }
+            assertEquals("the current edit persisted exactly once", 8L, saved.revision)
             assertEquals("רחוב סינתטי 42", DraftCodec.decode(saved.draftJson).address)
             assertEquals("originals/$id.jpg", saved.originalRelativePath)
             assertArrayEquals(originalBytes, original.readBytes())
