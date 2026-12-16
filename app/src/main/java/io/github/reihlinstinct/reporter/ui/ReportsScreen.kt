@@ -15,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
@@ -109,7 +112,9 @@ internal fun SentReportDetailScreen(detail: SentReportDetail, onBack: () -> Unit
                 clipboard.setPrimaryClip(clip)
                 copied = true
             }, modifier = Modifier.testTag("history-copy-identifier")) { Text(s.t("reports.detail.copy")) }
-            if (copied) Text(s.t("reports.detail.copied"), style = MaterialTheme.typography.bodySmall)
+            // Polite live region: TalkBack announces the confirmation without moving focus or reading the identifier.
+            if (copied) Text(s.t("reports.detail.copied"), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         row("reports.detail.sent", detail.sentOn, "detail-sent")
         row("reports.detail.category", detail.category, "detail-category")

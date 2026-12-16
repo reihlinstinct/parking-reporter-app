@@ -443,6 +443,9 @@ class M1ShellTest {
         } }
         compose.onNodeWithTag("history-copy-identifier").performScrollTo().performClick()
         compose.onNodeWithText("מזהה הפנייה הועתק").performScrollTo().assertIsDisplayed()
+            .assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
+                androidx.compose.ui.semantics.LiveRegionMode.Polite))
         screenshot("history-detail-copy-he.png")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)!!
