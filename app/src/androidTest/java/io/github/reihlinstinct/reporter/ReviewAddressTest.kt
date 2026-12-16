@@ -124,6 +124,35 @@ class ReviewAddressTest {
         compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsEnabled()
     }
 
+    @Test fun togglingAddressAvailabilityRetiresInFlightLookupFeedback() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        val available = androidx.compose.runtime.mutableStateOf(true)
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val didReturn = kotlinx.coroutines.CompletableDeferred<Unit>()
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
+            manualAddressLookup = { _, _ ->
+                started.complete(Unit)
+                finish.await()
+                didReturn.complete(Unit)
+                throw io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch("synthetic stale lookup")
+            }, addressDataAvailable = available.value, topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().performClick()
+        compose.waitUntil(10_000) { started.isCompleted }
+        compose.runOnIdle { available.value = false }
+        compose.onNodeWithText(addressLabel("lookup_unavailable")).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { available.value = true }
+        compose.onNodeWithText(addressLabel("find_address")).assertIsEnabled()
+        finish.complete(Unit)
+        compose.waitUntil(10_000) { didReturn.isCompleted }
+        compose.waitForIdle()
+        compose.onNodeWithText(addressLabel("lookup_no_match")).assertDoesNotExist()
+        compose.onNodeWithText(addressLabel("find_address")).assertIsEnabled()
+    }
+
     @Test fun productionUsesRegionalIndexAndFullFileRemainsTestOnly() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val production = instrumentation.targetContext.assets.list("")!!.toSet()

@@ -106,14 +106,20 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     var editing by remember(initial.evidence.stableId) { mutableStateOf(restored?.editing ?: false) }
     var manualStreet by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualStreet ?: initial.pendingStreet) }
     var manualHouse by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualHouse ?: initial.pendingHouse) }
-    var manualResult by remember(initial.evidence.stableId) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.ConfirmableAddress?>(restored?.manualResult) }
-    var manualBusy by remember { mutableStateOf(false) }
+    // Each observed availability transition gets different state cells. A coroutine
+    // captured before a transition may finish, but cannot update the active lookup UI.
+    val lookupEpoch = remember(initial.evidence.stableId, addressDataAvailable) { Any() }
+    val initialLookupEpoch = remember(initial.evidence.stableId) { lookupEpoch }
+    var manualResult by remember(lookupEpoch) {
+        mutableStateOf(restored?.manualResult?.takeIf { addressDataAvailable && lookupEpoch === initialLookupEpoch })
+    }
+    var manualBusy by remember(lookupEpoch) { mutableStateOf(false) }
     // Optional crossing street: with a street and no house number the lookup finds the nearest numbered address.
     var manualCross by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualCross ?: initial.pendingCross) }
-    var crossingResult by remember(initial.evidence.stableId) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.IntersectionAddress?>(null) }
-    var manualError by remember { mutableStateOf(false) }
+    var crossingResult by remember(lookupEpoch) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.IntersectionAddress?>(null) }
+    var manualError by remember(lookupEpoch) { mutableStateOf(false) }
     // Distinct from manualError: the lookup ran and the data answered, but no unique address matched.
-    var manualNoMatch by remember { mutableStateOf(false) }
+    var manualNoMatch by remember(lookupEpoch) { mutableStateOf(false) }
     // Tab review (#266): address warnings clear only when the field value
     // actually CHANGES from the value that carried the warning - a keystroke
     // that returns to the reviewed/suggested baseline is not a confirmation.
@@ -123,7 +129,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
             ReviewWarning.ADDRESS_NEEDS_CONFIRMATION.code,
             ReviewWarning.SUGGESTED_ADDRESS_NEEDS_CONFIRMATION.code)))
     }
-    var manualGeneration by remember { mutableIntStateOf(0) }
+    var manualGeneration by remember(lookupEpoch) { mutableIntStateOf(0) }
     var categoryMenu by remember { mutableStateOf(false) }
     var confirmExit by remember(initial.evidence.stableId) { mutableStateOf(restored?.confirmExit ?: false) }
     val savedManualStreet = remember(initial) { restoredNow()?.savedManualStreet ?: manualStreet }
@@ -587,7 +593,6 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
             if (!addressDataAvailable) Text(s.t("review.location.lookup_unavailable"))
             else if (manualNoMatch) Text(s.t("review.location.lookup_no_match"))
             else if (manualError || (manualAddressLookup == null && crossingLookup == null)) Text(s.t("review.location.lookup_failed"))
-            LaunchedEffect(addressDataAvailable) { if (addressDataAvailable) { manualError = false; manualNoMatch = false } }
             manualResult?.let { result ->
                 Text(reviewAddressSuggestionText(s, result.address))
                 Text(s.t("review.location.confirm_note"))
