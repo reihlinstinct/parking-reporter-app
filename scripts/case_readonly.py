@@ -28,7 +28,7 @@ class ReadFailure(ValueError):
         self.code = code if code in ERROR_CODES else 'INTERNAL'
         super().__init__(message)
 
-def safe_failure_code(error):
+def safe_failure_code(error, phase=None):
     """Never return exception text, URLs, payloads or arbitrary field names."""
     if isinstance(error, ReadFailure):
         return error.code if error.code in ERROR_CODES else 'INTERNAL'
@@ -36,10 +36,10 @@ def safe_failure_code(error):
         return 'HTTP_' + str(error.code) if type(error.code) is int and 300 <= error.code <= 599 else 'INTERNAL'
     if isinstance(error, json.JSONDecodeError): return 'INVALID_JSON'
     if isinstance(error, UnicodeError): return 'INVALID_ENCODING'
+    if phase == 'STAGING_WRITE' and isinstance(error, OSError): return 'LOCAL_IO'
     if isinstance(error, TimeoutError): return 'TIMEOUT'
     if isinstance(error, urllib.error.URLError): return 'TRANSPORT'
-    # Response-body read interruptions are transport faults, never local staging
-    # I/O. LOCAL_IO stays limited to staging operations on this device.
+    # Outside staging, recognized response-body I/O faults have fixed transport codes.
     if isinstance(error, (http.client.IncompleteRead, http.client.RemoteDisconnected,
                           ConnectionResetError, ConnectionAbortedError, BrokenPipeError,
                           ssl.SSLError)):
@@ -217,7 +217,7 @@ def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-
         emit('READ_ONLY_COMPLETE_PRIVATE_ARTIFACT')
         return 0
     except Exception as error:
-        emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error) + '_NO_CASE_WRITES')
+        emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error, current_phase) + '_NO_CASE_WRITES')
         return 1
 
 if __name__=='__main__':

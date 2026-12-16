@@ -275,6 +275,7 @@ class SafeDiagnostics(unittest.TestCase):
             self.assertEqual(r.safe_failure_code(error),code)
     def test_http_status_boundaries_and_non_int_codes(self):
         from urllib.error import HTTPError
+        # These are classifier allowlist edges, not HTTP protocol boundaries.
         for value,code in [(299,'INTERNAL'),(300,'HTTP_300'),(599,'HTTP_599'),(600,'INTERNAL'),
                            (None,'INTERNAL'),(500.0,'INTERNAL'),('500','INTERNAL'),(True,'INTERNAL')]:
             self.assertEqual(r.safe_failure_code(HTTPError('private',value,'private',{},None)),code,value)
@@ -287,6 +288,9 @@ class SafeDiagnostics(unittest.TestCase):
             self.assertEqual(r.safe_failure_code(error),'TRANSPORT',type(error))
         # Staging-side failures keep their own class.
         self.assertEqual(r.safe_failure_code(OSError('private')),'LOCAL_IO')
+        for error in (BrokenPipeError('private'), ConnectionAbortedError('private')):
+            self.assertEqual(r.safe_failure_code(error, 'STAGING_WRITE'), 'LOCAL_IO')
+            self.assertEqual(r.safe_failure_code(error, 'CASES_RESPONSE'), 'TRANSPORT')
 
 class SourceReview(unittest.TestCase):
     def test_exact_head_pass_only(self):
