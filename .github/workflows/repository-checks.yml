@@ -174,6 +174,8 @@ jobs:
         run: |
           /tmp/venv/bin/python -m unittest discover -s tests -p 'test_trial_submit_preflight.py' -v
           /tmp/venv/bin/python -m unittest discover -s tests -p 'test_vpn_submit.py' -v
+      - name: VPN login admission boundary tests (synthetic env, no network)
+        run: /tmp/venv/bin/python scripts/test_vpn_login_admission.py -v
       - name: Weekly matrix failure reporter regression (mock gh, no network)
         run: python3 -m unittest discover -s tests -p 'test_weekly_matrix_reporter.py' -v
       - name: Emulator snapshot cache key, provenance and benchmark tests (offline)
