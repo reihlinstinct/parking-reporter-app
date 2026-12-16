@@ -206,5 +206,7 @@ body and no path is printed. Check failures add counts and sanitized public chec
 
 The only state that is re-read is "no check failed, required checks present, some still queued or
 running". The entrypoints re-run the whole guard (main, branch, pins, expiry, checks) every 10 seconds
-for at most `SOURCE_PENDING_WAIT_SECONDS` (default 90, capped at 300, `0` disables). A failed check, a
+for at most `SOURCE_PENDING_WAIT_SECONDS` (default 90, capped at 180, `0` disables). The bounded wait
+applies only to unfinished check runs (`CHECKS_PENDING`). A pending explicit-source Independent review
+gate commit status is never waited on: the guard refuses it at once. A failed check, a
 missing check, a moved main or an expired approval refuses at once. The later pre-write guard never waits.

@@ -265,6 +265,16 @@ class SourceReview(unittest.TestCase):
         for response in [dict(total_count=0,statuses=[]),dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
             with self.assertRaises(ValueError):verify(env,lambda path,env:response,now=NOW)
         with self.assertRaises(ValueError):verify(dict(env,GITHUB_SHA='b'*40),lambda *x:self.fail('network before source binding'),now=NOW)
+    def test_readonly_guard_main_pins_exact_stop_line_and_exit(self):
+        import subprocess, sys
+        script=str(Path(r.__file__).resolve().parent/'case_readonly_source_guard.py')
+        env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG')}
+        refused=subprocess.run([sys.executable,script],env=env,capture_output=True,text=True,timeout=30)
+        # No source binding env: refuses before any network, exact fixed line on stderr, nothing on stdout.
+        self.assertEqual(refused.returncode,1)
+        self.assertEqual(refused.stdout,'')
+        self.assertEqual(refused.stderr.strip(),'READ_ONLY_SOURCE_REFUSED')
+
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
         sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
