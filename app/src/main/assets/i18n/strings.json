@@ -2021,6 +2021,14 @@
       "am": "የአድራሻ ውሂብ በዚህ መሣሪያ ላይ አይገኝም። በቅንብሮች ያስመጡ ወይም ያድሱ። አካባቢ አይገምቱ።",
       "fr": "Les données d'adresses ne sont pas disponibles sur cet appareil. Importez-les ou actualisez-les dans les Réglages. Ne devinez pas un lieu."
     },
+    "review.location.exact_lookup_unavailable": {
+      "he": "חיפוש לפי רחוב ומספר בית לא זמין. אפשר לחפש צומת.",
+      "en": "Search by street and house number is unavailable. You can search for a crossing.",
+      "ar": "البحث باسم الشارع ورقم المنزل غير متاح. يمكنك البحث عن تقاطع.",
+      "ru": "Поиск по улице и номеру дома недоступен. Можно найти перекрёсток.",
+      "am": "በመንገድ ስም እና በቤት ቁጥር መፈለግ አይቻልም። መገናኛ መንገድ መፈለግ ይችላሉ።",
+      "fr": "La recherche par rue et numéro est indisponible. Vous pouvez rechercher un carrefour."
+    },
     "review.location.lookup_no_match": {
       "he": "לא נמצאה כתובת יחידה. בדוק את שם הרחוב ומספר הבית. אין לנחש מיקום.",
       "en": "No unique address was found. Check the street name and house number. Do not guess a location.",

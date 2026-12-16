@@ -64,6 +64,20 @@ class ReviewAddressTest {
         compose.onNodeWithText(addressLabel("lookup_unavailable")).assertDoesNotExist()
     }
 
+    @Test fun crossingOnlyExplainsDisabledExactSearchWithoutBlockingCrossing() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {}, addressDataAvailable = true,
+            crossingLookup = { _, _ -> error("must not be called") },
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("cross_street")).performScrollTo().performTextReplacement("הדקל")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("exact_lookup_unavailable")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("lookup_unavailable")).assertDoesNotExist()
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsEnabled()
+    }
+
     @Test fun frenchRegionalLookupCopyIsVisibleWithoutInstalledOnlyClaims() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val catalog = io.github.reihlinstinct.reporter.i18n.AppCatalog.get(context)
@@ -124,7 +138,7 @@ class ReviewAddressTest {
         compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsEnabled()
     }
 
-    @Test fun togglingAddressAvailabilityRetiresInFlightLookupFeedback() {
+    @Test fun togglingAddressAvailabilityRetiresFeedbackWithoutReleasingInFlightLookup() {
         val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
             confirmedLatitude = null, confirmedLongitude = null)
         val available = androidx.compose.runtime.mutableStateOf(true)
@@ -137,7 +151,8 @@ class ReviewAddressTest {
                 finish.await()
                 didReturn.complete(Unit)
                 throw io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch("synthetic stale lookup")
-            }, addressDataAvailable = available.value, topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+            }, crossingLookup = { _, _ -> error("must not overlap the exact lookup") },
+            addressDataAvailable = available.value, topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
         compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
         compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
         compose.onNodeWithText(addressLabel("find_address")).performScrollTo().performClick()
@@ -145,12 +160,17 @@ class ReviewAddressTest {
         compose.runOnIdle { available.value = false }
         compose.onNodeWithText(addressLabel("lookup_unavailable")).performScrollTo().assertIsDisplayed()
         compose.runOnIdle { available.value = true }
-        compose.onNodeWithText(addressLabel("find_address")).assertIsEnabled()
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("cross_street")).performScrollTo().performTextReplacement("הדקל")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("")
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsNotEnabled()
         finish.complete(Unit)
         compose.waitUntil(10_000) { didReturn.isCompleted }
         compose.waitForIdle()
         compose.onNodeWithText(addressLabel("lookup_no_match")).assertDoesNotExist()
-        compose.onNodeWithText(addressLabel("find_address")).assertIsEnabled()
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsEnabled()
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsEnabled()
     }
 
     @Test fun productionUsesRegionalIndexAndFullFileRemainsTestOnly() {

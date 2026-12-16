@@ -113,7 +113,8 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     var manualResult by remember(lookupEpoch) {
         mutableStateOf(restored?.manualResult?.takeIf { addressDataAvailable && lookupEpoch === initialLookupEpoch })
     }
-    var manualBusy by remember(lookupEpoch) { mutableStateOf(false) }
+    // Readiness can retire results, but must not release a running lookup for this draft.
+    var manualBusy by remember(initial.evidence.stableId) { mutableStateOf(false) }
     // Optional crossing street: with a street and no house number the lookup finds the nearest numbered address.
     var manualCross by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualCross ?: initial.pendingCross) }
     var crossingResult by remember(lookupEpoch) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.IntersectionAddress?>(null) }
@@ -542,6 +543,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                 OutlinedTextField(manualCross, { manualCross = it; crossingResult = null; manualGeneration++; manualError = false; manualNoMatch = false }, label = { Text(s.t("review.location.cross_street")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 if (manualCross.isNotBlank() && manualHouse.isBlank()) {
                     Button(enabled = addressDataAvailable && !manualError && !manualNoMatch && !manualBusy && manualStreet.isNotBlank(), onClick = {
+                        if (manualBusy) return@Button
                         val generation = manualGeneration
                         val a = manualStreet
                         val b = manualCross
@@ -576,13 +578,15 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
             }
             Text(s.t("review.location.offline_note"), style = MaterialTheme.typography.bodySmall)
             Button(enabled = addressDataAvailable && !manualError && !manualNoMatch && !manualBusy && manualAddressLookup != null && manualStreet.isNotBlank() && manualHouse.isNotBlank(), onClick = {
+                val lookup = manualAddressLookup ?: return@Button
+                if (manualBusy) return@Button
                 val generation = manualGeneration
                 val street = manualStreet
                 val house = manualHouse
                 manualBusy = true; manualError = false; manualNoMatch = false; manualResult = null
                 scope.launch {
                     try {
-                        val result = withContext(Dispatchers.IO) { manualAddressLookup!!.invoke(street, house) }
+                        val result = withContext(Dispatchers.IO) { lookup(street, house) }
                         if (generation == manualGeneration) manualResult = result
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                     catch (_: io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch) { if (generation == manualGeneration) manualNoMatch = true }
@@ -593,6 +597,9 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
             if (!addressDataAvailable) Text(s.t("review.location.lookup_unavailable"))
             else if (manualNoMatch) Text(s.t("review.location.lookup_no_match"))
             else if (manualError || (manualAddressLookup == null && crossingLookup == null)) Text(s.t("review.location.lookup_failed"))
+            if (addressDataAvailable && manualAddressLookup == null && crossingLookup != null) {
+                Text(s.t("review.location.exact_lookup_unavailable"))
+            }
             manualResult?.let { result ->
                 Text(reviewAddressSuggestionText(s, result.address))
                 Text(s.t("review.location.confirm_note"))
