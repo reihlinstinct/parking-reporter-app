@@ -85,7 +85,7 @@ jobs:
         run: |
           [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test -s "$NOTES"
-          test "$(git diff --name-only)" = $'CHANGELOG.md\napp/build.gradle.kts'
+          test "$(git diff --name-only | LC_ALL=C sort | paste -sd' ' -)" = 'CHANGELOG.md app/build.gradle.kts'
           git diff --check
           target="$RUNNER_TEMP/release-candidate"
           mkdir "$target"
@@ -100,7 +100,7 @@ jobs:
           name: android-release-candidate-${{ steps.prepare.outputs.new_version }}
           path: ${{ runner.temp }}/release-candidate
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
 
   summary:
     permissions:

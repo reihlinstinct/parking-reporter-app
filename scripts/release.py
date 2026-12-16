@@ -40,6 +40,15 @@ def emit(name: str, value: str) -> None:
             handle.write(f"{name}={value}\n")
 
 
+def _is_prepared_ahead(current: str, published: str, changelog: str) -> bool:
+    """True only for a strictly newer plain version that already has its changelog entry."""
+    plain = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    if not plain.match(current) or not plain.match(published):
+        return False
+    as_tuple = lambda value: tuple(int(part) for part in value.split("."))
+    return as_tuple(current) > as_tuple(published) and f"## [{current}]" in changelog
+
+
 def main() -> int:
     tag = last_tag()
     if not tag:
@@ -52,7 +61,14 @@ def main() -> int:
     if not name_match or not code_match:
         print("app/build.gradle.kts missing versionName/versionCode", file=sys.stderr)
         return 1
-    if name_match.group(1) != tag.removeprefix("v"):
+    current, published = name_match.group(1), tag.removeprefix("v")
+    if current != published:
+        # A version bump merged through its own PR waits for its tag. That is
+        # an expected, harmless state: prepare nothing until the tag exists.
+        if _is_prepared_ahead(current, published, CHANGELOG.read_text(encoding="utf-8")):
+            print(f"Version {current} is already prepared on main and awaits tag v{current}; preparing nothing until it exists.")
+            emit("prepared", "false")
+            return 0
         print("Source version differs from its last published tag. Reconcile the existing version before preparing another.", file=sys.stderr)
         return 1
 
