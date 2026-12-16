@@ -406,16 +406,21 @@ def private_get(path, env, opener=None):
 def release_held_claim(env):
     """Lift exactly one held claim with an authenticated, create-only release marker.
 
-    The claim itself is never modified. No VPN, bridge or municipal request runs
-    on this route; reconciliation re-holds everything the release does not name.
+    The claim itself is never modified, whichever journal scope holds it. No VPN,
+    bridge or municipal request runs on this route; reconciliation re-holds
+    everything the release does not name.
     """
     identity = env['RELEASE_CLAIM_SHA256']
-    need(private_get('api-trials/' + identity + '.aesgcm', env), 'claim is not held')
-    need(not private_get('api-trials/' + identity + '.release.aesgcm', env), 'claim already released')
+    trials = private_get('api-trials/' + identity + '.aesgcm', env)
+    issues = private_get('api-issues/' + identity + '.aesgcm', env)
+    need(trials or issues, 'claim is not held')
+    need(not (trials and issues), 'held claim scope ambiguous')
+    scope = 'api-trials' if trials else 'api-issues'
+    need(not private_get(scope + '/' + identity + '.release.aesgcm', env), 'claim already released')
     record = dict(schemaVersion=1, kind='claim-release', claimSha256=identity,
                   runId=env['GITHUB_RUN_ID'])
     PrivateTrialRelease(identity, env['BATCH_PRIVATE_CONTENTS_TOKEN'],
-                        env['TRIAL_DATA_KEY'].encode()).save(record)
+                        env['TRIAL_DATA_KEY'].encode(), scope=scope).save(record)
 
 
 def main():

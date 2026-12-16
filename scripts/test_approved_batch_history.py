@@ -73,6 +73,35 @@ class HistoryTest(unittest.TestCase):
 
 
     @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_issue_scope_releases_are_scoped_and_never_indexed(self):
+        from approved_batch_history import collect_releases, release_identity
+        identity = 'd' * 64
+        release = dict(schemaVersion=1, kind='claim-release', claimSha256=identity, runId='synthetic-run')
+        self.write('api-issues/' + identity + '.release.aesgcm', encrypt_record(release, self.password))
+        # The legacy reconcile never treats the scoped marker as a claim or document.
+        self.assertGreater(self.scan()['checkedObjects'], 0)
+        snap = Snapshot(self.root, self.git('rev-parse', 'HEAD'))
+        self.assertEqual(collect_releases([snap, snap], self.password, prefix='api-issues/'), {identity})
+        self.assertEqual(collect_releases([snap, snap], self.password), set())
+        self.assertIsNone(release_identity('api-issues/' + identity + '.release.aesgcm'))
+        self.assertEqual(release_identity('api-issues/' + identity + '.release.aesgcm', prefix='api-issues/'), identity)
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_malformed_issue_scope_release_fails_closed(self):
+        from approved_batch_history import collect_releases
+        identity = 'd' * 64
+        good = dict(schemaVersion=1, kind='claim-release', claimSha256=identity, runId='synthetic-run')
+        for raw in (b'corrupt',
+                    encrypt_record(dict(good, kind='claim-hold'), self.password),
+                    encrypt_record(dict(good, claimSha256='e' * 64), self.password),
+                    encrypt_record(dict(good, extra=1), self.password)):
+            self.write('api-issues/' + identity + '.release.aesgcm', raw)
+            self.git('add', '.'); self.git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'synthetic')
+            snap = Snapshot(self.root, self.git('rev-parse', 'HEAD'))
+            with self.assertRaises(ValueError):
+                collect_releases([snap, snap], self.password, prefix='api-issues/')
+
     def test_released_claim_lifts_exactly_its_own_hold(self):
         identity=self.trials[0]['originalSha256']
         release=dict(schemaVersion=1,kind='claim-release',claimSha256=identity,runId='synthetic-run')

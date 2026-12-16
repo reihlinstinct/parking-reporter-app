@@ -180,6 +180,31 @@ class WorkerTest(unittest.TestCase):
         self.assertIn('path: /tmp/approved-case-batch-evidence.tgz.enc',upload)
         self.assertNotIn('path: /tmp/approved-case-batch\n',upload)
 
+    def test_release_held_claim_writes_marker_in_the_holding_scope(self):
+        env=dict(RELEASE_CLAIM_SHA256='f'*64,GITHUB_RUN_ID='synthetic-run',
+                 BATCH_PRIVATE_CONTENTS_TOKEN='synthetic-token',TRIAL_DATA_KEY='synthetic-key-at-least16')
+        def run(existing):
+            reads=[];saved=[]
+            def get(path,e):reads.append(path);return path in existing
+            class Release:
+                def __init__(self,identity,token,password,opener=None,scope='api-trials'):
+                    saved.append(dict(identity=identity,scope=scope))
+                def save(self,record):saved.append(record)
+            with patch.object(w,'private_get',side_effect=get),patch.object(w,'PrivateTrialRelease',Release):
+                w.release_held_claim(env)
+            return reads,saved
+        reads,saved=run({'api-issues/'+'f'*64+'.aesgcm'})
+        self.assertEqual(saved[0],dict(identity='f'*64,scope='api-issues'))
+        self.assertEqual(saved[1],dict(schemaVersion=1,kind='claim-release',claimSha256='f'*64,runId='synthetic-run'))
+        self.assertIn('api-issues/'+'f'*64+'.release.aesgcm',reads)
+        reads,saved=run({'api-trials/'+'f'*64+'.aesgcm'})
+        self.assertEqual(saved[0],dict(identity='f'*64,scope='api-trials'))
+        for existing in (set(),
+                         {'api-issues/'+'f'*64+'.aesgcm','api-issues/'+'f'*64+'.release.aesgcm'},
+                         {'api-trials/'+'f'*64+'.aesgcm','api-trials/'+'f'*64+'.release.aesgcm'},
+                         {'api-trials/'+'f'*64+'.aesgcm','api-issues/'+'f'*64+'.aesgcm'}):
+            with self.subTest(existing=existing),self.assertRaises(ValueError):run(existing)
+
     def test_release_confirm_uses_release_guard_in_submit_path(self):
         env={'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1','BATCH_CONFIRM':w.RELEASE_CONFIRM}
         with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,env,clear=True), \

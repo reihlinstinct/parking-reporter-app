@@ -254,6 +254,28 @@ class TrialTest(unittest.TestCase):
             self.assertEqual(1, enc.call_count)
         self.assertTrue(refused.poisoned)
 
+    def test_release_scopes_to_issue_journal_only_when_named(self):
+        from supervised_api_trial import PrivateTrialRelease
+        requests = []
+        class Opener:
+            def open(self, request, timeout):
+                requests.append(request)
+                content = base64.b64decode(json.loads(request.data)['content'])
+                sha = hashlib.sha1(b'blob ' + str(len(content)).encode() + b'\x00' + content).hexdigest()
+                return io.BytesIO(json.dumps(dict(content=dict(sha=sha))).encode())
+        record = dict(schemaVersion=1, kind='claim-release', claimSha256='a' * 64, runId='synthetic-run')
+        with patch.object(trial, 'encrypt_record', side_effect=[b'release-bytes']):
+            PrivateTrialRelease('a' * 64, 'synthetic-token', b'synthetic-key-at-least16', Opener(),
+                                scope='api-issues').save(record)
+        self.assertEqual(1, len(requests))
+        self.assertTrue(requests[0].full_url.endswith('/api-issues/' + 'a' * 64 + '.release.aesgcm'))
+        class Never:
+            def open(self, *args, **kwargs):
+                raise AssertionError('invalid release scope must not reach a transport')
+        for bad in ('api-trial', '', 'api-issues/', 'api-issues/x'):
+            with self.assertRaises(ValueError):
+                PrivateTrialRelease('a' * 64, 'synthetic-token', b'synthetic-key-at-least16', Never(), scope=bad)
+
     def test_activation_refuses_wrong_package_expiry_and_coordinate_envelope(self):
         from datetime import datetime, timezone
         config = json.loads((Path(trial.__file__).parent / 'supervised_trial_activation.json').read_text())

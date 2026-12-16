@@ -6,7 +6,7 @@ Unrecognized aliases refuse. Caller still verifies both live refs and fences wri
 import hashlib
 import json
 from pathlib import PurePosixPath
-from approved_batch_history import decrypt_claim, PHOTOS, SCOPES, MAX_TOTAL
+from approved_batch_history import decrypt_claim, collect_releases, release_identity, PHOTOS, SCOPES, MAX_TOTAL
 from audit_legacy_history import Snapshot
 from live_batch_input import need, no_duplicates
 from issue_claim_history import inspect
@@ -26,6 +26,9 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
     need('ledger.json' in snapshots[1].entries, 'legacy ledger missing')
     need(type(allow_unclaimed) is bool, 'fresh evidence mode refused')
     stable_held=False
+    # Authenticated owner releases in this journal scope lift only the named claim's
+    # hold; the claim record stays untouched and remains evidence. Fail closed otherwise.
+    released=collect_releases(snapshots, password, prefix='api-issues/')
     wanted={original_sha,outgoing_sha};rows=[];total=0;claim_results=[];relevant=[];authenticated=[];sibling_claims=[];streetlight_claims=[]
     need(set(photo_oids)==wanted and all(isinstance(x,str) and len(x)==40 and
          all(c in '0123456789abcdef' for c in x) for x in photo_oids.values()),
@@ -37,6 +40,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                  isinstance(ledger.get('photos'),dict),'legacy ledger schema unavailable')
     for index,snapshot in enumerate(snapshots):
         for path,(mode,kind,oid,size) in sorted(snapshot.entries.items()):
+            if release_identity(path, prefix='api-issues/') is not None:
+                continue  # Validated in collect_releases; never indexed as evidence.
             scope=path.startswith(SCOPES)
             claim=path.startswith('api-trials/') and path.endswith('.aesgcm')
             issue=path.startswith('api-issues/') and path.endswith('.aesgcm')
@@ -73,13 +78,14 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                 expected=bind(record['manifest'],key_id=key_id,seed=seed,kind=binding.get('kind'),
                               stable_issue_id=binding.get('stableIssueId'))
                 need(all(binding.get(k)==v for k,v in expected.items()),'historical issue binding mismatch')
-                if stable_issue_id is not None and binding.get('kind') == 'nonvehicle' and binding.get('stableIssueId') == stable_issue_id:
+                released_claim = PurePosixPath(path).stem in released
+                if not released_claim and stable_issue_id is not None and binding.get('kind') == 'nonvehicle' and binding.get('stableIssueId') == stable_issue_id:
                     stable_held=True
                 same_original=any(x['sha256']==original_sha for x in record['manifest']['originals'])
                 need(not hit or same_original,'authenticated original claim missing: unmatched issue evidence alias')
                 if same_original:
                     authenticated.append(record)
-                    claim_results.append(dict(sameIssueHeld=PurePosixPath(path).stem==current_identity))
+                    claim_results.append(dict(sameIssueHeld=(not released_claim) and PurePosixPath(path).stem==current_identity))
                 # Different verified issue: evidence-only reuse. The immutable snapshot digest
                 # still binds the full encrypted object, including any uncertain state.
                 continue

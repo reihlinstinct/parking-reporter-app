@@ -34,25 +34,26 @@ RELEASE_SUFFIX = '.release.aesgcm'
 RELEASE_KEYS = {'schemaVersion', 'kind', 'claimSha256', 'runId'}
 
 
-def release_identity(path):
-    """The claim identity a release path names, or None for non-release paths."""
-    if path.startswith('api-trials/') and path.endswith(RELEASE_SUFFIX):
-        return path[len('api-trials/'):-len(RELEASE_SUFFIX)]
+def release_identity(path, prefix='api-trials/'):
+    """The claim identity a release path names in the given journal scope, or None."""
+    if path.startswith(prefix) and path.endswith(RELEASE_SUFFIX):
+        return path[len(prefix):-len(RELEASE_SUFFIX)]
     return None
 
 
-def collect_releases(snapshots, password):
+def collect_releases(snapshots, password, prefix='api-trials/'):
     """Valid owner release records lift exactly their own claim's hold.
 
-    A release is an authenticated encrypted marker at api-trials/<sha>.release.aesgcm
+    A release is an authenticated encrypted marker at <prefix>/<sha>.release.aesgcm
     naming that same claim identity. Malformed or mismatched releases fail closed.
     Release contents are never alias-indexed: the record names the released claim,
-    so indexing it would re-hold the identity it lifts.
+    so indexing it would re-hold the identity it lifts. Each journal scope is
+    collected separately; a release in one scope never lifts the other scope.
     """
     released = set()
     for snapshot in snapshots:
         for path, (mode, kind, oid, size) in snapshot.entries.items():
-            identity = release_identity(path)
+            identity = release_identity(path, prefix)
             if identity is None:
                 continue
             need(HEX.fullmatch(identity), 'private release identity refused')

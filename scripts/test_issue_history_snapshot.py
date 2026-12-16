@@ -30,6 +30,38 @@ class SnapshotTests(unittest.TestCase):
    for extra in ({},dict(allow_unclaimed=True)):
     with self.assertRaisesRegex(ValueError,'authenticated original claim missing: unmatched issue evidence alias'):
      scan([snap,snap],out,out,'f'*64,pw,**dict(args,photo_oids={out:'b'*40},**extra))
+ def test_owner_release_lifts_only_named_issue_hold_and_keeps_evidence(self):
+  from bound_issue_input import bind
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);subprocess.run(['git','init','-q',str(root)],check=True)
+   m=fixture(count=1,category='1280')[0];sha=m['originals'][0]['sha256'];out=m['report']['photos'][0]['sha256']
+   seed=bytes(range(32));pw=b'synthetic-password';args=dict(key_id='synthetic',seed=seed,photo_oids={sha:'a'*40,out:'b'*40})
+   b=bind(m,key_id='synthetic',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-prior')
+   journal=dict(schemaVersion=3,noReplay=True,issue=dict(b,keyId='synthetic',stableIssueId='synthetic-prior'),record=dict(schemaVersion=1,noReplay=True,manifest=m,state='creating'))
+   (root/'api-issues').mkdir();(root/'api-issues'/(b['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(journal,pw))
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   def snap_now():
+    subprocess.run(['git','-C',str(root),'add','.'],check=True)
+    subprocess.run(['git','-C',str(root),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','synthetic'],check=True)
+    return Snapshot(root,subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip())
+   held=snap_now()
+   self.assertTrue(scan([held,held],sha,out,b['issueIdentity'],pw,**args)['sameIssueHeld'])
+   other=dict(schemaVersion=1,kind='claim-release',claimSha256='e'*64,runId='synthetic-run')
+   (root/'api-issues'/('e'*64+'.release.aesgcm')).write_bytes(encrypt_record(other,pw))
+   still_held=snap_now()
+   self.assertTrue(scan([still_held,still_held],sha,out,b['issueIdentity'],pw,**args)['sameIssueHeld'])
+   release=dict(schemaVersion=1,kind='claim-release',claimSha256=b['issueIdentity'],runId='synthetic-run')
+   (root/'api-issues'/(b['issueIdentity']+'.release.aesgcm')).write_bytes(encrypt_record(release,pw))
+   lifted=snap_now()
+   result=scan([lifted,lifted],sha,out,b['issueIdentity'],pw,**args)
+   self.assertFalse(result['sameIssueHeld'])
+   self.assertTrue(result['reused'])
+   for raw in (b'corrupt',encrypt_record(dict(release,kind='claim-hold'),pw),
+               encrypt_record(dict(release,claimSha256='e'*64),pw)):
+    (root/'api-issues'/(b['issueIdentity']+'.release.aesgcm')).write_bytes(raw)
+    bad=snap_now()
+    with self.assertRaises(ValueError):scan([bad,bad],sha,out,b['issueIdentity'],pw,**args)
+
  def test_complete_pair_and_unknown_alias_refuses(self):
   with tempfile.TemporaryDirectory() as root:
    root=Path(root);subprocess.run(['git','init','-q',str(root)],check=True)

@@ -86,12 +86,13 @@ class PrivateTrialRelease:
     """
     KEYS = {'schemaVersion', 'kind', 'claimSha256', 'runId'}
 
-    def __init__(self, claim_sha256, token, password, opener=None):
+    def __init__(self, claim_sha256, token, password, opener=None, scope='api-trials'):
         need(re.fullmatch('[0-9a-f]{64}', claim_sha256 or ''), 'invalid claim identity')
+        need(scope in {'api-trials', 'api-issues'}, 'claim release scope refused')
         need(isinstance(token, str) and bool(token.strip()), 'trial private credential unavailable')
         self.claim = claim_sha256
         self.url = ('https://api.github.com/repos/' + FIXED_REPOSITORY +
-                    '/contents/api-trials/' + claim_sha256 + '.release.aesgcm')
+                    '/contents/' + scope + '/' + claim_sha256 + '.release.aesgcm')
         self.token, self.password, self.done, self.poisoned = token, password, False, False
         self.opener = opener or urllib.request.build_opener(NoRedirect())
 
