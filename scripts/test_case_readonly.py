@@ -273,7 +273,7 @@ class SourceReview(unittest.TestCase):
         # No source binding env: refuses before any network, exact fixed line on stderr, nothing on stdout.
         self.assertEqual(refused.returncode,1)
         self.assertEqual(refused.stdout,'')
-        self.assertEqual(refused.stderr.strip(),'READ_ONLY_SOURCE_REFUSED')
+        self.assertEqual(refused.stderr,'READ_ONLY_SOURCE_REFUSED\n')
 
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
