@@ -545,7 +545,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                                 val result = withContext(Dispatchers.IO) { crossingLookup.invoke(a, b) }
                                 if (generation == manualGeneration) crossingResult = result
                             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                            catch (_: io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch) { if (generation == manualGeneration) manualNoMatch = true }
+                            // Crossing failures must not show street/house-specific no-match guidance.
                             catch (_: Exception) { if (generation == manualGeneration) manualError = true }
                             finally { manualBusy = false }
                         }

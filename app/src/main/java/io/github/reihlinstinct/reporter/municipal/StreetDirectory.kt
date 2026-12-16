@@ -76,7 +76,7 @@ class StreetDirectory private constructor(
         val codeA = aliases[normalize(streetA)]?.singleOrNull()
         val codeB = aliases[normalize(streetB)]?.singleOrNull()
         if (codeA == null || codeB == null || codeA == codeB) {
-            throw AddressLookupNoMatch("Street name has no unique municipal match. Use the exact Hebrew street names.")
+            throw MunicipalInputException("Street name has no unique municipal match. Use the exact Hebrew street names.")
         }
         val pointsA = points.filter { it.code == codeA }
         val pointsB = points.filter { it.code == codeB }
@@ -85,11 +85,11 @@ class StreetDirectory private constructor(
             if (hypot(a.x - b.x, a.y - b.y) <= INTERSECTION_PAIR_MAX_M) near.add(a to b)
         }
         val best = near.minByOrNull { (a, b) -> hypot(a.x - b.x, a.y - b.y) }
-            ?: throw AddressLookupNoMatch("These streets do not meet in the address data. Check the street names.")
+            ?: throw MunicipalInputException("These streets do not meet in the address data. Check the street names.")
         fun mid(pair: Pair<Point, Point>) = (pair.first.x + pair.second.x) / 2 to (pair.first.y + pair.second.y) / 2
         val (mx, my) = mid(best)
         if (near.any { val (x, y) = mid(it); hypot(x - mx, y - my) > INTERSECTION_SINGLE_AREA_M }) {
-            throw AddressLookupNoMatch("These streets meet in more than one place. Confirm an exact address.")
+            throw MunicipalInputException("These streets meet in more than one place. Confirm an exact address.")
         }
         // The midpoint is equally far from both points of the closest pair, so no other address is nearer;
         // pick between the two deterministically (lower street code) so the order of the names never matters.
