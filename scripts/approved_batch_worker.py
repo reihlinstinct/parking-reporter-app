@@ -24,6 +24,9 @@ from approved_case_batch import run
 from supervised_api_trial import MAX_RECORD, PrivateTrialClaim, PrivateTrialRelease, encrypt_record, take_bridge_identity
 
 
+RECOVERY_CONFIRM = 'RECOVER_RECONCILED_ISSUE_ONCE'
+
+
 def pin_inputs(env, now=None):
     now = now or datetime.now(timezone.utc)
     need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
@@ -33,8 +36,12 @@ def pin_inputs(env, now=None):
     filing_ref_tail(env)
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
-    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE'} and
+    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE', RECOVERY_CONFIRM} and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'batch approval or fence refused')
+    if env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM:
+        need(re.fullmatch('[0-9a-f]{64}', env.get('APPROVED_HELD_ISSUE_RECOVERY_PIN', '')) and
+             env['APPROVED_HELD_ISSUE_RECOVERY_PIN'] == env.get('BATCH_APPROVED_OUTER_SHA256') and
+             not env.get('RELEASE_CLAIM_SHA256'), 'exact held issue recovery package not activated')
     need(re.fullmatch('[0-9a-f]{40}', env.get('GITHUB_SHA', '')), 'batch source SHA refused')
     expiry = datetime.fromisoformat(env.get('SUBMISSION_EXPIRES_AT', ''))
     need(expiry.utcoffset() is not None and 0 < (expiry-now).total_seconds() <= 21600,
@@ -235,7 +242,7 @@ def history_snapshot(root, env, heads, photo_oids):
     from issue_history_snapshot import contains
     from pathlib import PurePosixPath
     from live_batch_input import no_duplicates
-    if env.get('BATCH_CONFIRM') != 'FILE_APPROVED_ISSUE_BATCH_ONCE' or not photo_oids: return snapshots
+    if env.get('BATCH_CONFIRM') not in {'FILE_APPROVED_ISSUE_BATCH_ONCE', RECOVERY_CONFIRM} or not photo_oids: return snapshots
     folders = set()
     for index, snapshot in enumerate(snapshots):
         for path, (_, _, oid, _) in snapshot.entries.items():
@@ -462,12 +469,17 @@ def main():
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         phase = 'PACKAGE'
         stage_name = 'validate'
-        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE'
+        recovering = env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM
+        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE' or recovering
         general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
         if issue:
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
-            manifests,outgoing,trials,photo_oids,issue_approvals=validate_issue_package(root/'input.zip')
+            package=validate_issue_package(root/'input.zip', recovery=True) if recovering else validate_issue_package(root/'input.zip')
+            manifests,outgoing,trials,photo_oids,issue_approvals=package[:5]
+            if recovering:
+                from held_issue_recovery import verify_old_run
+                verify_old_run(package[5], lambda path: github_read(path, env), env['GITHUB_RUN_ID'])
             stage_issue_photos(root,manifests,outgoing)
         elif general:
             # General route: any known numeric category, one or more photos per case.
@@ -536,11 +548,19 @@ def main():
                 from ci_issue_batch import execute as execute_issues
                 done=[]
                 try:
-                    result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
-                        photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
-                        token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
-                        current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done,
-                        reuse_source=lambda:verified_ack_source(env,root/'input.zip.enc',archive=snapshots[0],ledger=snapshots[1]))
+                    if recovering:
+                        from held_issue_recovery import execute as recover_issue
+                        done.append(recover_issue(manifests[0], issue_approvals[0], package[5], snapshots=snapshots,
+                            photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
+                            token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
+                            current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID']))
+                        result=dict(outcome='complete')
+                    else:
+                        result=execute_issues(manifests,issue_approvals,snapshots=snapshots,
+                            photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
+                            token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
+                            current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done,
+                                reuse_source=lambda:verified_ack_source(env,root/'input.zip.enc',archive=snapshots[0],ledger=snapshots[1]))
                     need(result['outcome']=='complete','conscious issue warning acknowledgment required')
                 finally:
                     (root/'result.json.enc').write_bytes(encrypt_record({'reports':done},password))
