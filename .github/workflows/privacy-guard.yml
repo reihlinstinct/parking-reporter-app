@@ -25,20 +25,61 @@ jobs:
         with:
           checkout-root: ${{ github.workspace }}
         continue-on-error: true
-      - name: Report findings
+      - name: Validate scan and report counts
         if: always()
         env:
           GUARD_OUTCOME: ${{ steps.guard.outcome }}
           GUARD_RESULT: ${{ steps.guard.outputs.result }}
         run: |
-          {
-            echo '## Privacy guard (advisory)'
-            echo
-            echo "Scan outcome: $GUARD_OUTCOME"
-            echo
-            echo '```json'
-            echo "$GUARD_RESULT"
-            echo '```'
-            echo
-            echo 'Advisory mode: findings are reported, not enforced. Counts only - no finding values or paths, by design.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import json
+          import os
+
+          count_keys = ('email', 'phone', 'id', 'secret', 'sensitive_filename')
+          result_keys = {'schema_version', 'status', 'counts', 'text_files', 'binary_files_unscanned'}
+
+          def unique_object(pairs):
+              result = dict(pairs)
+              if len(result) != len(pairs):
+                  raise ValueError()
+              return result
+
+          def validated_counts(raw, outcome):
+              if not raw or len(raw) > 2048:
+                  raise ValueError()
+              result = json.loads(raw, object_pairs_hook=unique_object)
+              if not isinstance(result, dict) or set(result) != result_keys:
+                  raise ValueError()
+              if type(result['schema_version']) is not int or result['schema_version'] != 1:
+                  raise ValueError()
+              counts = result['counts']
+              if not isinstance(counts, dict) or set(counts) != set(count_keys):
+                  raise ValueError()
+              text = result['text_files']
+              opaque = result['binary_files_unscanned']
+              if not all(type(n) is int and 0 <= n <= 20000 for n in (*counts.values(), text, opaque)):
+                  raise ValueError()
+              if text + opaque > 20000:
+                  raise ValueError()
+              expected = ('failure', 'findings') if any(counts.values()) else ('success', 'pass')
+              if (outcome, result['status']) != expected:
+                  raise ValueError()
+              return tuple(counts[key] for key in count_keys), text, opaque
+
+          failure = 'Privacy guard did not produce a usable scan result.'
+          try:
+              counts, text, opaque = validated_counts(os.environ.get('GUARD_RESULT'), os.environ.get('GUARD_OUTCOME'))
+          except (ValueError, RecursionError):
+              lines = [failure]
+              usable = False
+          else:
+              labels = ('Email', 'Phone', 'ID', 'Secret', 'Sensitive filename')
+              lines = [f'- {label}: {count}' for label, count in zip(labels, counts)]
+              lines += [f'- Text files scanned: {text}', f'- Binary files unscanned: {opaque}',
+                        '', 'Findings are advisory.']
+              usable = True
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('## Privacy guard (advisory)\n\n' + '\n'.join(lines) + '\n')
+          if not usable:
+              raise SystemExit(failure)
+          PY
