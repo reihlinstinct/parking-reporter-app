@@ -1,14 +1,16 @@
 package io.github.reihlinstinct.reporter.ledger
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -25,6 +27,12 @@ class PhotoClaimLedgerTest {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), ReportDatabase::class.java).build()
     }
     @After fun close() { db.close() }
+
+    /** Room's own migration qualification: old-version databases are created from the
+     * compiler-exported schemas and the migrated schema is validated by Room against
+     * the compiler-exported v3 schema. No hand-written identity hash appears here. */
+    @get:Rule val migrationHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(), ReportDatabase::class.java)
 
     @Test fun selectionIsClaimedAtomicallyWithTheDraft(): Unit = runBlocking {
         dao.reserveChecked(report("r1", 'a'))
@@ -78,16 +86,43 @@ class PhotoClaimLedgerTest {
         dao.addPhotos("r1", 2, listOf(claim("r1", 'b')), "{}", null)
         assertThrows(Exception::class.java) { runBlocking { dao.removePhoto("r2", 0, h('b'), "{}", null) } }
     }
+    @Test fun explicitReusableDraftPreservesAllEvidenceAliases(): Unit = runBlocking {
+        dao.reserveChecked(report("r1", 'a'))
+        dao.reserveReusableDraft(report("r2", 'a'))
+        assertEquals(listOf("r1", "r2"), dao.primaryAliases(h('a')).map { it.stableId })
+        assertThrows(Exception::class.java) { runBlocking { dao.reserveChecked(report("r3", 'a')) } }
+        assertEquals(2, dao.all().size)
+    }
+    @Test fun version2MigrationPreservesPrimarySecondaryDraftAndReceiptAdjacentData() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.deleteDatabase("aliases-v2-upgrade.db")
+        migrationHelper.createDatabase("aliases-v2-upgrade.db", 2).apply {
+            execSQL("INSERT INTO reports VALUES('legacy','${h('a')}','originals/legacy.jpg',7,'exact-old-draft','reviewed-digest')")
+            execSQL("INSERT INTO photo_claims VALUES('${h('b')}','legacy','photo-b','originals/b.jpg',1)")
+            close()
+        }
+        migrationHelper.runMigrationsAndValidate("aliases-v2-upgrade.db", 3, true, ReportDatabase.MIGRATION_2_3)
+        val upgraded = ReportDatabase.open(context, "aliases-v2-upgrade.db")
+        try {
+            runBlocking {
+                assertEquals(ReportRecord("legacy", h('a'), "originals/legacy.jpg", 7,
+                    "exact-old-draft", "reviewed-digest"), upgraded.reports().find("legacy"))
+                assertEquals(listOf(claim("legacy", 'b')), upgraded.reports().secondaryAliases(h('b')))
+                upgraded.reports().reserveReusableDraft(report("new", 'a'))
+                assertEquals(2, upgraded.reports().primaryAliases(h('a')).size)
+                assertEquals(7L, upgraded.reports().find("legacy")!!.revision)
+            }
+        } finally { upgraded.close(); context.deleteDatabase("aliases-v2-upgrade.db") }
+    }
     @Test fun version1DatabaseUpgradesAndKeepsLegacyRows() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.deleteDatabase("claims-upgrade.db")
-        val raw = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath("claims-upgrade.db"), null)
-        raw.execSQL("CREATE TABLE IF NOT EXISTS `reports` (`stableId` TEXT NOT NULL, `originalSha256` TEXT NOT NULL, `originalRelativePath` TEXT NOT NULL, `revision` INTEGER NOT NULL, `draftJson` TEXT NOT NULL, `reviewedDigest` TEXT, PRIMARY KEY(`stableId`))")
-        raw.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_reports_originalSha256` ON `reports` (`originalSha256`)")
-        raw.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
-        raw.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '54340c9bf76fd96e24f7fd16eee41624')")
-        raw.execSQL("INSERT INTO reports VALUES('legacy','${h('a')}','originals/legacy.jpg',3,'{}',NULL)")
-        raw.version = 1; raw.close()
+        migrationHelper.createDatabase("claims-upgrade.db", 1).apply {
+            execSQL("INSERT INTO reports VALUES('legacy','${h('a')}','originals/legacy.jpg',3,'{}',NULL)")
+            close()
+        }
+        migrationHelper.runMigrationsAndValidate("claims-upgrade.db", 3, true,
+            ReportDatabase.MIGRATION_1_2, ReportDatabase.MIGRATION_2_3)
         val upgraded = ReportDatabase.open(context, "claims-upgrade.db")
         try {
             runBlocking {
