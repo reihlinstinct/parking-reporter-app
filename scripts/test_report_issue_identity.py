@@ -19,6 +19,13 @@ class IdentityTests(unittest.TestCase):
  def test_nonvehicle_category_or_text_not_identity_escape(self):self.assertEqual(self.issue(),self.issue(category='17841'))
  def test_no_fake_plate_in_nonvehicle_identity(self):
   with self.assertRaises(ValueError):issue_identity(self.photo,kind='nonvehicle',category='1280',real_plate='1234567',issue_id='x')
+ def test_new_plated_categories_admitted_at_identity(self):
+  for category in ('1068','4418'):
+   self.assertEqual(self.vehicle(),issue_identity(self.photo,kind='vehicle',category=category,real_plate='1234567'))
+ def test_new_categories_cannot_choose_nonvehicle_route(self):
+  for category in ('1068','4418'):
+   with self.assertRaises(ValueError):
+    self.issue(category=category)
  def test_parking_cannot_choose_nonvehicle_route(self):
   for category in ['1144','1145']:
    with self.assertRaises(ValueError):issue_identity(self.photo,kind='nonvehicle',category=category,issue_id='x')
