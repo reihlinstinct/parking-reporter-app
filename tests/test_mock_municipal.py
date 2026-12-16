@@ -168,7 +168,10 @@ class MockMunicipalTest(unittest.TestCase):
         self.assertIs(data["is_success"], True)
         self.assertNotIn("Success", data)
         self.assertEqual(len(data["incidents"]), 3)
-        self.assertTrue(all(row["ticketnumber"].startswith("0000-") for row in data["incidents"]))
+        self.assertEqual(
+            [row["ticketnumber"] for row in data["incidents"]],
+            ["MOCK-CASE-TODAY", "MOCK-CASE-PRIOR-DAY", "MOCK-CASE-CROSSES-MIDNIGHT"],
+        )
         self.assertEqual(data["incidents"][0]["createdon"], "2026-11-22T12:00:00+02:00")
         self.assertEqual(self.post(endpoint, {})[0], 405)
         self.assertEqual(self.get(endpoint, key="")[0], 401)
