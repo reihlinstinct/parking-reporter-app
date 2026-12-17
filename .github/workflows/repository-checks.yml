@@ -34,6 +34,8 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_address_online_contract.py' -v
       - name: Check repository foundation
         run: python3 scripts/check_repository.py
+      - name: Check Python script suite CI wiring (offline)
+        run: python3 -m unittest discover -s tests -p test_script_ci_coverage.py -v
       - name: Check compile SDK minor-level contract (offline)
         run: python3 -m unittest discover -s tests -p test_compile_sdk_minor.py -v
       # Android build, unit and emulator/e2e jobs belong to M1.
