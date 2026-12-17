@@ -3,7 +3,7 @@
 <rect width="900" height="650" rx="12" fill="#ffffff"/>
 <g font-family="Arial, sans-serif">
 <text x="28" y="38" font-size="24" fill="#251f21" font-weight="600">Repository dashboard / ANDROID</text>
-<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main edc6562638 | Snapshot 2026-12-16 20:47:07Z</text>
+<text x="28" y="64" font-size="14" fill="#585254" font-weight="400">Main edc6562638 | Snapshot 2026-12-17 11:01:36Z</text>
 <path d="M28 82H872" stroke="#eae9ea"/>
 <text x="28" y="112" font-size="18" fill="#251f21" font-weight="600">Source size</text>
 <text x="28" y="145" font-size="22" fill="#251f21" font-weight="600">10,737 production code lines</text>
@@ -12,14 +12,14 @@
 <text x="28" y="214" font-size="13" fill="#585254" font-weight="400">app/src/main Kotlin / Java; excludes debug, data and tools.</text>
 <text x="28" y="250" font-size="18" fill="#251f21" font-weight="600">Source trend</text>
 <path d="M70 275V375H825" stroke="#eae9ea" fill="none"/>
-<polyline fill="none" stroke="#251f21" stroke-width="3" points="70.0,346.0 101.5,344.5 132.9,344.0 164.4,344.0 195.8,344.0 227.3,344.0 258.8,344.0 290.2,344.0 321.7,342.9 353.1,342.4 384.6,342.5 416.0,342.5 447.5,342.5 479.0,342.5 510.4,342.5 541.9,342.5 573.3,342.5 604.8,342.5 636.2,342.4 667.7,342.0 699.2,342.0 730.6,342.0 762.1,342.0 793.5,342.0 825.0,342.0"/>
+<polyline fill="none" stroke="#251f21" stroke-width="3" points="70.0,346.0 100.2,344.5 130.4,344.0 160.6,344.0 190.8,344.0 221.0,344.0 251.2,344.0 281.4,344.0 311.6,342.9 341.8,342.4 372.0,342.5 402.2,342.5 432.4,342.5 462.6,342.5 492.8,342.5 523.0,342.5 553.2,342.5 583.4,342.5 613.6,342.4 643.8,342.0 674.0,342.0 704.2,342.0 734.4,342.0 764.6,342.0 794.8,342.0 825.0,342.0"/>
 <circle cx="825.0" cy="342.0" r="4" fill="#251f21"/>
-<polyline fill="none" stroke="#73a89a" stroke-width="3" points="70.0,318.4 101.5,314.0 132.9,312.7 164.4,312.6 195.8,312.6 227.3,312.6 258.8,312.6 290.2,312.6 321.7,310.7 353.1,308.7 384.6,309.0 416.0,309.0 447.5,309.0 479.0,309.0 510.4,309.0 541.9,309.0 573.3,308.9 604.8,308.9 636.2,308.8 667.7,308.2 699.2,308.0 730.6,308.0 762.1,308.0 793.5,308.0 825.0,308.0"/>
+<polyline fill="none" stroke="#73a89a" stroke-width="3" points="70.0,318.4 100.2,314.0 130.4,312.7 160.6,312.6 190.8,312.6 221.0,312.6 251.2,312.6 281.4,312.6 311.6,310.7 341.8,308.7 372.0,309.0 402.2,309.0 432.4,309.0 462.6,309.0 492.8,309.0 523.0,309.0 553.2,308.9 583.4,308.9 613.6,308.8 643.8,308.2 674.0,308.0 704.2,308.0 734.4,308.0 764.6,308.0 794.8,308.0 825.0,308.0"/>
 <circle cx="825.0" cy="308.0" r="4" fill="#73a89a"/>
 <text x="28" y="283" font-size="11" fill="#585254" font-weight="400">32,562</text>
 <text x="49" y="379" font-size="11" fill="#585254" font-weight="400">0</text>
 <text x="70" y="398" font-size="12" fill="#585254" font-weight="400">2026-11-22</text>
-<text x="730" y="398" font-size="12" fill="#585254" font-weight="400">2026-12-16</text>
+<text x="730" y="398" font-size="12" fill="#585254" font-weight="400">2026-12-17</text>
 <text x="70" y="422" font-size="13" fill="#251f21" font-weight="400">Production</text>
 <text x="190" y="422" font-size="13" fill="#588577" font-weight="400">Tests</text>
 <text x="260" y="422" font-size="13" fill="#585254" font-weight="400">Daily snapshots; history begins at first collection.</text>
@@ -34,10 +34,10 @@
 <text x="28" y="590" font-size="13" fill="#585254" font-weight="400">Measured 2026-12-16 at edc6562638</text>
 <text x="28" y="610" font-size="13" fill="#585254" font-weight="400">Not remeasured for every newer main commit.</text>
 <text x="560" y="472" font-size="18" fill="#251f21" font-weight="600">Issues / excludes pull requests</text>
-<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">176 open</text>
+<text x="560" y="510" font-size="24" fill="#251f21" font-weight="600">177 open</text>
 <text x="720" y="510" font-size="24" fill="#251f21" font-weight="600">299 closed</text>
 <rect x="560" y="526" width="300" height="12" rx="4" fill="#eae9ea"/>
-<rect x="560" y="526" width="188.8" height="12" rx="4" fill="#73a89a"/>
+<rect x="560" y="526" width="188.4" height="12" rx="4" fill="#73a89a"/>
 <text x="560" y="564" font-size="13" fill="#585254" font-weight="400">Current state, not a release-readiness score.</text>
 <text x="28" y="638" font-size="12" fill="#585254" font-weight="400">Automatic snapshots from main and existing reports. No app tests or live reports are started.</text>
 </g></svg>
