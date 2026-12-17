@@ -2917,6 +2917,14 @@
       "am": "አስወግድ",
       "fr": "Retirer"
     },
+    "photos.remove_with_position": {
+      "he": "הסר תמונה {position}",
+      "en": "Remove photo {position}",
+      "ar": "إزالة الصورة {position}",
+      "ru": "Удалить фото {position}",
+      "am": "ፎቶ {position} አስወግድ",
+      "fr": "Retirer la photo {position}"
+    },
     "photos.add_gallery": {
       "he": "הוסף תמונות מהגלריה",
       "en": "Add photos from the gallery",

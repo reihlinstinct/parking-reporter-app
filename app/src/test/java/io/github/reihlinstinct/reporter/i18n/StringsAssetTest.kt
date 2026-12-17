@@ -167,6 +167,24 @@ class StringsAssetTest {
     }
 
     @Test
+    fun removePhotoLabelUsesTheDisplayedOrdinalInEveryCatalogLanguage() {
+        val key = "photos.remove_with_position"
+        val entry = raw.getJSONObject("strings").getJSONObject(key)
+        for (code in codes) {
+            val label = entry.getString(code)
+            val args = StringCatalog.PLACEHOLDER.findAll(label).map { it.groupValues[1] }.toList()
+            assertEquals("$key/$code", listOf("position"), args)
+            for (position in listOf("2", "3")) {
+                val expected = if (catalog.language(code)?.dir == TextDir.RTL) {
+                    "${I18nTestFiles.LRI}$position${I18nTestFiles.PDI}"
+                } else position
+                assertEquals("$key/$code photo $position", label.replace("{position}", expected),
+                    catalog.t(code, key, mapOf("position" to position)))
+            }
+        }
+    }
+
+    @Test
     fun realCatalogRendersSeedKeys() {
         val en = I18nTestFiles.codeNamed("English")
         assertEquals("אישור", catalog.t(I18nTestFiles.defaultCode(), "common.ok"))
