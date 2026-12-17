@@ -1,5 +1,11 @@
 name: Standalone API bridge (offline tests)
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full SHA of the non-live qualification candidate
+        required: true
+        type: string
   pull_request:
     paths:
       - 'api-bridge/**'
@@ -57,12 +63,22 @@ permissions:
   contents: read
 jobs:
   standalone:
+    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/qualification/1089-test-only' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify exact qualification checkout
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
