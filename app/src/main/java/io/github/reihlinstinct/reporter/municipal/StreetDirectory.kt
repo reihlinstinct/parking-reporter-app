@@ -49,9 +49,13 @@ class StreetDirectory private constructor(
             .take(limit).toList()
     }
 
+    // Keep the shared submission resolver's established bad-input contract.
+    private class NoUniqueAddress(message: String) : MunicipalInputException(message)
+
     /** Offline explicit address lookup, never device location or nearest-house guessing. */
     fun findConfirmedAddress(street: String, house: String): ConfirmableAddress {
-        val resolved = resolve(street, house, null)
+        val resolved = try { resolve(street, house, null) }
+        catch (e: NoUniqueAddress) { throw AddressLookupNoMatch(checkNotNull(e.message)) }
         val matches = housePointsFor(resolved.streetCode, resolved.house)
         require(matches.isNotEmpty())
         val point = matches.first()
@@ -143,7 +147,7 @@ class StreetDirectory private constructor(
         if (!streetName.isNullOrBlank()) {
             val codes = aliases[normalize(streetName)] ?: emptySet()
             if (codes.size != 1) {
-                throw AddressLookupNoMatch(
+                throw NoUniqueAddress(
                     "Street name has no unique municipal match. Use the exact Hebrew street name.")
             }
             code = codes.single()
@@ -170,12 +174,12 @@ class StreetDirectory private constructor(
                 source = "photo_gps"
             } else {
                 if (housePoints.isEmpty()) {
-                    throw AddressLookupNoMatch(
+                    throw NoUniqueAddress(
                         "Photo has no usable GPS and this house number is absent from the address data.")
                 }
                 x = housePoints[0].x; y = housePoints[0].y
                 if (housePoints.any { p -> hypot(p.x - x, p.y - y) > 100 }) {
-                    throw AddressLookupNoMatch(
+                    throw NoUniqueAddress(
                         "This address has multiple locations. Use a photo with GPS.")
                 }
                 source = "address_lookup"

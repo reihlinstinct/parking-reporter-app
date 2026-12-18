@@ -78,6 +78,50 @@ class ReviewAddressTest {
         compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsEnabled()
     }
 
+    @Test fun crossingFailureDoesNotAlsoShowTheDisabledExactSearchHint() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {}, addressDataAvailable = true,
+            crossingLookup = { _, _ -> throw IllegalStateException("synthetic crossing failure") },
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("cross_street")).performScrollTo().performTextReplacement("הדקל")
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().performClick()
+        val failed = addressLabel("lookup_failed")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("exact_lookup_unavailable")).assertDoesNotExist()
+    }
+
+    @Test fun rotationHeldSuggestionWaitsForDataAndAnInputEditInvalidatesIt() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        val available = androidx.compose.runtime.mutableStateOf(false)
+        val rotation = io.github.reihlinstinct.reporter.ui.ReviewRotationState
+        val suggestion = io.github.reihlinstinct.reporter.municipal.StreetDirectory.ConfirmableAddress(
+            "רחוב בדיקה 12", 31.77, 35.21)
+        rotation.hold(io.github.reihlinstinct.reporter.ui.ReviewRotationState.Held(
+            initial, initial, "", "", "רחוב בדיקה", "12", "", "", null, manualResult = suggestion))
+        try {
+            compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
+                addressDataAvailable = available.value, manualAddressLookup = { _, _ -> error("unexpected lookup") },
+                topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+            val result = compose.onNodeWithText(suggestion.address, substring = true)
+            result.assertDoesNotExist()
+            compose.runOnIdle { available.value = true }
+            result.performScrollTo().assertIsDisplayed()
+            compose.runOnIdle { available.value = false }
+            result.assertDoesNotExist()
+            compose.runOnIdle { available.value = true }
+            result.performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("14")
+            result.assertDoesNotExist()
+            compose.runOnIdle { available.value = false }
+            compose.runOnIdle { available.value = true }
+            result.assertDoesNotExist()
+        } finally { rotation.clear() }
+    }
+
     @Test fun frenchRegionalLookupCopyIsVisibleWithoutInstalledOnlyClaims() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val catalog = io.github.reihlinstinct.reporter.i18n.AppCatalog.get(context)

@@ -46,11 +46,18 @@ class StreetDirectoryTest {
     @Test fun missingOrAmbiguousAddressCannotSupplyConfirmedLocation() {
         for ((street, house) in listOf("unknown" to "1", "רחוב הנביאים" to "999")) {
             try { fixture().findConfirmedAddress(street, house); org.junit.Assert.fail("must refuse") }
-            catch (_: MunicipalInputException) { }
+            catch (_: AddressLookupNoMatch) { }
         }
         val ambiguous = StreetDirectory.load("""{"version":1,"streets":[{"StreetCode":"1001","StreetName":"רחוב בדיקה"}],"addresses":[[31.77,35.21,"12","רחוב בדיקה"],[31.7701,35.21,"12","רחוב בדיקה"]]}""")
         try { ambiguous.findConfirmedAddress("רחוב בדיקה", "12"); org.junit.Assert.fail("must refuse") }
-        catch (_: MunicipalInputException) { }
+        catch (_: AddressLookupNoMatch) { }
+    }
+
+    @Test fun exactLookupNoMatchDoesNotChangeTheSubmissionResolverContract() {
+        val directory = fixture()
+        noMatch { directory.findConfirmedAddress("רחוב הנביאים", "999") }
+        refused { directory.findConfirmedAddress("רחוב הנביאים", "invalid") }
+        refused { directory.resolve("רחוב הנביאים", "999", null) }
     }
 
     @Test fun uniqueStreetNameResolves() {
@@ -146,11 +153,16 @@ class StreetDirectoryTest {
         throw AssertionError("expected MunicipalInputException")
     }
 
+    private fun noMatch(block: () -> Unit): AddressLookupNoMatch {
+        try { block() } catch (e: AddressLookupNoMatch) { return e }
+        throw AssertionError("expected AddressLookupNoMatch")
+    }
+
     @Test fun tailMatchStaysUniqueAndHouseExact() {
-        val absent = refused { tailFixture().findConfirmedAddress("גנרל פייר קניג", "40") }
+        val absent = noMatch { tailFixture().findConfirmedAddress("גנרל פייר קניג", "40") }
         assertTrue(absent.message!!.contains("absent"))
         val ambiguous = tailFixture(""", {"StreetCode": "9", "StreetName": "רחוב פייר קניג"}""")
-        assertTrue(refused { ambiguous.findConfirmedAddress("גנרל פייר קניג", "33") }.message!!.contains("absent"))
+        assertTrue(noMatch { ambiguous.findConfirmedAddress("גנרל פייר קניג", "33") }.message!!.contains("absent"))
     }
 
     private fun mixedFixture() = StreetDirectory.load("""
@@ -173,7 +185,7 @@ class StreetDirectoryTest {
     @Test fun tailPointNearExactPointsIsUsedAndFarOneIsNot() {
         val d = mixedFixture()
         assertEquals(31.7686, d.findConfirmedAddress("גנרל פייר קניג", "7").latitude, 0.0)
-        assertTrue(refused { d.findConfirmedAddress("גנרל פייר קניג", "9") }.message!!.contains("absent"))
+        assertTrue(noMatch { d.findConfirmedAddress("גנרל פייר קניג", "9") }.message!!.contains("absent"))
     }
 
     @Test fun tailPointNeverSatisfiesGpsOnlyAutoResolution() {
