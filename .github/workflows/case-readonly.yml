@@ -83,7 +83,8 @@ jobs:
           retention-days: 1
       - name: Always remove tunnel
         if: ${{ always() }}
-        run: sudo python3 trial/l2tp.py down
+        # Bounded so teardown cannot consume the independent staging cleanup below.
+        run: sudo timeout 120 python3 trial/l2tp.py down
       - name: Always remove private staging independently
         if: ${{ always() }}
         run: rm -rf /tmp/city-readonly

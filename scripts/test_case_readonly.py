@@ -53,9 +53,11 @@ class ReadOnly(unittest.TestCase):
         env=dict(self.env,READ_FROM='2026-11-20')
         got=self.read(env,self.fake([dict(createdon='2026-11-24T00:00:01+02:00',m='future'),dict(createdon='2027-01-01T10:00:00+02:00',m='far'),dict(createdon='2026-11-21T10:00:00+02:00',m='ok')]))
         self.assertEqual([c['m'] for c in got['day_records']],['ok']);self.assertEqual(got['excluded_records'],2)
-    def test_result_keeps_existing_keys_and_only_adds_from(self):
+    def test_result_keeps_existing_keys_and_adds_from_and_exclusion_counts(self):
         got=self.read(self.env,self.fake([]))
-        self.assertEqual(set(got),{'date','from','day_records','total_records','excluded_records'})
+        self.assertEqual(set(got),{'date','from','day_records','total_records','excluded_records',
+            'excluded_malformed_timestamps','excluded_ambiguous_timezone','excluded_outside_authorized_day'})
+        self.assertEqual((got['excluded_malformed_timestamps'],got['excluded_ambiguous_timezone'],got['excluded_outside_authorized_day']),(0,0,0))
     def test_no_read_from_keeps_single_day(self):
         self.assertEqual(self.read(self.env,self.fake([]))['from'],'2026-11-23')
     def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
@@ -72,7 +74,7 @@ class ReadOnly(unittest.TestCase):
     def test_selected_day_filters_actual_aware_dates_not_old_constant(self):
         from datetime import date
         for stamp,expected in [('2026-11-25T10:00:00+02:00',True),('2026-11-25T08:00:00Z',True),('2026-11-23T10:00:00+02:00',False),('2026-11-24T21:59:59Z',False),('2026-11-24T22:00:00Z',True),('2026-11-25T22:00:00Z',False)]:
-            self.assertEqual(r.on_authorized_day(dict(createdon=stamp),date(2026,11,25)),expected,stamp)
+            self.assertEqual(r.exclusion_reason(dict(createdon=stamp),date(2026,11,25)) is None,expected,stamp)
     def test_reader_source_contains_no_fixed_calendar_date(self):
         source=Path(r.__file__).read_text()
         self.assertNotRegex(source,r'2026|Nov23|20261123')
@@ -140,6 +142,21 @@ class ReadOnly(unittest.TestCase):
         got=self.read(self.env,self.fake(cases))
         self.assertEqual(got['day_records'],[])
         self.assertEqual(got['excluded_records'],len(cases))
+        self.assertEqual(got['excluded_malformed_timestamps'],len(cases))
+        self.assertEqual((got['excluded_ambiguous_timezone'],got['excluded_outside_authorized_day']),(0,0))
+    def test_exclusion_counts_separate_malformed_ambiguous_and_outside_day(self):
+        cases=[dict(createdon='2026-11-23T25:00:00'),        # malformed
+               dict(createdon='not-a-date'),                 # malformed
+               dict(createdon='2026-11-23T23:30:00'),        # naive: local in day, UTC+2 reading falls on 11-24 -> ambiguous
+               dict(createdon='2026-11-22T10:00:00'),        # both readings before the day -> outside
+               dict(createdon='2026-11-24T10:00:00+02:00'),  # zoned after the day -> outside
+               dict(createdon='2026-11-23T12:00:00',m='kept')]
+        got=self.read(self.env,self.fake(cases))
+        self.assertEqual([c.get('m') for c in got['day_records']],['kept'])
+        self.assertEqual(got['excluded_records'],5)
+        self.assertEqual(got['excluded_malformed_timestamps'],2)
+        self.assertEqual(got['excluded_ambiguous_timezone'],1)
+        self.assertEqual(got['excluded_outside_authorized_day'],2)
     def test_source_has_no_city_write_endpoints(self):
         source=Path(r.__file__).read_text()
         for endpoint in ['CreateCase','AddCaseFile','RegisterContact']:self.assertNotIn(endpoint,source)
@@ -155,7 +172,7 @@ class CleanupFailure(unittest.TestCase):
         self.assertLess(workflow.index(tunnel),workflow.index(staging))
         tunnel_command=tunnel.split('        run: ',1)[1].strip()
         staging_command=staging.split('        run: ',1)[1].strip()
-        self.assertEqual(tunnel_command,'sudo python3 trial/l2tp.py down')
+        self.assertEqual(tunnel_command,'sudo timeout 120 python3 trial/l2tp.py down')
         self.assertEqual(staging_command,'rm -rf /tmp/city-readonly')
         with tempfile.TemporaryDirectory() as root:
             target=Path(root)/'private-staging';target.mkdir(mode=0o700)
@@ -256,6 +273,25 @@ class SafeDiagnostics(unittest.TestCase):
                            (HTTPError('private',True,'private',{},None),'INTERNAL'),
                            (r.ReadFailure('private','private'),'INTERNAL')]:
             self.assertEqual(r.safe_failure_code(error),code)
+    def test_http_status_boundaries_and_non_int_codes(self):
+        from urllib.error import HTTPError
+        # These are classifier allowlist edges, not HTTP protocol boundaries.
+        for value,code in [(299,'INTERNAL'),(300,'HTTP_300'),(599,'HTTP_599'),(600,'INTERNAL'),
+                           (None,'INTERNAL'),(500.0,'INTERNAL'),('500','INTERNAL'),(True,'INTERNAL')]:
+            self.assertEqual(r.safe_failure_code(HTTPError('private',value,'private',{},None)),code,value)
+    def test_response_read_interruptions_are_transport_not_local_io(self):
+        import http.client, ssl
+        for error in [ConnectionResetError('private'),ConnectionAbortedError('private'),
+                      BrokenPipeError('private'),ssl.SSLError('private'),
+                      http.client.RemoteDisconnected('private'),
+                      http.client.IncompleteRead(b'private')]:
+            self.assertEqual(r.safe_failure_code(error),'TRANSPORT',type(error))
+        self.assertEqual(r.safe_failure_code(ssl.SSLError('private'), 'STAGING_WRITE'), 'TRANSPORT')
+        # Staging-side device failures keep their own class.
+        self.assertEqual(r.safe_failure_code(OSError('private')),'LOCAL_IO')
+        for error in (BrokenPipeError('private'), ConnectionAbortedError('private')):
+            self.assertEqual(r.safe_failure_code(error, 'STAGING_WRITE'), 'LOCAL_IO')
+            self.assertEqual(r.safe_failure_code(error, 'CASES_RESPONSE'), 'TRANSPORT')
 
 class SourceReview(unittest.TestCase):
     def test_exact_head_pass_only(self):
