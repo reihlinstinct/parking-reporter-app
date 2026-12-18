@@ -35,16 +35,91 @@ class ReviewAddressTest {
         Evidence("address-fixture", "a".repeat(64), "2026-01-01T12:00:00+02:00", 31.77, 35.21),
         "1234567", "", "sidewalk_parking", "תיאור בדיקה בלבד", setOf("address_needs_confirmation"))
 
+    private fun addressLabel(key: String): String {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val catalog = io.github.reihlinstinct.reporter.i18n.AppCatalog.get(context)
+        val code = io.github.reihlinstinct.reporter.i18n.AppCatalog.defaultCode(context)
+        return io.github.reihlinstinct.reporter.i18n.Strings(catalog, code).t("review.location.$key")
+    }
+
     @Test fun unavailableAddressDataDisablesExactSearchEvenWithCallback() {
         val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null), confirmedLatitude = null, confirmedLongitude = null)
         compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
             manualAddressLookup = { _, _ -> error("must not be called") }, addressDataAvailable = false,
             topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
-        compose.onNodeWithText("רחוב בירושלים").performScrollTo().performTextReplacement("אגריפס")
-        compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("12")
-        compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("lookup_unavailable")).performScrollTo().assertIsDisplayed()
         val out = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "address-unavailable-disabled.png")
         out.outputStream().use { compose.onRoot().captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun unwiredLookupDoesNotSuggestImportingInstalledData() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {}, addressDataAvailable = true,
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("lookup_failed")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("lookup_unavailable")).assertDoesNotExist()
+    }
+
+    @Test fun crossingOnlyExplainsDisabledExactSearchWithoutBlockingCrossing() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {}, addressDataAvailable = true,
+            crossingLookup = { _, _ -> error("must not be called") },
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("cross_street")).performScrollTo().performTextReplacement("הדקל")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("exact_lookup_unavailable")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("lookup_unavailable")).assertDoesNotExist()
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun crossingFailureDoesNotAlsoShowTheDisabledExactSearchHint() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {}, addressDataAvailable = true,
+            crossingLookup = { _, _ -> throw IllegalStateException("synthetic crossing failure") },
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("cross_street")).performScrollTo().performTextReplacement("הדקל")
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().performClick()
+        val failed = addressLabel("lookup_failed")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText(failed).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("exact_lookup_unavailable")).assertDoesNotExist()
+    }
+
+    @Test fun rotationHeldSuggestionWaitsForDataAndAnInputEditInvalidatesIt() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        val available = androidx.compose.runtime.mutableStateOf(false)
+        val rotation = io.github.reihlinstinct.reporter.ui.ReviewRotationState
+        val suggestion = io.github.reihlinstinct.reporter.municipal.StreetDirectory.ConfirmableAddress(
+            "רחוב בדיקה 12", 31.77, 35.21)
+        rotation.hold(io.github.reihlinstinct.reporter.ui.ReviewRotationState.Held(
+            initial, initial, "", "", "רחוב בדיקה", "12", "", "", null, manualResult = suggestion))
+        try {
+            compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
+                addressDataAvailable = available.value, manualAddressLookup = { _, _ -> error("unexpected lookup") },
+                topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+            val result = compose.onNodeWithText(suggestion.address, substring = true)
+            result.assertDoesNotExist()
+            compose.runOnIdle { available.value = true }
+            result.performScrollTo().assertIsDisplayed()
+            compose.runOnIdle { available.value = false }
+            result.assertDoesNotExist()
+            compose.runOnIdle { available.value = true }
+            result.performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("14")
+            result.assertDoesNotExist()
+            compose.runOnIdle { available.value = false }
+            compose.runOnIdle { available.value = true }
+            result.assertDoesNotExist()
+        } finally { rotation.clear() }
     }
 
     @Test fun frenchRegionalLookupCopyIsVisibleWithoutInstalledOnlyClaims() {
@@ -66,7 +141,7 @@ class ReviewAddressTest {
                     topicSnapshot = syntheticCityTopics(), topicsAvailable = true) }
             }
         }
-        compose.onNodeWithText(labels.t("review.location.lookup_failed"))
+        compose.onNodeWithText(labels.t("review.location.lookup_unavailable"))
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(labels.t("review.location.offline_note")).assertIsDisplayed()
         val out = File(context.filesDir, "french-regional-address-copy-synthetic.png")
@@ -79,15 +154,67 @@ class ReviewAddressTest {
     @Test fun failedLookupDisablesUntilInputChanges() {
         val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null), confirmedLatitude = null, confirmedLongitude = null)
         compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
-            manualAddressLookup = { _, _ -> error("synthetic no match") },
+            manualAddressLookup = { _, _ -> throw io.github.reihlinstinct.reporter.municipal.MunicipalInputException("synthetic malformed input") },
             topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
-        compose.onNodeWithText("רחוב בירושלים").performScrollTo().performTextReplacement("אגריפס")
-        compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("12")
-        compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().performClick()
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("חפש כתובת מדויקת").assertIsNotEnabled()
-        compose.onNodeWithText("מספר בית").performScrollTo().performTextReplacement("14")
-        compose.onNodeWithText("חפש כתובת מדויקת").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText(addressLabel("lookup_failed")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("lookup_no_match")).assertDoesNotExist()
+        compose.onNodeWithText(addressLabel("find_address")).assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("14")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun noMatchLookupShowsDistinctMessageAndDisablesUntilInputChanges() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null), confirmedLatitude = null, confirmedLongitude = null)
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
+            manualAddressLookup = { _, _ -> throw io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch("synthetic no unique match") },
+            topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(addressLabel("lookup_no_match")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(addressLabel("find_address")).assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("14")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun togglingAddressAvailabilityRetiresFeedbackWithoutReleasingInFlightLookup() {
+        val initial = draft().copy(evidence = draft().evidence.copy(latitude = null, longitude = null),
+            confirmedLatitude = null, confirmedLongitude = null)
+        val available = androidx.compose.runtime.mutableStateOf(true)
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val finish = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val didReturn = kotlinx.coroutines.CompletableDeferred<Unit>()
+        compose.setContent { AppTheme { ReviewScreen(initial, null, {}, {},
+            manualAddressLookup = { _, _ ->
+                started.complete(Unit)
+                finish.await()
+                didReturn.complete(Unit)
+                throw io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch("synthetic stale lookup")
+            }, crossingLookup = { _, _ -> error("must not overlap the exact lookup") },
+            addressDataAvailable = available.value, topicSnapshot = syntheticCityTopics(), topicsAvailable = true) } }
+        compose.onNodeWithText(addressLabel("street")).performScrollTo().performTextReplacement("אגריפס")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().performClick()
+        compose.waitUntil(10_000) { started.isCompleted }
+        compose.runOnIdle { available.value = false }
+        compose.onNodeWithText(addressLabel("lookup_unavailable")).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { available.value = true }
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(addressLabel("cross_street")).performScrollTo().performTextReplacement("הדקל")
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("")
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsNotEnabled()
+        finish.complete(Unit)
+        compose.waitUntil(10_000) { didReturn.isCompleted }
+        compose.waitForIdle()
+        compose.onNodeWithText(addressLabel("lookup_no_match")).assertDoesNotExist()
+        compose.onNodeWithText(addressLabel("find_crossing")).performScrollTo().assertIsEnabled()
+        compose.onNodeWithText(addressLabel("house")).performScrollTo().performTextReplacement("12")
+        compose.onNodeWithText(addressLabel("find_address")).performScrollTo().assertIsEnabled()
     }
 
     @Test fun productionUsesRegionalIndexAndFullFileRemainsTestOnly() {

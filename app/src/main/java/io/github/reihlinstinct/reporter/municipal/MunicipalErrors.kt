@@ -9,7 +9,10 @@ package io.github.reihlinstinct.reporter.municipal
  */
 
 /** Invalid caller input; fixable before any network call. */
-class MunicipalInputException(message: String) : Exception(message)
+open class MunicipalInputException(message: String) : Exception(message)
+
+/** Lookup completed but the data could not identify one specific address or crossing. */
+class AddressLookupNoMatch(message: String) : Exception(message)
 
 /** Transport failure, HTTP error, or a response the municipality did not confirm. */
 class MunicipalApiException(message: String) : Exception(message)

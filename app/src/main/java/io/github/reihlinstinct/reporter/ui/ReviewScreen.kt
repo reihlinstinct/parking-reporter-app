@@ -106,12 +106,25 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     var editing by remember(initial.evidence.stableId) { mutableStateOf(restored?.editing ?: false) }
     var manualStreet by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualStreet ?: initial.pendingStreet) }
     var manualHouse by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualHouse ?: initial.pendingHouse) }
-    var manualResult by remember(initial.evidence.stableId) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.ConfirmableAddress?>(restored?.manualResult) }
-    var manualBusy by remember { mutableStateOf(false) }
+    // Each observed availability transition gets different state cells. A coroutine
+    // captured before a transition may finish, but cannot update the active lookup UI.
+    val lookupEpoch = remember(initial.evidence.stableId, addressDataAvailable) { Any() }
+    var manualResult by remember(lookupEpoch) {
+        mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.ConfirmableAddress?>(null)
+    }
+    // The rotation-held suggestion already completed for these unchanged inputs.
+    // Keep it while data is temporarily unavailable, but do not expose its confirm action.
+    var restoredManualResult by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualResult) }
+    val pendingManualResult = manualResult ?: restoredManualResult
+    fun clearManualResult() { manualResult = null; restoredManualResult = null }
+    // Readiness can retire results, but must not release a running lookup for this draft.
+    var manualBusy by remember(initial.evidence.stableId) { mutableStateOf(false) }
     // Optional crossing street: with a street and no house number the lookup finds the nearest numbered address.
     var manualCross by remember(initial.evidence.stableId) { mutableStateOf(restored?.manualCross ?: initial.pendingCross) }
-    var crossingResult by remember(initial.evidence.stableId) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.IntersectionAddress?>(null) }
-    var manualError by remember { mutableStateOf(false) }
+    var crossingResult by remember(lookupEpoch) { mutableStateOf<io.github.reihlinstinct.reporter.municipal.StreetDirectory.IntersectionAddress?>(null) }
+    var manualError by remember(lookupEpoch) { mutableStateOf(false) }
+    // Distinct from manualError: the lookup ran and the data answered, but no unique address matched.
+    var manualNoMatch by remember(lookupEpoch) { mutableStateOf(false) }
     // Tab review (#266): address warnings clear only when the field value
     // actually CHANGES from the value that carried the warning - a keystroke
     // that returns to the reviewed/suggested baseline is not a confirmation.
@@ -121,7 +134,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
             ReviewWarning.ADDRESS_NEEDS_CONFIRMATION.code,
             ReviewWarning.SUGGESTED_ADDRESS_NEEDS_CONFIRMATION.code)))
     }
-    var manualGeneration by remember { mutableIntStateOf(0) }
+    var manualGeneration by remember(lookupEpoch) { mutableIntStateOf(0) }
     var categoryMenu by remember { mutableStateOf(false) }
     var confirmExit by remember(initial.evidence.stableId) { mutableStateOf(restored?.confirmExit ?: false) }
     val savedManualStreet = remember(initial) { restoredNow()?.savedManualStreet ?: manualStreet }
@@ -148,7 +161,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
     val holdOnRotation by rememberUpdatedState {
         ReviewRotationState.Held(initial, draft, latitude, longitude, manualStreet, manualHouse,
             savedManualStreet, savedManualHouse, ocrPrefilledPlate, gpsFilled, templateState, textTyped,
-            editing, plates, manualResult, confirmExit, plateEdits, plateRaw, manualCross, addressBaseline, pendingAddressWarnings)
+            editing, plates, pendingManualResult, confirmExit, plateEdits, plateRaw, manualCross, addressBaseline, pendingAddressWarnings)
     }
     // Capture raw fields and provenance together on Main, never foldedDraft() (which confirms input).
     // No callback means no codec work, disk I/O, credential request or background recovery activity.
@@ -473,7 +486,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                 ReviewWarning.ADDRESS_NEEDS_CONFIRMATION.code - ReviewWarning.SUGGESTED_ADDRESS_NEEDS_CONFIRMATION.code +
                 if (it != addressBaseline) emptySet() else pendingAddressWarnings)
             if (!gpsFilled && (draft.evidence.latitude == null || draft.evidence.longitude == null)) {
-                latitude = ""; longitude = ""; manualResult = null; manualGeneration++
+                latitude = ""; longitude = ""; clearManualResult(); manualGeneration++
                 draft = draft.copy(confirmedLatitude = null, confirmedLongitude = null,
                     unresolved = draft.unresolved + ReviewWarning.LOCATION_NEEDS_CONFIRMATION.code)
             }
@@ -517,32 +530,34 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                 else showLocationRationale = true
             }, modifier = Modifier.fillMaxWidth().testTag("use_current_location")) { Text(s.t("review.location.gps_button")) }
             if (freshCapture && gpsBusy) Text(s.t("review.location.gps_loading"))
-            OutlinedTextField(manualStreet, { manualStreet = it; manualResult = null; crossingResult = null; manualGeneration++; manualError = false }, label = { Text(s.t("review.location.street")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(manualStreet, { manualStreet = it; clearManualResult(); crossingResult = null; manualGeneration++; manualError = false; manualNoMatch = false }, label = { Text(s.t("review.location.street")) }, modifier = Modifier.fillMaxWidth())
             val localStreetSuggestions = remember(manualStreet, streetSuggestions) {
                 streetSuggestions?.invoke(manualStreet).orEmpty()
             }
             localStreetSuggestions.filter { it != manualStreet }.forEach { candidate ->
                 TextButton(onClick = {
                     manualStreet = candidate
-                    manualResult = null; crossingResult = null
-                    manualGeneration++; manualError = false
+                    clearManualResult(); crossingResult = null
+                    manualGeneration++; manualError = false; manualNoMatch = false
                 }, modifier = Modifier.fillMaxWidth().testTag("street-suggestion")) { Text(candidate) }
             }
-            OutlinedTextField(manualHouse, { manualHouse = it; manualResult = null; crossingResult = null; manualGeneration++; manualError = false }, label = { Text(s.t("review.location.house")) }, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(manualHouse, { manualHouse = it; clearManualResult(); crossingResult = null; manualGeneration++; manualError = false; manualNoMatch = false }, label = { Text(s.t("review.location.house")) }, modifier = Modifier.fillMaxWidth(),
                 singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { dismissKeyboard() }))
             if (crossingLookup != null) {
-                OutlinedTextField(manualCross, { manualCross = it; crossingResult = null; manualGeneration++; manualError = false }, label = { Text(s.t("review.location.cross_street")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(manualCross, { manualCross = it; crossingResult = null; manualGeneration++; manualError = false; manualNoMatch = false }, label = { Text(s.t("review.location.cross_street")) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 if (manualCross.isNotBlank() && manualHouse.isBlank()) {
-                    Button(enabled = addressDataAvailable && !manualError && !manualBusy && manualStreet.isNotBlank(), onClick = {
+                    Button(enabled = addressDataAvailable && !manualError && !manualNoMatch && !manualBusy && manualStreet.isNotBlank(), onClick = {
+                        if (manualBusy) return@Button
                         val generation = manualGeneration
                         val a = manualStreet
                         val b = manualCross
-                        manualBusy = true; manualError = false; manualResult = null; crossingResult = null
+                        manualBusy = true; manualError = false; manualNoMatch = false; clearManualResult(); crossingResult = null
                         scope.launch {
                             try {
                                 val result = withContext(Dispatchers.IO) { crossingLookup.invoke(a, b) }
                                 if (generation == manualGeneration) crossingResult = result
                             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            // Crossing failures must not show street/house-specific no-match guidance.
                             catch (_: Exception) { if (generation == manualGeneration) manualError = true }
                             finally { manualBusy = false }
                         }
@@ -566,23 +581,30 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                 }
             }
             Text(s.t("review.location.offline_note"), style = MaterialTheme.typography.bodySmall)
-            Button(enabled = addressDataAvailable && !manualError && !manualBusy && manualAddressLookup != null && manualStreet.isNotBlank() && manualHouse.isNotBlank(), onClick = {
+            Button(enabled = addressDataAvailable && !manualError && !manualNoMatch && !manualBusy && manualAddressLookup != null && manualStreet.isNotBlank() && manualHouse.isNotBlank(), onClick = {
+                val lookup = manualAddressLookup ?: return@Button
+                if (manualBusy) return@Button
                 val generation = manualGeneration
                 val street = manualStreet
                 val house = manualHouse
-                manualBusy = true; manualError = false; manualResult = null
+                manualBusy = true; manualError = false; manualNoMatch = false; clearManualResult()
                 scope.launch {
                     try {
-                        val result = withContext(Dispatchers.IO) { manualAddressLookup!!.invoke(street, house) }
+                        val result = withContext(Dispatchers.IO) { lookup(street, house) }
                         if (generation == manualGeneration) manualResult = result
                     } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: io.github.reihlinstinct.reporter.municipal.AddressLookupNoMatch) { if (generation == manualGeneration) manualNoMatch = true }
                     catch (_: Exception) { if (generation == manualGeneration) manualError = true }
                     finally { manualBusy = false }
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text(s.t("review.location.find_address")) }
-            if (!addressDataAvailable || manualAddressLookup == null || manualError) Text(s.t("review.location.lookup_failed"))
-            LaunchedEffect(addressDataAvailable) { if (addressDataAvailable) manualError = false }
-            manualResult?.let { result ->
+            if (!addressDataAvailable) Text(s.t("review.location.lookup_unavailable"))
+            else if (manualNoMatch) Text(s.t("review.location.lookup_no_match"))
+            else if (manualError || (manualAddressLookup == null && crossingLookup == null)) Text(s.t("review.location.lookup_failed"))
+            else if (manualAddressLookup == null && crossingLookup != null) {
+                Text(s.t("review.location.exact_lookup_unavailable"))
+            }
+            pendingManualResult?.takeIf { addressDataAvailable }?.let { result ->
                 Text(reviewAddressSuggestionText(s, result.address))
                 Text(s.t("review.location.confirm_note"))
                 Button(onClick = {
@@ -594,7 +616,7 @@ fun ReviewScreen(initial: ReviewDraft, image: ImageBitmap?, onSave: (ReviewDraft
                     draft = draft.edit(address = result.address, text = withoutLine).copy(confirmedLatitude = result.latitude,
                         confirmedLongitude = result.longitude,
                         unresolved = draft.unresolved - ReviewWarning.MISSING_GPS.code - ReviewWarning.SUGGESTED_ADDRESS_NEEDS_CONFIRMATION.code - ReviewWarning.ADDRESS_NEEDS_CONFIRMATION.code - ReviewWarning.LOCATION_NEEDS_CONFIRMATION.code)
-                    manualResult = null
+                    clearManualResult()
                 }, modifier = Modifier.fillMaxWidth()) { Text(s.t("review.location.confirm_address")) }
             }
         }
