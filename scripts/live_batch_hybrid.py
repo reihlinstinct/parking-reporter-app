@@ -13,6 +13,14 @@ import time
 from live_batch_input import InvalidBatch, need, no_duplicates
 
 
+class BridgePrepareFailure(InvalidBatch):
+    """The bridge did not complete a validated read-only prepare request."""
+
+
+class BridgeLoginFailure(InvalidBatch):
+    """The bridge did not complete the validated read-only login request."""
+
+
 class BridgeAdapter:
     """Private stdio to already-built production Kotlin code, never a public log."""
     def __init__(self, command, env, error_file, timeout=120):
@@ -71,9 +79,15 @@ class BridgeAdapter:
             need(operation in {'prepare', 'login'}, 'write operation refused during preflight')
             return self.request(operation, **payload)
         # Payload/address validation for ALL reports precedes any Login or write.
-        for report in reports:
-            readonly('prepare', report=report)
-        readonly('login')  # Read-only login before durable per-case intent.
+        try:
+            for report in reports:
+                readonly('prepare', report=report)
+        except InvalidBatch:
+            raise BridgePrepareFailure('bridge prepare did not complete') from None
+        try:
+            readonly('login')  # Read-only login before durable per-case intent.
+        except InvalidBatch:
+            raise BridgeLoginFailure('bridge login did not complete') from None
 
     def create(self, report):
         self.case = self.request('create', report=report)['case']
