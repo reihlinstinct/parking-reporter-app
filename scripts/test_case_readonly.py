@@ -286,7 +286,8 @@ class SafeDiagnostics(unittest.TestCase):
                       http.client.RemoteDisconnected('private'),
                       http.client.IncompleteRead(b'private')]:
             self.assertEqual(r.safe_failure_code(error),'TRANSPORT',type(error))
-        # Staging-side failures keep their own class.
+        self.assertEqual(r.safe_failure_code(ssl.SSLError('private'), 'STAGING_WRITE'), 'TRANSPORT')
+        # Staging-side device failures keep their own class.
         self.assertEqual(r.safe_failure_code(OSError('private')),'LOCAL_IO')
         for error in (BrokenPipeError('private'), ConnectionAbortedError('private')):
             self.assertEqual(r.safe_failure_code(error, 'STAGING_WRITE'), 'LOCAL_IO')

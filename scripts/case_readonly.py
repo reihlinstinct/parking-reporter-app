@@ -36,13 +36,14 @@ def safe_failure_code(error, phase=None):
         return 'HTTP_' + str(error.code) if type(error.code) is int and 300 <= error.code <= 599 else 'INTERNAL'
     if isinstance(error, json.JSONDecodeError): return 'INVALID_JSON'
     if isinstance(error, UnicodeError): return 'INVALID_ENCODING'
+    # A typed TLS failure is transport even if raised across the staging boundary.
+    if isinstance(error, ssl.SSLError): return 'TRANSPORT'
     if phase == 'STAGING_WRITE' and isinstance(error, OSError): return 'LOCAL_IO'
     if isinstance(error, TimeoutError): return 'TIMEOUT'
     if isinstance(error, urllib.error.URLError): return 'TRANSPORT'
     # Outside staging, recognized response-body I/O faults have fixed transport codes.
     if isinstance(error, (http.client.IncompleteRead, http.client.RemoteDisconnected,
-                          ConnectionResetError, ConnectionAbortedError, BrokenPipeError,
-                          ssl.SSLError)):
+                          ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
         return 'TRANSPORT'
     if isinstance(error, KeyError): return 'CONFIG_MISSING'
     if isinstance(error, OSError): return 'LOCAL_IO'
