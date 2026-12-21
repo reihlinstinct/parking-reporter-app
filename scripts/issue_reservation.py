@@ -4,7 +4,7 @@ import hashlib
 import re
 from approved_report import canonical,normalize,perform,reserve
 from live_batch_input import need
-from report_issue_identity import admit
+from report_issue_identity import admit, PARKING as VEHICLE_CATEGORIES
 
 
 def execute(manifest,identity,admission,claim_factory,api,guard,run_id,legacy_check):
@@ -21,8 +21,8 @@ def execute(manifest,identity,admission,claim_factory,api,guard,run_id,legacy_ch
     kind=admission['kind'];report=approved['report']
     need(isinstance(report['subjectCode'],str) and re.fullmatch('[1-9][0-9]{0,9}',report['subjectCode']),
          'noncanonical category refused')
-    need((kind=='vehicle' and report.get('plate') and report['subjectCode'] in {'1144','1145'}) or
-         (kind=='nonvehicle' and not report.get('plate') and report['subjectCode'] not in {'1144','1145'}),
+    need((kind=='vehicle' and report.get('plate') and report['subjectCode'] in VEHICLE_CATEGORIES) or
+         (kind=='nonvehicle' and not report.get('plate') and report['subjectCode'] not in VEHICLE_CATEGORIES),
          'issue kind contradicts municipal report')
     expected=canonical(admission)
     evidence=legacy_check(approved,identity)
