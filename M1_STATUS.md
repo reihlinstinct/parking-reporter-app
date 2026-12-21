@@ -39,8 +39,9 @@ This is evidence for that commit, not a promise that every future main commit
 passes. Counts include guarded/opt-in cases and are not a count of live filings.
 
 The Android CI matrix runs API 29, 30 and 36 when the code-change gate
-selects the emulator jobs. Weekly coverage probes additional versions,
-including API 37. API 26 emulator coverage is not claimed; minSdk remains 26.
+selects the emulator jobs. The weekly API 29 and 37.0 runs are known-unstable
+probes, not proven green. The API 37.0 leg is experimental and allowed to fail
+(`continue-on-error`). API 26 has no emulator coverage; minSdk remains 26.
 A build supporting an API is not proof of field validation on every physical device.
 
 Inspected synthetic screenshots and recordings cover selected Hebrew layouts,
