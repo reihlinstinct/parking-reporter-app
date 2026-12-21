@@ -1,4 +1,4 @@
-"""Main-only one-run encrypted batch worker. Default-off workflow activation.
+"""One-run encrypted batch worker for main or a dated Stable filing branch. Default-off workflow activation.
 
 No report-content command execution, retry, resume, source branch or filing PR.
 """
