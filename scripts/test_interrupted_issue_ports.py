@@ -13,7 +13,8 @@ from interrupted_issue_effect_port import guarded_api
 from interrupted_issue_git_port import AtomicArchivePort, conditional_commit, walk_tree
 from interrupted_issue_history import git_oid, path_for
 from interrupted_issue_port_proofs import DOMAIN, ROLES, Scope, Verifier, qualify_inventory, qualify_owner, qualify_prior_run
-from test_interrupted_issue_continuation import CASE, P1, P2
+from test_interrupted_issue_continuation import AttachOnly, CASE, P1, P2
+from test_interrupted_issue_entrypoint import Fixture
 
 
 class ProofTests(unittest.TestCase):
@@ -69,6 +70,36 @@ class ProofTests(unittest.TestCase):
         self.assertEqual(payload,qualify_prior_run(self.v,e,scope,**args))
         with self.assertRaisesRegex(ValueError,'scope or role refused'):
             qualify_prior_run(self.v,e,scope,**dict(args,pinned_effect_log='4'*64))
+
+    def test_attach_only_requires_a_prior_run_proof_for_the_exact_accepted_case(self):
+        f=Fixture(action='attach_only',photos=('attaching','pending'))
+        p=f.plan
+        scope=Scope(p['issue'],p['priorRevision'],digest(p),self.scope.archive_head,self.scope.ledger_head,9)
+        args=dict(pinned_effect_log='1'*64,pinned_source='2'*40)
+        base=dict(scope=scope.values(),priorRunId=p['priorRunId'],proofSha256=p['approvedProof'],
+                  sourceCommit=args['pinned_source'],effectLogSha256=args['pinned_effect_log'],noLaterEffect=True)
+        proof=dict(base,outcome='terminated-after-case-acceptance',caseSha256=digest(p['municipalCase']),
+                   oldWorkersStopped=True)
+        wrong=[dict(base,outcome='terminated-before-create'),dict(proof,caseSha256='3'*64),
+               dict(proof,noLaterEffect=False),dict(proof,oldWorkersStopped=False)]
+        phases=[]
+        def wired(payload):
+            envelope=self.sign('prior-run',payload)
+            def check(_claim,plan,phase):
+                phases.append(phase)
+                return qualify_prior_run(self.v,envelope,scope,plan=plan,**args)==payload
+            return check
+        for payload in wrong:
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError,'scope or role refused'):
+                f.run(api=AttachOnly(f.api),verify_prior_run=wired(payload))
+            self.assertEqual([],f.writes)
+            self.assertEqual([],f.api.calls)
+        out=f.run(api=AttachOnly(f.api),verify_prior_run=wired(proof))
+        self.assertEqual(['before_reservation']*5,phases)
+        self.assertEqual(['before_reservation','before_attachment_proved_absent','before_attachment'],f.phases)
+        self.assertEqual([P1,P2],f.api.calls)
+        self.assertEqual('complete',out['state'])
+        self.assertEqual(CASE,out['case'])
 
     def test_gateway_receives_current_epoch_and_rejects_stale_between_check_and_effect(self):
         plan=dict(action='attach_only',municipalCase=CASE,missing=[P1],priorUncertainProvedAbsent=[P1])

@@ -45,6 +45,17 @@ class CrossLaneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'unrecognized recovery-lane namespace'):
             inspect_lanes(**self.args(f,{'api-issue-recovery-v42/other.aesgcm':v}))
 
+    def test_complete_successor_must_bind_the_pinned_receipt_ciphertext(self):
+        f=Fixture(); issue='6'*64
+        path=f'api-issue-successors/{issue}.aesgcm'
+        receipt_path=f'api-issues/{issue}.aesgcm'
+        v=dict(self.successor(issue,'9'*40),state='complete',startedRecordOid='a'*40,
+               receiptCanonicalPath=receipt_path,receiptCiphertextSha256='b'*64)
+        with self.assertRaisesRegex(ValueError,'receipt missing from pinned archive'):
+            inspect_lanes(**self.args(f,{path:v}))
+        with self.assertRaisesRegex(ValueError,'receipt ciphertext digest mismatch'):
+            inspect_lanes(**self.args(f,{path:v,receipt_path:{'synthetic':True}}))
+
     def test_1061_style_current_claim_rewrite_and_revision_drift_refused(self):
         f=Fixture(); existing=f.read()['claim']; existing['record']['recovery']={'synthetic':True}
         ciphertext=encrypt_record(existing,f.password); oid=git_oid(ciphertext)

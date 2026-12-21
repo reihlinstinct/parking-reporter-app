@@ -82,12 +82,20 @@ def qualify_other_lanes(verifier, envelope, scope, *, complete_index_digest):
 
 
 def qualify_prior_run(verifier, envelope, scope, *, plan, pinned_effect_log, pinned_source):
-    need(hex_id(pinned_effect_log,64) and hex_id(pinned_source,40) and
-         digest(plan)==scope.plan_sha and plan['action'] in {'complete_reserved','abort_reserved'},
-         'exact pre-create run proof needed')
-    return verifier.verify('prior-run',envelope,dict(scope=scope.values(),priorRunId=plan['priorRunId'],
-                           proofSha256=plan['approvedProof'],sourceCommit=pinned_source,effectLogSha256=pinned_effect_log,
-                           outcome='terminated-before-create',noLaterEffect=True))
+    need(isinstance(plan,dict) and hex_id(pinned_effect_log,64) and hex_id(pinned_source,40) and
+         digest(plan)==scope.plan_sha and plan.get('action') in {'complete_reserved','abort_reserved','attach_only'},
+         'exact prior run proof needed')
+    payload=dict(scope=scope.values(),priorRunId=plan['priorRunId'],proofSha256=plan['approvedProof'],
+                 sourceCommit=pinned_source,effectLogSha256=pinned_effect_log,noLaterEffect=True)
+    if plan['action']=='attach_only':
+        # The original run accepted a case. Do not reuse or reinterpret a pre-create proof.
+        # Inventory (including any uncertain upload) is qualified separately against this case.
+        need(isinstance(plan.get('municipalCase'),dict) and plan['municipalCase'],'exact accepted case needed')
+        payload.update(outcome='terminated-after-case-acceptance',caseSha256=digest(plan['municipalCase']),
+                       oldWorkersStopped=True)
+    else:
+        payload.update(outcome='terminated-before-create')
+    return verifier.verify('prior-run',envelope,payload)
 
 
 def qualify_inventory(verifier, envelope, scope, *, inventory, verified_case, independently_known_source,

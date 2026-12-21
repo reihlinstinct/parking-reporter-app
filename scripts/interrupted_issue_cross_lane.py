@@ -65,6 +65,14 @@ def inspect_lanes(archive, ledger, issue, claim_revision, *, own_continuation_oi
             # successor has its own manifest, photo digests, or receipt identity.
             need(i['issue']!=issue and i['predecessor_blob']!=claim_revision and
                  x.get('receiptCanonicalPath')!=canonical_path,'owner-successor conflicts with continuation')
+            if x['state']=='complete':
+                receipt_path=x['receiptCanonicalPath']; receipt_oid=tree.get(receipt_path)
+                need(hex_id(receipt_oid,40),'successor receipt missing from pinned archive')
+                receipt=read_blob(receipt_path,receipt_oid)
+                need(isinstance(receipt,bytes) and hashlib.sha256(receipt).hexdigest()==x['receiptCiphertextSha256'],
+                     'successor receipt ciphertext digest mismatch')
+                read_claim(issue_from(receipt_path,CANONICAL),receipt_oid,receipt,
+                           key_id=key_id,seed=seed,password=password)
             indexed.append((path,oid))
         elif path.startswith(V1):
             identity=issue_from(path,V1)
