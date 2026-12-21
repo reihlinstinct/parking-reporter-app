@@ -79,6 +79,38 @@ class ContinuationTest(unittest.TestCase):
         self.assertEqual([P2],api.calls); self.assertEqual([P1,P2],out['attached'])
         self.assertEqual('complete',out['state']); self.assertEqual(CASE,out['case'])
 
+    def test_authoritative_inventory_proves_prior_uncertain_photo_absent(self):
+        rec=claim('attaching',('attaching','pending')); api=Effects(); store=Journal(); phases=[]
+        inv=dict(case=CASE,attached=[],proof='f'*64)
+        plan=self.plan(rec,'attach_only',inv)
+        self.assertEqual([P1],plan['priorUncertainProvedAbsent'])
+        self.assertEqual([P1,P2],plan['missing'])
+        def verifier(p, phase):
+            self.assertEqual(inv,p['inventory'])
+            self.assertEqual([P1],p['priorUncertainProvedAbsent'])
+            phases.append(phase)
+            return True
+        self.execute(plan,rec,AttachOnly(api),journal=store,verify=verifier)
+        self.assertEqual([P1,P2],api.calls)
+        self.assertEqual(['before_reservation','before_attachment_proved_absent','before_attachment'],phases)
+        self.assertEqual([P1],store.items[-1]['plan']['priorUncertainProvedAbsent'])
+
+    def test_negative_inventory_no_longer_qualified_at_effect_leaves_photo_held(self):
+        rec=claim('attaching',('attaching','pending')); api=Effects(); store=Journal()
+        plan=self.plan(rec,'attach_only',dict(case=CASE,attached=[],proof='f'*64))
+        with self.assertRaisesRegex(ValueError,'prerequisites unavailable'):
+            self.execute(plan,rec,AttachOnly(api),journal=store,
+                         verify=lambda p,phase:phase!='before_attachment_proved_absent')
+        self.assertEqual([],api.calls)
+        self.assertEqual('attaching',store.items[-1]['state'])
+        self.assertEqual(P1,store.items[-1]['currentPhoto'])
+
+    def test_complete_reserved_requires_explicit_effect_adapter(self):
+        rec=claim(); store=Journal()
+        with self.assertRaisesRegex(ValueError,'adapter incomplete'):
+            self.execute(self.plan(rec),rec,None,journal=store)
+        self.assertEqual([],store.items)
+
     def test_inventory_with_both_photos_records_completion_without_effect(self):
         rec=claim('attaching',('attached','attaching')); api=Effects(); store=Journal()
         inv=dict(case=CASE,attached=[P1,P2],proof='f'*64)

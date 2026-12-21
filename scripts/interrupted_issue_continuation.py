@@ -50,6 +50,7 @@ def establish_plan(issue, revision, claim, *, action, proved, case_inventory=Non
          'original photo states out of order')
     # The previous controller writes 'creating' before calling the municipality. It can
     # also stop after that call, so even a missing receipt does not prove non-intake.
+    uncertain_proved_absent = []
     if action in {'complete_reserved', 'abort_reserved'}:
         need(rec['state'] == 'reserved' and rec.get('case') is None and
              'municipalCreateAccepted' not in rec and 'photosAttached' not in rec and
@@ -70,12 +71,17 @@ def establish_plan(issue, revision, claim, *, action, proved, case_inventory=Non
         need(len(set(present)) == len(present) and set(present) <= set(hashes) and
              {h for h, state in zip(hashes, states) if state == 'attached'} <= set(present),
              'inventory conflicts with durable receipt')
+        # An old attaching checkpoint alone proves neither absence nor presence.
+        # Only the complete, independently qualified case inventory may classify it.
+        uncertain_proved_absent = [h for h, state in zip(hashes, states)
+                                  if state == 'attaching' and h not in present]
     else:
         raise ValueError('unknown continuation action')
     return dict(action=action, issue=issue, priorRevision=revision, claimSha256=digest(claim),
                 priorRunId=rec['runId'], manifestSha256=claim['issue']['manifestSha256'],
                 approvedProof=proved, municipalCase=copy.deepcopy(case), knownPresent=list(present),
-                missing=[h for h in hashes if h not in present], inventory=copy.deepcopy(case_inventory))
+                missing=[h for h in hashes if h not in present],
+                priorUncertainProvedAbsent=uncertain_proved_absent, inventory=copy.deepcopy(case_inventory))
 
 
 def execute(plan, claim, *, verify, current, journal, api):
@@ -96,6 +102,9 @@ def execute(plan, claim, *, verify, current, journal, api):
     expected = digest(p)
     if p['action'] == 'attach_only':
         need(not callable(getattr(api, 'create', None)), 'attachment adapter must not expose create')
+    if p['action'] == 'complete_reserved':
+        need(callable(getattr(api, 'create', None)) and callable(getattr(api, 'attach', None)),
+             'reserved continuation adapter incomplete')
     if p['action'] == 'abort_reserved':
         need(api is None, 'abort must not expose municipal effects')
     case = copy.deepcopy(p['municipalCase'])
@@ -135,7 +144,12 @@ def execute(plan, claim, *, verify, current, journal, api):
         if photo['sha256'] not in p['missing']:
             continue
         checkpoint('attaching', photo['sha256'])
-        guard('before_attachment')
+        # The proof gate must requalify the authoritative negative inventory for a
+        # previously uncertain photo at the point of effect, not accept a generic retry.
+        if photo['sha256'] in p['priorUncertainProvedAbsent']:
+            guard('before_attachment_proved_absent')
+        else:
+            guard('before_attachment')
         need(api.attach(copy.deepcopy(case), copy.deepcopy(report), copy.deepcopy(photo)) is True,
              'continuation attachment outcome uncertain')
         record['attached'].append(photo['sha256'])
