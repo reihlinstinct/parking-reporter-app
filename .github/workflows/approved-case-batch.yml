@@ -1,4 +1,4 @@
-name: Approved multi-case batch, one main-only run (default off)
+name: Approved multi-case batch, one run on main or a dated Stable filing branch (default off)
 'on':
   workflow_dispatch:
     inputs:
