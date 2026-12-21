@@ -3,7 +3,7 @@ package io.github.reihlinstinct.reporter
 import android.net.Uri
 import io.github.reihlinstinct.reporter.ui.theme.AppTheme
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
