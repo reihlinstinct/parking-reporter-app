@@ -38,10 +38,10 @@ same exact head: [display run](https://github.com/reihlinstinct/parking-reporter
 This is evidence for that commit, not a promise that every future main commit
 passes. Counts include guarded/opt-in cases and are not a count of live filings.
 
-Per-PR emulator coverage is API30 and API36. Weekly coverage probes additional
-versions; API29 and API37 remain known-unstable probes, and API26 emulator
-coverage is not claimed. minSdk remains 26. A build supporting an API is not
-proof of field validation on every physical device.
+The Android CI matrix runs API 29, 30 and 36 when the code-change gate
+selects the emulator jobs. Weekly coverage probes additional versions,
+including API 37. API 26 emulator coverage is not claimed; minSdk remains 26.
+A build supporting an API is not proof of field validation on every physical device.
 
 Inspected synthetic screenshots and recordings cover selected Hebrew layouts,
 IME scrolling, duplicate catalog paths and registry states. They do not prove
