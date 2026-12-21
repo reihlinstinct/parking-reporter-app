@@ -74,7 +74,7 @@ Paths in this table are relative to `app/src/main/java/io/github/reihlinstinct/r
 
 ```mermaid
 flowchart LR
-    active[("Active Room v1 ledger")]
+    active[("Active Room schema 2 ledger")]
     encryption["Inactive field-encryption components<br/>key custody, codec, encrypted repository"]
     activation["Planned factory/lifecycle activation<br/>migration proof and review gates"]
     demo["Synthetic PRPKG2 diagnostic<br/>signed/encrypted packages"]
@@ -104,7 +104,7 @@ flowchart TB
 Ordinary CI does not stage a live case. Manual `workflow_dispatch` workflows differ in effect and gates and are not interchangeable. `city-readonly-checks.yml` reads data; `live-emulator-e2e.yml` has its own [live E2E](docs/LIVE_E2E.md) opt-in chain. Encrypted-package submission routes are separate:
 
 - `submission-branch.yml` accepts one approved case from a `submission/` branch. Its source guard checks the owner account, first run attempt, exact current-main (or explicitly approved, review-gated) source, green source checks, an unexpired approval of at most six hours, and well-formed input hash pins before execution secrets. The pins are matched against package bytes after staging in the secret-bearing job.
-- `approved-case-batch.yml` accepts one or more approved cases in one main-only run. It is skipped unless `APPROVED_BATCH_ROUTE_ENABLED` equals `APPROVED_BATCH_V1`; its dispatch guard checks the owner account, first attempt, exact green main, expiry and a well-formed encrypted input hash pin. That pin is matched against package bytes after staging in the secret-bearing job. The variable's current value is not asserted here.
+- `approved-case-batch.yml` accepts one or more approved cases in one run from `main` or a dated `submission/stable-main-YYYYMMDD` filing branch. It is skipped unless `APPROVED_BATCH_ROUTE_ENABLED` equals `APPROVED_BATCH_V1`; its dispatch guard checks the owner account, first attempt, exact current head of the selected filing branch, required green checks, expiry and a well-formed encrypted input hash pin. The secret-bearing job matches that pin against the staged bytes and requires the reporting VPN before any municipal request. This does not assert the variable's current value or live VPN availability. The workflow display name and the worker docstring still say "main-only"; the ref guards define the supported branches.
 - `supervised-api-trial.yml` and `two-car-ci.yml` are older fixed-incident routes, not general submission entry points. They use pinned activation data and expiry checks. Their dispatch boundaries differ from the two general routes and should not be treated as equivalent owner/source guards.
 
 These submission workflows share the `live-emulator-e2e` concurrency group. `live-batch-hybrid.yml` is hard-disabled (`if: false`) and files nothing. See [submission branch](docs/SUBMISSION_BRANCH.md) and [live batch input](docs/LIVE_BATCH_INPUT.md). This description does not dispatch a workflow, grant filing authority, claim a recent passing run, or establish physical-device validation.
