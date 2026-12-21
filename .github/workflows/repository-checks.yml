@@ -49,10 +49,6 @@ jobs:
           persist-credentials: false
       # Reproduces the fresh-install device state (no files/ dir) with a mock
       # adb; guards the fix for run 42755730613's pre-launch staging failure.
-      - name: Run the staging regression test
-        run: bash scripts/test-stage-live-files.sh
-      - name: Test encrypted live process diagnostics (mock adb only)
-        run: python3 scripts/test_live_instrumentation_capture.py
       - name: Minimal batch manifest derivation tests (offline only)
         run: |
           python3 scripts/test_case_readonly.py
@@ -87,11 +83,6 @@ jobs:
           java-version: '17'
       - name: Private bridge subprocess timeout and death tests (synthetic only)
         run: python3 scripts/test_batch_bridge_process.py
-      - name: Test pre-start proof through encryption and shredding
-        run: |
-          python3 scripts/test_live_prestart_proof.py
-          python3 scripts/run_unittest_file.py scripts/test_prove_live_pre_case_retry.py
-          python3 scripts/run_unittest_file.py scripts/test_live_retry_workflow_guard.py
       - name: Private live photo staging safety tests
         run: python3 scripts/test_fetch_live_photo.py
   python-smoke:
@@ -150,8 +141,6 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_authenticated_review_import.py' -v
       - name: Architecture documentation source-map checks
         run: python3 -m unittest discover -s tests -p 'test_architecture_docs.py' -v
-      - name: Encrypted live input bundle regression tests
-        run: python3 -m unittest discover -s tests -p 'test_live_bundle.py' -v
       - name: Native ELF alignment inspector regressions (synthetic APKs only)
         run: python3 -m unittest discover -s tests -p 'test_native_alignment.py' -v
       - name: Mock municipal API server tests
@@ -162,18 +151,12 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_prpkg2_spec.py' -v
       - name: Disability tag vector parity and contrast tests
         run: python3 -m unittest discover -s tests -p 'test_disability_tag_vectors.py' -v
-      - name: Live emulator API and predownload regression tests
-        run: python3 -m unittest discover -s tests -p 'test_live_emulator_api.py' -v
       - name: Emulator health gate regression tests
         run: python3 -m unittest discover -s tests -p test_emulator_preflight.py
       - name: API29 actual heap preflight regression tests
         run: python3 -m unittest discover -s tests -p test_api29_heap_preflight.py -v
       - name: Bounded recovery proof regression tests
         run: python3 -m unittest discover -s tests -p test_api29_recovery_proof.py -v
-      - name: Offline submit preflight and VPN regression tests
-        run: |
-          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_trial_submit_preflight.py' -v
-          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_vpn_submit.py' -v
       - name: Weekly matrix failure reporter regression (mock gh, no network)
         run: python3 -m unittest discover -s tests -p 'test_weekly_matrix_reporter.py' -v
       - name: Emulator snapshot cache key, provenance and benchmark tests (offline)

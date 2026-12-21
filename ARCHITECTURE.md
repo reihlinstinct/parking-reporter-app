@@ -1,6 +1,6 @@
 # Architecture
 
-Development preview, not a production-readiness claim. This is the current Android runtime map, checked against source on 2026-11-16. Implementation status must be rechecked when code changes. The [design notes](docs/DESIGN.md), [preview status](M1_STATUS.md) and [live-test gates](docs/LIVE_E2E.md) add detail.
+Development preview, not a production-readiness claim. This is the current Android runtime map, checked against source on 2026-11-16. Implementation status must be rechecked when code changes. The [design notes](docs/DESIGN.md), [preview status](M1_STATUS.md) and [live-test gates](trial/README.md) add detail.
 
 Solid arrows below describe active paths. Dashed arrows describe inactive or proposed work, not hidden runtime transport. No diagram authorizes a live municipal case.
 
@@ -101,7 +101,7 @@ flowchart TB
     live --> records["Encrypted evidence/run records<br/>uncertain outcomes require reconciliation"]
 ```
 
-Ordinary CI does not stage a live case. Manual `workflow_dispatch` workflows differ in effect and gates and are not interchangeable. `city-readonly-checks.yml` reads data; `live-emulator-e2e.yml` has its own [live E2E](docs/LIVE_E2E.md) opt-in chain. Encrypted-package submission routes are separate:
+Ordinary CI does not stage a live case. Manual `workflow_dispatch` workflows differ in effect and gates and are not interchangeable. `city-readonly-checks.yml` reads data. The legacy `live-emulator-e2e` UI lane, the m0 submit phase and the trial-data rotation workflow were retired 2026-12-15 (owner decision); the m0 `login-only` diagnostic remains. Encrypted-package submission routes are separate:
 
 - `submission-branch.yml` accepts one approved case from a `submission/` branch. Its source guard checks the owner account, first run attempt, exact current-main (or explicitly approved, review-gated) source, green source checks, an unexpired approval of at most six hours, and well-formed input hash pins before execution secrets. The pins are matched against package bytes after staging in the secret-bearing job.
 - `approved-case-batch.yml` accepts one or more approved cases in one run from `main` or a dated `submission/stable-main-YYYYMMDD` filing branch. It is skipped unless `APPROVED_BATCH_ROUTE_ENABLED` equals `APPROVED_BATCH_V1`; its dispatch guard checks the owner account, first attempt, exact current head of the selected filing branch, required green checks, expiry and a well-formed encrypted input hash pin. The secret-bearing job matches that pin against the staged bytes and requires the reporting VPN before any municipal request. This does not assert the variable's current value or live VPN availability. The workflow display name and the worker docstring still say "main-only"; the ref guards define the supported branches.
