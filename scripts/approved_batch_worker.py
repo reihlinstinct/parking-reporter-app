@@ -540,7 +540,8 @@ def main():
                         photo_oids=photo_oids,key_id='ci-issue-v1',seed=issue_seed,password=password,
                         token=env['BATCH_PRIVATE_CONTENTS_TOKEN'],api=adapter,guard=guard,
                         current_trees=lambda:private_trees(env),run_id=env['GITHUB_RUN_ID'],results=done,
-                        reuse_source=lambda:verified_ack_source(env,root/'input.zip.enc',archive=snapshots[0],ledger=snapshots[1]))
+                        reuse_source=lambda:verified_ack_source(env,root/'input.zip.enc',archive=snapshots[0],ledger=snapshots[1]),
+                        observer=lambda event: print('APPROVED_ISSUE_EFFECT code=' + event.value))
                     need(result['outcome']=='complete','conscious issue warning acknowledgment required')
                 finally:
                     (root/'result.json.enc').write_bytes(encrypt_record({'reports':done},password))

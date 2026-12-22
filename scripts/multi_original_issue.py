@@ -5,7 +5,7 @@ One logical issue journal contains all evidence and progress; existing/uncertain
 """
 import copy
 import hashlib
-from approved_report import canonical, normalize, perform
+from approved_report import canonical, normalize, perform, IssueEffectEvent, observe_issue_effect
 from bound_issue_input import verify
 from issue_history_snapshot import scan
 from live_batch_input import need
@@ -31,7 +31,7 @@ def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, pa
                 sameIssueHeld=any(s['sameIssueHeld'] for s in states))
 
 
-def reserve_one(manifest, approval, *, key_id, seed, history, claim_factory, api, guard, run_id):
+def reserve_one(manifest, approval, *, key_id, seed, history, claim_factory, api, guard, run_id, observer=None):
     """Admit, preflight and create-only reserve ONE multi-original issue. No municipal write.
 
     Returns dict(state, check) for perform(), or the admission decision when it refuses."""
@@ -74,7 +74,12 @@ def reserve_one(manifest, approval, *, key_id, seed, history, claim_factory, api
         except BaseException:
             poisoned=True
             raise
-    save();check()
+    try:
+        save()
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.CLAIM_UNVERIFIED)
+        raise
+    check()
     state=dict(manifest=approved,frozen=frozen,report=approved['report'],originals=approved['originals'],
                claims=[claim],record=record,save=save)
     return dict(state=state,check=check)
