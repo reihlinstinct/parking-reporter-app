@@ -99,7 +99,10 @@ class ReviewRecreationTest {
                 compose.waitForIdle()
                 val busy = compose.onAllNodesWithText(busyText).fetchSemanticsNodes().isNotEmpty()
                 val failed = compose.onAllNodesWithText(failedText).fetchSemanticsNodes().isNotEmpty()
-                if (!busy || attempts >= 3) {
+                // Success may have appeared at the timeout boundary. Recheck after
+                // settling the UI so that a completed save is never knowingly retried.
+                if (compose.onAllNodesWithText(savedText).fetchSemanticsNodes().isNotEmpty()) break
+                if (!busy || failed || attempts >= 3) {
                     val revision = runBlocking { db.reports().find(id)?.revision }
                     fail("draft save did not reach revision 8 after $attempts attempt(s): busyShown=$busy failedShown=$failed revision=" +
                         (revision?.toString() ?: "missing"))
