@@ -5,6 +5,7 @@ import json
 import re
 import stat
 import zipfile
+from enum import Enum
 from pathlib import Path
 
 from live_batch_input import need, no_duplicates
@@ -164,7 +165,7 @@ def normalize(manifest):
     return manifest, frozen
 
 
-def reserve(manifest, frozen, claim_factory, run_id):
+def reserve(manifest, frozen, claim_factory, run_id, *, observer=None):
     """Create-only reservation of every original of ONE case. No municipal contact."""
     report = manifest['report']
     originals = manifest['originals']
@@ -182,25 +183,69 @@ def reserve(manifest, frozen, claim_factory, run_id):
 
     # Create-only reservation of EVERY original must acknowledge before any municipal write.
     # The primary goes first, so a refused primary leaves no orphan. Secondaries are pointers only.
-    save()
-    pointer = dict(schemaVersion=1, state='reserved', runId=run_id, noReplay=True,
-                   primaryOriginalSha256=originals[0]['sha256'],
-                   note='progress and receipt are recorded in the primary claim')
-    for claim in claims[1:]:
-        claim.save(copy.deepcopy(pointer))
+    try:
+        save()
+        pointer = dict(schemaVersion=1, state='reserved', runId=run_id, noReplay=True,
+                       primaryOriginalSha256=originals[0]['sha256'],
+                       note='progress and receipt are recorded in the primary claim')
+        for claim in claims[1:]:
+            claim.save(copy.deepcopy(pointer))
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.CLAIM_UNVERIFIED)
+        raise
     return dict(manifest=manifest, frozen=frozen, report=report, originals=originals, claims=claims,
                 record=record, save=save)
 
 
-def perform(state, api, guard):
+class IssueEffectEvent(Enum):
+    CLAIM_UNVERIFIED = 'CLAIM_UNVERIFIED'
+    PRE_SEND_GUARD_REFUSED = 'PRE_SEND_GUARD_REFUSED'
+    CREATE_BRIDGE_INVOKED = 'CREATE_BRIDGE_INVOKED'
+    CREATE_ACK_UNVERIFIED = 'CREATE_ACK_UNVERIFIED'
+    CREATE_ACK_VERIFIED = 'CREATE_ACK_VERIFIED'
+    CREATE_ACK_PERSIST_UNVERIFIED = 'CREATE_ACK_PERSIST_UNVERIFIED'
+
+
+def observe_issue_effect(observer, event):
+    # Diagnostics are best effort; a broken log sink must not change effect semantics.
+    if observer is not None:
+        try:
+            observer(event)
+        except Exception:
+            pass
+
+
+def perform(state, api, guard, *, observer=None):
     """Effect phase for a case whose originals are ALL reserved. Unknown effects never auto-resume."""
     manifest, report, originals = state['manifest'], state['report'], state['originals']
     claims, record, save = state['claims'], state['record'], state['save']
-    record['state'] = 'creating'; save(); guard()
-    case = api.create(copy.deepcopy(report))
-    need(attachable_receipt(case), 'municipal create receipt uncertain')
+    record['state'] = 'creating'
+    try:
+        save()
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.CLAIM_UNVERIFIED)
+        raise
+    try:
+        guard()
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.PRE_SEND_GUARD_REFUSED)
+        raise
+    payload = copy.deepcopy(report)
+    # This is local bridge invocation, not evidence that an HTTP request was sent.
+    observe_issue_effect(observer, IssueEffectEvent.CREATE_BRIDGE_INVOKED)
+    try:
+        case = api.create(payload)
+        need(attachable_receipt(case), 'municipal create receipt uncertain')
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.CREATE_ACK_UNVERIFIED)
+        raise
+    observe_issue_effect(observer, IssueEffectEvent.CREATE_ACK_VERIFIED)
     record.update(case=copy.deepcopy(case), municipalCreateAccepted=True, state='created', photosAttached=False)
-    save()
+    try:
+        save()
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.CREATE_ACK_PERSIST_UNVERIFIED)
+        raise
     for index, photo in enumerate(report['photos']):
         record['state'] = 'attaching'; record['photos'][index]['state'] = 'attaching'
         save(); guard()

@@ -43,6 +43,9 @@ class EntryTests(unittest.TestCase):
   self.exercise('mixed-cas-conflict')
  def test_mixed_second_create_uncertain_preserves_first_receipt_and_holds(self):
   self.exercise('mixed-create-failure')
+ def test_effect_diagnostics_guard_receipt_validation_and_persistence(self):
+  for mode in ('mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'):
+   with self.subTest(mode=mode):self.exercise(mode)
  def test_legacy_ack_without_preselected_path_never_reserves(self):
   self.exercise('transport-old-ack')
  def test_wrong_ciphertext_digest_never_reserves(self):
@@ -161,7 +164,8 @@ class EntryTests(unittest.TestCase):
    subprocess.run(['git','-C',str(repo),'add','.'],check=True)
    subprocess.run(['git','-C',str(repo),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','transport'],check=True)
    transported=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
-   durable=[]
+   durable=[];writes=[];private_marker='synthetic private error contents'
+   from approved_batch_history import decrypt_claim
    work=root/'private';trees=[{p:e[2] for p,e in source.entries.items()} for source in (transported,snap)];events=[];written={}
    class Response(io.BytesIO):
     def __enter__(self):return self
@@ -169,7 +173,10 @@ class EntryTests(unittest.TestCase):
    class Open:
     def open(self,request,timeout):
      body=json.loads(request.data);blob=base64.b64decode(body['content']);oid=hashlib.sha1(b'blob '+str(len(blob)).encode()+b'\0'+blob).hexdigest();path=request.full_url.split('/contents/')[1]
-     if mode=='mixed-cas-conflict' and path.endswith(approvals[1]['admission']['issueIdentity']+'.aesgcm'):raise ValueError('synthetic later CAS conflict')
+     stage=json.loads(decrypt_claim(blob,pw))['record']['state']
+     writes.append(stage)
+     if mode=='mixed-cas-conflict' and path.endswith(approvals[1]['admission']['issueIdentity']+'.aesgcm'):raise ValueError(private_marker)
+     if mode=='mixed-ack-persist' and stage=='created':raise OSError(private_marker)
      if trees[0].get(path)!=body.get('sha'):raise ValueError('synthetic CAS')
      trees[0][path]=oid;durable.append(blob)
      if path.startswith('api-issues/'):written[path]=blob
@@ -186,7 +193,8 @@ class EntryTests(unittest.TestCase):
     def create(self,report):
      assert len([p for p in trees[0] if p.startswith('api-issues/')]) >= len(manifests)
      assert report==self.prepared[self.next];self.next+=1;events.append('create')
-     if mode=='mixed-create-failure' and self.next==2:raise ValueError('synthetic uncertain create')
+     if mode=='mixed-create-failure' and self.next==2:raise ValueError(private_marker)
+     if mode=='mixed-ack-invalid':return {'private':private_marker}
      return dict(CaseIdInCRM='00000000-0000-0000-0000-000000000000',WebCaseIdInCRM=f'synthetic-{self.next}')
     def attach(self,*args):
      events.append('attach')
@@ -219,9 +227,30 @@ class EntryTests(unittest.TestCase):
      raise AssertionError('unexpected synthetic Git read')
    env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic',BATCH_PRIVATE_REF=transported.commit,BATCH_PRIVATE_PATH=transport_path,
        BATCH_APPROVED_OUTER_SHA256='f'*64 if mode=='transport-wrong-digest' else hashlib.sha256(transport_bytes).hexdigest())
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[transported.commit,snap.commit]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure'} else 0,worker.main())
-   from approved_batch_history import decrypt_claim
+   def verify_routes(*args,**kwargs):
+    if mode=='mixed-presend-guard' and writes[-1:]==['creating']:
+     raise ValueError(private_marker)
+   output=io.StringIO()
+   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[transported.commit,snap.commit]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
+    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'} else 0,worker.main())
+   invocation='CREATE_BRIDGE_INVOKED'
+   verified='CREATE_ACK_VERIFIED'
+   unverified='CREATE_ACK_UNVERIFIED'
+   diagnostics={
+       'mixed-cas-conflict':['CLAIM_UNVERIFIED'],
+       'mixed-presend-guard':['PRE_SEND_GUARD_REFUSED'],
+       'mixed-ack-invalid':[invocation,unverified],
+       'mixed-ack-persist':[invocation,verified,'CREATE_ACK_PERSIST_UNVERIFIED'],
+       'mixed-create-failure':[invocation,verified,invocation,unverified],
+       'mixed-noack':[],
+       'multi-fail':[invocation,verified],
+       'mixed':[invocation,verified,invocation,verified],
+   }
+   log=output.getvalue()
+   if mode in diagnostics:
+    self.assertEqual(['APPROVED_ISSUE_EFFECT code='+code for code in diagnostics[mode]],
+                     [line for line in log.splitlines() if line.startswith('APPROVED_ISSUE_EFFECT')])
+   self.assertNotIn(private_marker,log)
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
    if mode.startswith('transport-'):
     self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
@@ -278,6 +307,13 @@ class EntryTests(unittest.TestCase):
      self.assertTrue(held['reused']);self.assertTrue(held['sameIssueHeld'])
      with self.assertRaisesRegex(ValueError,'same issue held'):
       admit(kind='vehicle',original_sha=sha,identity=approvals[0]['admission']['issueIdentity'],manifest_sha=approvals[0]['admission']['manifestSha256'],evidence_snapshot=held['snapshot'],evidence_reused=True,same_issue_held=held['sameIssueHeld'])
+    return
+   if mode in {'mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'}:
+    self.assertEqual([],result['reports'])
+    self.assertEqual(['preflight','close'] if mode=='mixed-presend-guard' else ['preflight','create','close'],events)
+    expected=['reserved','reserved','creating']
+    self.assertEqual(expected+(['created'] if mode=='mixed-ack-persist' else []),writes)
+    self.assertEqual(expected,[json.loads(decrypt_claim(blob,pw))['record']['state'] for blob in durable])
     return
    if mode=='mixed-create-failure':
     self.assertEqual(1,len(result['reports']));self.assertEqual(manifests[0],result['reports'][0]['manifest'])

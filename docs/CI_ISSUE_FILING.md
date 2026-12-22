@@ -137,3 +137,20 @@ not rely on memory or a prior run's result. Where reuse is detected, follow
 the existing bound warning and acknowledgment contract in
 [REPORT_IDENTITY_WARNING.md](REPORT_IDENTITY_WARNING.md). If history is
 uncertain or a required acknowledgment is unavailable, stop for reconciliation.
+
+## Create diagnostics
+
+For the explicit issue-batch controller, `APPROVED_ISSUE_EFFECT` lines carry only
+fixed codes, in processing order. They do not contain case or report identifiers.
+
+| Code | What it means |
+| --- | --- |
+| `CLAIM_UNVERIFIED` | A reservation or the pre-create journal write did not verify. A write may already have landed. |
+| `PRE_SEND_GUARD_REFUSED` | The guard immediately before the bridge call refused. This case did not reach the create bridge. |
+| `CREATE_BRIDGE_INVOKED` | The worker reached the create bridge call. It does not prove an HTTP request was sent. |
+| `CREATE_ACK_UNVERIFIED` | The call failed or returned no attachable receipt. This does not establish non-intake. |
+| `CREATE_ACK_VERIFIED` | The worker validated an attachable create receipt. It has not yet verified its durable copy or the photo attachments. |
+| `CREATE_ACK_PERSIST_UNVERIFIED` | The receipt was validated, but its journal write did not verify. Reconcile the existing claim and receipt. |
+
+The encrypted journal and exact receipt are still the source of truth. These
+lines are best-effort diagnostics only; none is authority to retry or replay.
