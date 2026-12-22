@@ -6,6 +6,30 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.63.1] - 2026-12-14
+
+### Fixes
+
+- fix(ci): preserve digest retries on diagnostic stream errors (84084b5)
+- fix(ci): paginate check runs in the batch source guard (49d941e)
+- fix(batch): strict plate forms and per-path attribution in history guard (e4d460a)
+- fix(batch): align photo dedup with the photo+plate guard identity (afa35ee)
+
+### Other changes
+
+- Merge PR #1059: Record coarse metadata for approved batch digest failures (e7e3ddd)
+- test(ci): keep digest and transient retry tests separate (70f22ef)
+- chore(ci): report coarse metadata for batch digest failures (dfeff66)
+- Merge pull request #1058 from reihlinstinct/fix/batch-source-check-pagination (9df1c25)
+- Give offline source diagnostics realistic check-run IDs (a7a06bc)
+- Validate check-run IDs on single-page responses too (28f0592)
+- Merge pull request #1055 from reihlinstinct/fix/photo-plate-guard-history (3afbbbf)
+- Require canonical archive evidence for completed streetlight claims (9abd6cb)
+- Use the keyed issue reservation for verified legacy streetlight evidence (a9d2e70)
+- Require positive history attribution before shared-photo admission (567ff40)
+- Merge pull request #1053 from reihlinstinct/fix/compact-template-warning (12ab765)
+- Explain how to edit a template description manually (bf076bd)
+
 ## [0.63.0] - 2026-12-11
 
 ### Features
