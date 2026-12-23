@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from approved_batch_history import reconcile
+from unittest.mock import patch
+from approved_batch_history import HistoryReason, HistoryRefusal, reconcile
 from audit_legacy_history import Snapshot
 from approved_case_batch import prepare
 from supervised_api_trial import encrypt_record
@@ -108,6 +109,27 @@ class HistoryTest(unittest.TestCase):
             self.write(path,raw)
             with self.assertRaises(ValueError):self.scan()
             (self.root/path).unlink()
+
+    def test_reason_preserves_json_alias_hold_without_exposing_content(self):
+        self.write('app-reservations/held.json', json.dumps({
+            'syntheticAlias': self.trials[0]['report']['text'],
+        }).encode())
+        with self.assertRaises(HistoryRefusal) as caught:
+            self.scan()
+        self.assertIs(caught.exception.reason, HistoryReason.HELD)
+        self.assertEqual(str(caught.exception),
+                         'historical document unavailable or conflicting; reconcile without replay')
+
+    def test_invalid_json_is_not_reported_as_a_hold(self):
+        self.write('reports/old/report.json', b'{')
+        with self.assertRaises(HistoryRefusal) as caught:
+            self.scan()
+        self.assertIs(caught.exception.reason, HistoryReason.INVALID_EVIDENCE)
+
+    def test_capacity_refusal_keeps_the_same_limit(self):
+        with patch('approved_batch_history.MAX_TOTAL', 0), self.assertRaises(HistoryRefusal) as caught:
+            self.scan()
+        self.assertIs(caught.exception.reason, HistoryReason.CAPACITY)
 
     def test_missing_ledger_never_means_empty(self):
         (self.root/'ledger.json').unlink()

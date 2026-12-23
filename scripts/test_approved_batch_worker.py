@@ -461,6 +461,20 @@ class SafeFailureTest(unittest.TestCase):
         self.assertEqual(w.safe_batch_failure(canary,ValueError(canary)),
                          'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
 
+    def test_history_reasons_are_fixed_and_only_used_in_history_phases(self):
+        from approved_batch_history import HistoryRefusal, HistoryReason
+        marker = 'private-history-canary@example.invalid'
+        for reason in HistoryReason:
+            with self.subTest(reason=reason):
+                error = HistoryRefusal(reason, marker)
+                self.assertEqual(w.safe_batch_failure('HISTORY_RECONCILE', error),
+                                 'APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason='+reason.value)
+                self.assertEqual(w.safe_batch_failure('FETCH', error),
+                                 'APPROVED_BATCH_FAILURE phase=FETCH reason=VALIDATION')
+        invalid = HistoryRefusal(marker, marker)
+        self.assertEqual(w.safe_batch_failure('HISTORY_RECONCILE', invalid),
+                         'APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason=VALIDATION')
+
     def test_fetch_structured_reason_revalidated_and_content_free(self):
         from fetch_live_batch import BatchFetchFailure
         for value in ['HTTP_403','HTTP_599','TIMEOUT','TRANSPORT','LOCAL_IO','VALIDATION','REDIRECT','DIGEST','SIZE','INTERNAL']:
