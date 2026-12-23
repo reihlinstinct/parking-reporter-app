@@ -134,13 +134,28 @@ class MockMunicipalTest(unittest.TestCase):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
         c.request("POST", PREFIX + "Login", b"{}", {"Ocp-Apim-Subscription-Key": "k"})
         r = c.getresponse()
-        self.assertEqual((r.status, r.getheader("Location")), (302, "http://127.0.0.1:1/never"))
+        self.assertEqual((r.status, r.getheader("Location")), (302, "/__mock/redirect-target"))
         r.read(); c.close()
+        self.assertEqual(self.ctl("stats")["requests"], {"Login": 1})
+        # A follow-enabled test client reaches the counted local target.
+        status, payload = self.post("Login", {})
+        self.assertEqual((status, json.loads(payload)), (200, {"synthetic_redirect_target": True}))
+        self.assertEqual(self.ctl("stats")["requests"], {"Login": 2, "RedirectTarget": 1})
         self.ctl("scenario", {"mode": "slow", "delay": 0.05})
         import time
         start = time.monotonic()
         self.assertEqual(self.post("Login", {})[0], 200)
         self.assertGreaterEqual(time.monotonic() - start, 0.04)
+
+    def test_queued_case_attachment_strictness_lasts_until_reset(self):
+        self.ctl("scenario", {"mode": "queued_case", "count": 1})
+        self.assertEqual(self.post("CreateCase", {})[0], 200)
+        # An ordinary CreateCase after the one queued response is not a reset.
+        self.assertIn("CaseNumberInCRM", json.loads(self.post("CreateCase", {})[1]))
+        unmatched = {"caseIdInCRM": "synthetic-unmatched", "webCaseIdInCRM": "synthetic-unmatched"}
+        self.assertEqual(self.post("AddFileToCase", unmatched)[0], 422)
+        self.ctl("reset")
+        self.assertEqual(self.post("AddFileToCase", unmatched)[0], 200)
 
     def test_drop_closes_connection(self):
         self.ctl("scenario", {"mode": "drop"})
