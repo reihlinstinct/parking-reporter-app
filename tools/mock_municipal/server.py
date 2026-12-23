@@ -224,9 +224,9 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OverflowError):
                 return self._send(400, {"is_success": False})
             return self._send(200, {"is_success": True, "incidents": [
-                {"createdon": day.isoformat() + "T12:00:00+02:00", "ticketnumber": "0000-0000001"},
-                {"createdon": previous.isoformat() + "T12:00:00+02:00", "ticketnumber": "0000-0000002"},
-                {"createdon": day.isoformat() + "T23:30:00Z", "ticketnumber": "0000-0000003"},
+                {"createdon": day.isoformat() + "T12:00:00+02:00", "ticketnumber": "MOCK-CASE-TODAY"},
+                {"createdon": previous.isoformat() + "T12:00:00+02:00", "ticketnumber": "MOCK-CASE-PRIOR-DAY"},
+                {"createdon": day.isoformat() + "T23:30:00Z", "ticketnumber": "MOCK-CASE-CROSSES-MIDNIGHT"},
             ]})
         if method == "GET":  # GetSubjectCategories
             return self._send(200, CATEGORIES)
