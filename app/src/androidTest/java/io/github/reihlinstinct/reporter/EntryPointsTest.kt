@@ -116,6 +116,18 @@ class EntryPointsTest {
             municipalSubscriptionKey = "synthetic-key", municipalUsername = "synthetic-user", municipalPassword = "synthetic-password")
         val signal = mutableStateOf(EntrySignal(1, EntryIntents.Request.SharedPhoto(
             "content://il.sidewalks.reporter.testshare/topic-bootstrap.jpg")))
+        val reviewTitle = "בדיקת הדיווח"
+        val pickerTitle = "חפש נושא, תיאור או מספר"
+        // Cold review import and catalog bootstrap can each be slow on API 29/30.
+        // Observe each phase once and fail with its name rather than repeat the tap.
+        fun awaitVisible(text: String, phase: String) {
+            try {
+                compose.waitUntil(25_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+            } catch (timeout: ComposeTimeoutException) {
+                throw AssertionError("Timed out during synthetic topic picker: $phase", timeout)
+            }
+            compose.onNodeWithText(text).assertIsDisplayed()
+        }
         try {
             compose.setContent { io.github.reihlinstinct.reporter.ui.theme.AppTheme {
                 AppShell(authenticate = { _, _, action -> authentications++; action() }, hasDeviceCredential = { true },
@@ -130,14 +142,15 @@ class EntryPointsTest {
                         override fun attachPhoto(token: String, caseIdInCRM: String, webCaseIdInCRM: String, fileName: String, jpeg: ByteArray) = error("no attachment")
                     } })
             } }
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("בדיקת הדיווח").fetchSemanticsNodes().isNotEmpty() }
+            awaitVisible(reviewTitle, "shared-photo review")
             if (compose.onAllNodesWithText("למצוא רחוב ומספר בית?").fetchSemanticsNodes().isNotEmpty())
                 compose.onNodeWithText("לא עכשיו").performClick()
             compose.onNodeWithText("בחר נושא מהעירייה").performScrollTo().performClick()
-            compose.waitUntil(15_000) { compose.onAllNodesWithText("חפש נושא, תיאור או מספר").fetchSemanticsNodes().isNotEmpty() }
+            awaitVisible(pickerTitle, "first open after catalog bootstrap")
             compose.onNodeWithText("סגור").performClick()
+            compose.onNodeWithText(pickerTitle).assertDoesNotExist()
             compose.onNodeWithText("בחר נושא מהעירייה").performScrollTo().performClick()
-            compose.onNodeWithText("חפש נושא, תיאור או מספר").assertIsDisplayed()
+            awaitVisible(pickerTitle, "reopen from the cached catalog")
             compose.runOnIdle { assertEquals(1, authentications); assertEquals(1, logins); assertEquals(1, catalogReads) }
         } finally { cleanLedgerAndOriginals(); seedSyntheticCityTopics() }
     }
