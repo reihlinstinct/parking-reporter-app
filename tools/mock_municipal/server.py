@@ -143,6 +143,10 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method):
         target = urlsplit(self.path)
         path = target.path
+        if path == "/__mock/redirect-target" and method == "GET":
+            with LOCK:
+                STATE["stats"]["RedirectTarget"] = STATE["stats"].get("RedirectTarget", 0) + 1
+            return self._send(200, {"synthetic_redirect_target": True})
         if path.startswith("/__mock/"):
             return self._control(method, path)
         if not path.startswith(PREFIX):
@@ -204,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "failure":
             return self._send(200, {**flag_fields, success_key: False, "Message": "mock failure"})
         if mode == "redirect":
-            return self._send(302, raw=b"", headers={"Location": "http://127.0.0.1:1/never"})
+            return self._send(302, raw=b"", headers={"Location": "/__mock/redirect-target"})
         if mode == "drop":
             self.close_connection = True
             return
