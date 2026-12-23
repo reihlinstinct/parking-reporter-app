@@ -3,7 +3,7 @@
   "repository": "reihlinstinct/parking-reporter-app",
   "platform": "android",
   "revision": "9a451fac41018088d602ff5c1f201167af231763",
-  "updated_at": "2026-12-23T04:21:39Z",
+  "updated_at": "2026-12-23T04:38:45Z",
   "source": {
     "application": 10763,
     "tests": 21581
@@ -18,11 +18,11 @@
     "missed": 3227,
     "total": 7662,
     "percent": 57.88,
-    "revision": "34a34009470731943f103e3183fe9fe77f6925f8",
-    "measured_at": "2026-12-23T04:08:51Z",
-    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/51243110984",
-    "artifact_id": 17626495164,
-    "digest": "sha256:db85f36d1dbacde85b7ca5d0fc3c9d44dba821f20284dda91237a67b570d034f",
+    "revision": "9a451fac41018088d602ff5c1f201167af231763",
+    "measured_at": "2026-12-23T04:27:43Z",
+    "run_url": "https://github.com/reihlinstinct/parking-reporter-app/actions/runs/51243162902",
+    "artifact_id": 17624889901,
+    "digest": "sha256:5df77f803562d6686037bbac95d108dd7716e0ee31c30b9e7b2c69dc3ecce7d0",
     "scope": "Debug JVM app classes only; excludes api-bridge and emulator/E2E"
   },
   "history": [
