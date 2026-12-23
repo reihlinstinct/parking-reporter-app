@@ -154,3 +154,10 @@ fixed codes, in processing order. They do not contain case or report identifiers
 
 The encrypted journal and exact receipt are still the source of truth. These
 lines are best-effort diagnostics only; none is authority to retry or replay.
+
+Before create diagnostics, the batch worker can also report fixed history reasons:
+`HISTORY_HELD` for a matching prior identity, `HISTORY_INVALID_EVIDENCE` for a
+refused history record or input, `HISTORY_MOVED` for a changed snapshot, and
+`HISTORY_CAPACITY` for an inventory over the byte budget. Other failures retain
+the existing reason. These codes describe future stops only; they do not resolve
+older `VALIDATION` logs, prove submission, or authorize replay or claim release.

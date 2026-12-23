@@ -4,6 +4,7 @@ No seeding, releasing, statuses, source execution, checkout, writes or claims.
 All matching aliases remain held, regardless of their recorded completion state.
 The worker owns live ref freshness and fencing every other writer.
 """
+from enum import Enum
 import hashlib
 import json
 import re
@@ -16,6 +17,26 @@ HEX = re.compile('[0-9a-f]{64}\\Z')
 PHOTOS = ('.jpg', '.jpeg', '.png', '.heic', '.webp')
 SCOPES = ('reports/', 'requests/', 'app-reservations/', '.106-state/', 'ledger/')
 MAX_TOTAL = 100 * 1024 * 1024
+
+
+class HistoryReason(Enum):
+    HELD = 'HISTORY_HELD'
+    INVALID_EVIDENCE = 'HISTORY_INVALID_EVIDENCE'
+    MOVED = 'HISTORY_MOVED'
+    CAPACITY = 'HISTORY_CAPACITY'
+
+
+class HistoryRefusal(ValueError):
+    """A fail-closed history check with a separate, fixed diagnostic reason."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def require_history(condition, message, reason=HistoryReason.INVALID_EVIDENCE):
+    if not condition:
+        raise HistoryRefusal(reason, message)
 
 
 def decrypt_claim(blob, password):
@@ -55,17 +76,18 @@ def collect_releases(snapshots, password):
             identity = release_identity(path)
             if identity is None:
                 continue
-            need(HEX.fullmatch(identity), 'private release identity refused')
-            need(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
-            need(type(size) is int and 0 <= size <= MAX_RECORD, 'historical object size refused')
+            require_history(HEX.fullmatch(identity), 'private release identity refused')
+            require_history(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
+            require_history(type(size) is int and 0 <= size <= MAX_RECORD, 'historical object size refused')
             raw = snapshot.read(path, MAX_RECORD)
             try:
                 value = json.loads(decrypt_claim(raw, password),
                                    object_pairs_hook=no_duplicates,
                                    parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
             except (ValueError, UnicodeError, RecursionError):
-                raise ValueError('historical document unavailable or conflicting; reconcile without replay') from None
-            need(isinstance(value, dict) and set(value) == RELEASE_KEYS and
+                raise HistoryRefusal(HistoryReason.INVALID_EVIDENCE,
+                                     'historical document unavailable or conflicting; reconcile without replay') from None
+            require_history(isinstance(value, dict) and set(value) == RELEASE_KEYS and
                  value['schemaVersion'] == 1 and value['kind'] == 'claim-release' and
                  value['claimSha256'] == identity and
                  isinstance(value['runId'], str) and bool(value['runId'].strip()),
@@ -82,10 +104,10 @@ def reconcile(snapshots, trials, password, photo_oids):
     ledger/app reservations hold original AND transformed identities alike.
     Encrypted API claims are authenticated and indexed, never auto-resumed.
     """
-    need(len(snapshots) == 2 and all(isinstance(s, Snapshot) for s in snapshots),
+    require_history(len(snapshots) == 2 and all(isinstance(s, Snapshot) for s in snapshots),
          'both private archive and ledger snapshots required')
     wanted_photos = {t[k] for t in trials for k in ('originalSha256', 'outgoingSha256')}
-    need(set(photo_oids) == wanted_photos and
+    require_history(set(photo_oids) == wanted_photos and
          all(isinstance(v, str) and re.fullmatch('[0-9a-f]{40}', v) for v in photo_oids.values()),
          'validated original and outgoing object identities required')
     wanted_oids = set(photo_oids.values())
@@ -95,8 +117,8 @@ def reconcile(snapshots, trials, password, photo_oids):
 
     def check(value):
         if isinstance(value, str):
-            need(value not in wanted_photos and hashlib.sha256(value.encode()).hexdigest() not in wanted_texts,
-                 'historical identity held; reconcile without replay')
+            require_history(value not in wanted_photos and hashlib.sha256(value.encode()).hexdigest() not in wanted_texts,
+                 'historical identity held; reconcile without replay', HistoryReason.HELD)
         elif isinstance(value, dict):
             for key, item in value.items():
                 check(key); check(item)
@@ -104,8 +126,8 @@ def reconcile(snapshots, trials, password, photo_oids):
             for item in value: check(item)
 
     for snapshot in snapshots:
-        need('ledger.json' in snapshots[1].entries, 'private ledger missing')
-        need(any(p.startswith('reports/') for p in snapshots[0].entries), 'private report archive missing')
+        require_history('ledger.json' in snapshots[1].entries, 'private ledger missing')
+        require_history(any(p.startswith('reports/') for p in snapshots[0].entries), 'private report archive missing')
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             if release_identity(path) is not None:
                 continue  # Releases were validated and applied above; never indexed.
@@ -114,33 +136,38 @@ def reconcile(snapshots, trials, password, photo_oids):
             photo = scope and path.lower().endswith(PHOTOS)
             document = path.endswith('.json') and (scope or '/' not in path) and path != 'addresses.json'
             if path == 'journal/live-batch.sqlite.aesgcm':
-                need(False, 'additional live journal requires reconciliation support')
+                require_history(False, 'additional live journal requires reconciliation support')
             if not (photo or document or claim): continue
             # Identical bytes always have the same Git blob ID. Only matching
             # candidates need downloading; verify their SHA256 before holding.
             if photo and oid not in wanted_oids: continue
-            need(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
+            require_history(mode in ('100644', '100755') and kind == 'blob', 'historical source is not regular')
             if claim:
                 identity = path.removeprefix('api-trials/').removesuffix('.aesgcm')
-                need(HEX.fullmatch(identity), 'private claim identity refused')
+                require_history(HEX.fullmatch(identity), 'private claim identity refused')
                 if identity in released:
                     continue  # Owner release lifts this claim's hold and its aliases.
-                need(identity not in wanted_photos, 'original already held')
-            need(type(size) is int and 0 <= size <= (25 * 1024 * 1024 if photo else MAX_RECORD),
+                require_history(identity not in wanted_photos, 'original already held', HistoryReason.HELD)
+            require_history(type(size) is int and 0 <= size <= (25 * 1024 * 1024 if photo else MAX_RECORD),
                  'historical object size refused')
             if oid in seen: continue
             seen.add(oid); total += size
-            need(0 <= total <= MAX_TOTAL, 'history capacity refused')
+            require_history(0 <= total <= MAX_TOTAL, 'history capacity refused', HistoryReason.CAPACITY)
             raw = snapshot.read(path, 25 * 1024 * 1024 if photo else MAX_RECORD)
             if photo:
-                need(hashlib.sha256(raw).hexdigest() not in wanted_photos, 'historical photo held')
+                require_history(hashlib.sha256(raw).hexdigest() not in wanted_photos, 'historical photo held', HistoryReason.HELD)
             else:
                 try:
                     if claim: raw = decrypt_claim(raw, password)
                     value = json.loads(raw, object_pairs_hook=no_duplicates,
                                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
                     check(value)
+                except HistoryRefusal as error:
+                    # Keep the same private message while preserving the typed hold.
+                    raise HistoryRefusal(error.reason,
+                                         'historical document unavailable or conflicting; reconcile without replay') from None
                 except (ValueError, UnicodeError, RecursionError):
-                    raise ValueError('historical document unavailable or conflicting; reconcile without replay') from None
+                    raise HistoryRefusal(HistoryReason.INVALID_EVIDENCE,
+                                     'historical document unavailable or conflicting; reconcile without replay') from None
     return {'archiveCommit': snapshots[0].commit, 'ledgerCommit': snapshots[1].commit,
             'checkedObjects': len(seen), 'checkedBytes': total}

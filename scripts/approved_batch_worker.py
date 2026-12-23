@@ -18,7 +18,7 @@ from live_batch_input import need
 import source_diagnostics as diagnostics
 from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, NoRedirect
 from approved_batch_package import validate, stage_photos
-from approved_batch_history import reconcile
+from approved_batch_history import HistoryReason, HistoryRefusal, reconcile, require_history
 from audit_legacy_history import Snapshot
 from approved_case_batch import run
 from supervised_api_trial import MAX_RECORD, PrivateTrialClaim, PrivateTrialRelease, encrypt_record, take_bridge_identity
@@ -221,7 +221,7 @@ def history_snapshot(root, env, heads, photo_oids):
                  'historical object refused')
             if oid not in objects:
                 objects.add(oid); size_total += size
-    need(size_total <= MAX_TOTAL, 'history capacity refused')
+    require_history(size_total <= MAX_TOTAL, 'history capacity refused', HistoryReason.CAPACITY)
     # Fetch canonical documents and current-photo candidates first. Folder validation
     # can require additional authenticated photos, inventoried below before scanning.
     need(all(re.fullmatch('[0-9a-f]{40}', oid) for oid in objects), 'history object identity refused')
@@ -259,7 +259,7 @@ def history_snapshot(root, env, heads, photo_oids):
                  'historical object refused')
             if oid not in objects:
                 objects.add(oid); additional.add(oid); size_total += size
-    need(size_total <= MAX_TOTAL, 'history capacity refused')
+    require_history(size_total <= MAX_TOTAL, 'history capacity refused', HistoryReason.CAPACITY)
     if additional:
         subprocess.run(['git','-C',str(destination),'fetch','--no-tags','--stdin',
                         'https://github.com/reihlinstinct/parking-reports.git'],
@@ -366,7 +366,11 @@ def safe_batch_failure(phase, error):
     """Closed diagnostic vocabulary only. No exception text, endpoint or response body."""
     phase = phase if type(phase) is str and phase in BATCH_PHASES else 'INPUTS'
     from fetch_live_batch import BatchFetchFailure
-    if type(error) is BatchFetchFailure:
+    if type(error) is HistoryRefusal:
+        value = error.reason
+        reason = value.value if (phase in {'HISTORY_SNAPSHOT', 'HISTORY_RECONCILE', 'RESERVATION_HISTORY'}
+                                 and type(value) is HistoryReason) else 'VALIDATION'
+    elif type(error) is BatchFetchFailure:
         # Validate again at the public-output boundary, including mutated objects.
         value = error.reason
         reason = value if type(value) is str and (value in {
@@ -491,7 +495,7 @@ def main():
             history=dict(archiveCommit=heads[0],ledgerCommit=heads[1],issueMode=True)
         else:
             history = reconcile(snapshots, trials, password, photo_oids)
-        need(private_heads(env) == heads, 'private history moved during scan')
+        require_history(private_heads(env) == heads, 'private history moved during scan', HistoryReason.MOVED)
         phase = 'HISTORY_PERSIST'
         (root/'history-check.json.enc').write_bytes(encrypt_record(history, password))
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -515,7 +519,9 @@ def main():
             phase = 'RESERVATION_HISTORY'
             # No prior claim has been created yet. Freshness is checked again
             # immediately before the controller preflight/reservation boundary.
-            need(approved == trials and private_heads(env) == heads, 'batch history changed before reservation')
+            require_history(approved == trials, 'batch history changed before reservation')
+            require_history(private_heads(env) == heads, 'batch history changed before reservation',
+                            HistoryReason.MOVED)
 
         stage_name = 'guard'
         guard()
@@ -556,7 +562,8 @@ def main():
     except BaseException as error:
         print(safe_batch_failure(phase, error))
         # Fixed stage token and exception class name only: never the message (may hold private detail).
-        print('APPROVED_BATCH_STAGE stage=' + stage_name + ' error=' + type(error).__name__)
+        kind = 'ValueError' if type(error) is HistoryRefusal else type(error).__name__
+        print('APPROVED_BATCH_STAGE stage=' + stage_name + ' error=' + kind)
         print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY'); return 1
     finally:
         if adapter is not None: adapter.close()

@@ -46,6 +46,8 @@ class EntryTests(unittest.TestCase):
  def test_effect_diagnostics_guard_receipt_validation_and_persistence(self):
   for mode in ('mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'):
    with self.subTest(mode=mode):self.exercise(mode)
+ def test_history_moved_while_scanning_stops_before_bridge_or_reservation(self):
+  self.exercise('history-moved')
  def test_legacy_ack_without_preselected_path_never_reserves(self):
   self.exercise('transport-old-ack')
  def test_wrong_ciphertext_digest_never_reserves(self):
@@ -230,9 +232,11 @@ class EntryTests(unittest.TestCase):
    def verify_routes(*args,**kwargs):
     if mode=='mixed-presend-guard' and writes[-1:]==['creating']:
      raise ValueError(private_marker)
+   heads = [[transported.commit,snap.commit]] * 2
+   if mode=='history-moved':heads[1]=['f'*40,snap.commit]
    output=io.StringIO()
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[transported.commit,snap.commit]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
-    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'} else 0,worker.main())
+   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=[transported.commit,snap.commit]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
+    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'history-moved','multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'} else 0,worker.main())
    invocation='CREATE_BRIDGE_INVOKED'
    verified='CREATE_ACK_VERIFIED'
    unverified='CREATE_ACK_UNVERIFIED'
@@ -251,6 +255,13 @@ class EntryTests(unittest.TestCase):
     self.assertEqual(['APPROVED_ISSUE_EFFECT code='+code for code in diagnostics[mode]],
                      [line for line in log.splitlines() if line.startswith('APPROVED_ISSUE_EFFECT')])
    self.assertNotIn(private_marker,log)
+   if mode=='history-moved':
+    self.assertIn('APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason=HISTORY_MOVED', log)
+    self.assertIn('APPROVED_BATCH_STAGE stage=history error=ValueError', log)
+    self.assertEqual([],events);self.assertEqual([],writes);self.assertEqual({},written)
+    self.assertFalse((work/'result.json.enc').exists())
+    self.assertFalse((work/'history-check.json.enc').exists())
+    return
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
    if mode.startswith('transport-'):
     self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
