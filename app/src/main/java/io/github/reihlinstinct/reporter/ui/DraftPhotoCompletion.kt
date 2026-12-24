@@ -5,7 +5,8 @@ import io.github.reihlinstinct.reporter.core.ReviewDraft
 import io.github.reihlinstinct.reporter.evidence.MultiPhotoImport
 import io.github.reihlinstinct.reporter.ledger.DraftCodec
 import io.github.reihlinstinct.reporter.ledger.PhotoClaim
-import io.github.reihlinstinct.reporter.ledger.ReportDatabase
+import io.github.reihlinstinct.reporter.ledger.LedgerSession
+import io.github.reihlinstinct.reporter.ledger.ReportDao
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -81,7 +82,7 @@ internal object DraftPhotoCompletion {
  * in flight at the exact completion boundary.
  */
 internal suspend fun commitPreparedPhotos(
-    database: ReportDatabase,
+    ledger: LedgerSession<ReportDao>,
     draft: ReviewDraft,
     startRevision: Long,
     prepared: MultiPhotoImport.Prepared.Ready,
@@ -101,11 +102,14 @@ internal suspend fun commitPreparedPhotos(
         // One non-cancellable region from the ledger commit through the ownership
         // flag: after this block, [committed] is the ground truth about who owns
         // the copies, however the caller's job is cancelled.
-        withContext(Dispatchers.IO + NonCancellable) {
+        // One admitted, non-cancellable unit: the session refuses instead of touching a closed
+        // pool, and it cannot release the slot before the transaction has finished.
+        committed = ledger.withLedger { dao ->
             // reviewedDigest is cleared: a changed photo set must be reviewed again.
-            database.reports().addPhotos(draft.evidence.stableId, startRevision, claims, DraftCodec.encode(updated), null)
-            committed = true
-        }
+            dao.addPhotos(draft.evidence.stableId, startRevision, claims, DraftCodec.encode(updated), null)
+            true
+        } ?: false
+        check(committed) { "ledger session closed before the photo commit" }
         afterCommit()
         return updated
     } catch (e: Exception) {
@@ -125,7 +129,7 @@ internal suspend fun commitPreparedPhotos(
  * post-commit failure or hold the operation in flight at the completion boundary.
  */
 internal suspend fun commitRemovedPhoto(
-    database: ReportDatabase,
+    ledger: LedgerSession<ReportDao>,
     draft: ReviewDraft,
     startRevision: Long,
     target: ExtraPhoto,
@@ -134,12 +138,14 @@ internal suspend fun commitRemovedPhoto(
     deleteOrphaned: (File) -> Boolean,
 ): ReviewDraft {
     val updated = draft.removePhoto(target.evidence.stableId)
-    withContext(Dispatchers.IO + NonCancellable) {
-        database.reports().removePhoto(draft.evidence.stableId, startRevision,
+    val released = ledger.withLedger { dao ->
+        dao.removePhoto(draft.evidence.stableId, startRevision,
             target.evidence.originalSha256, DraftCodec.encode(updated), null)
-        // The row no longer references the file: delete the now-unowned original.
-        deleteOrphaned(File(noBackupFilesDir, target.relativePath))
-    }
+    } ?: 0
+    // A refused release is a failed removal: the file stays and the caller sees the failure.
+    check(released == 1) { "photo is not owned by this report" }
+    // The row no longer references the file: delete the now-unowned original, still uncancellable.
+    withContext(NonCancellable) { deleteOrphaned(File(noBackupFilesDir, target.relativePath)) }
     afterCommit()
     return updated
 }

@@ -8,6 +8,8 @@ import io.github.reihlinstinct.reporter.core.ExtraPhoto
 import io.github.reihlinstinct.reporter.core.ReviewDraft
 import io.github.reihlinstinct.reporter.evidence.MultiPhotoImport
 import io.github.reihlinstinct.reporter.ledger.DraftCodec
+import io.github.reihlinstinct.reporter.ledger.LedgerSession
+import io.github.reihlinstinct.reporter.ledger.ReportDao
 import io.github.reihlinstinct.reporter.ledger.ReportDatabase
 import io.github.reihlinstinct.reporter.ledger.ReportRecord
 import io.github.reihlinstinct.reporter.ui.DraftPhotoCompletion
@@ -16,6 +18,7 @@ import io.github.reihlinstinct.reporter.ui.commitRemovedPhoto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -35,11 +38,14 @@ import java.io.File
  */
 class DraftPhotoRaceTest {
     private lateinit var db: ReportDatabase
+    private lateinit var ledger: LedgerSession<ReportDao>
     private lateinit var dir: File
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, ReportDatabase::class.java).build()
+        // #1119: the helpers take the session, not the raw database.
+        ledger = LedgerSession(db.reports(), Dispatchers.IO) { db.close() }
         dir = File(context.cacheDir, "race-test-${System.nanoTime()}")
         File(dir, "originals").mkdirs()
     }
@@ -119,7 +125,7 @@ class DraftPhotoRaceTest {
         val switched = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val job = async {
-            commitPreparedPhotos(db, a, 0L, prepared,
+            commitPreparedPhotos(ledger, a, 0L, prepared,
                 afterCommit = {
                     // A's commit has landed; BEFORE its result is applied, the
                     // person opens record B. Hold the operation in flight here.
@@ -150,13 +156,13 @@ class DraftPhotoRaceTest {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val b = draft("reportB", "c".repeat(64)); seed(b)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
-        val withExtra = commitPreparedPhotos(db, a, 0L, prepared, deleteOrphaned = { true })
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
         var openId: String? = "reportA"
         var openRevision = 1L
         val switched = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val job = async {
-            commitRemovedPhoto(db, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+            commitRemovedPhoto(ledger, withExtra, 1L, withExtra.extraPhotos.first(), dir,
                 afterCommit = {
                     openId = "reportB"; openRevision = 0L
                     switched.complete(Unit)
@@ -188,7 +194,7 @@ class DraftPhotoRaceTest {
         val job = Job()
         val scope = CoroutineScope(coroutineContext + job)
         val deferred = scope.async {
-            commitPreparedPhotos(db, a, 0L, prepared,
+            commitPreparedPhotos(ledger, a, 0L, prepared,
                 afterCommit = {
                     // The ledger commit has landed; hold the boundary open so the
                     // caller's cancellation lands HERE, mid-completion.
@@ -217,7 +223,7 @@ class DraftPhotoRaceTest {
         // Revision 7 never existed: the transaction fails BEFORE the commit, so the
         // unclaimed copies are discarded as before.
         try {
-            commitPreparedPhotos(db, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true })
+            commitPreparedPhotos(ledger, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true })
             fail("a stale revision must fail the commit")
         } catch (expected: Exception) {}
         assertEquals(listOf(copy), discarded)
@@ -237,7 +243,7 @@ class DraftPhotoRaceTest {
         val scope = CoroutineScope(coroutineContext + job)
         val deferred = scope.async {
             started.complete(Unit)
-            runCatching { commitPreparedPhotos(db, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true }) }
+            runCatching { commitPreparedPhotos(ledger, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true }) }
         }
         started.await()
         job.cancel()
@@ -252,8 +258,8 @@ class DraftPhotoRaceTest {
     @Test fun removeCommitReleasesClaimAndDeletesOnlyThatOriginal() = runBlocking {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
-        val withExtra = commitPreparedPhotos(db, a, 0L, prepared, deleteOrphaned = { true })
-        val updated = commitRemovedPhoto(db, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
+        val updated = commitRemovedPhoto(ledger, withExtra, 1L, withExtra.extraPhotos.first(), dir,
             deleteOrphaned = { f -> f.delete() || !f.exists() })
         assertTrue(updated.extraPhotos.isEmpty())
         assertTrue(db.reports().allClaims().isEmpty())
@@ -264,9 +270,9 @@ class DraftPhotoRaceTest {
     @Test fun removeWithStaleRevisionKeepsClaimAndFile() = runBlocking {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
-        val withExtra = commitPreparedPhotos(db, a, 0L, prepared, deleteOrphaned = { true })
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
         try {
-            commitRemovedPhoto(db, withExtra, 9L, withExtra.extraPhotos.first(), dir,
+            commitRemovedPhoto(ledger, withExtra, 9L, withExtra.extraPhotos.first(), dir,
                 deleteOrphaned = { f -> f.delete() || !f.exists() })
             fail("a stale revision must fail the removal")
         } catch (expected: Exception) {}
