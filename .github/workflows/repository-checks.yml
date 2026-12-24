@@ -98,6 +98,10 @@ jobs:
         run: |
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install --require-hashes -r requirements-lock.txt
+      - name: Synthetic photo compression EXIF orientation tests
+        run: |
+          /tmp/venv/bin/python -c 'from PIL import Image'
+          /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_compress_outgoing_photo.py
       - name: Encrypted durable journal CAS and bounded capacity tests (no network)
         run: |
           /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_live_batch_persistence.py
