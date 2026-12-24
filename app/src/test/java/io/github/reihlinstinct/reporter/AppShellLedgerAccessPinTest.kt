@@ -54,8 +54,12 @@ class AppShellLedgerAccessPinTest {
         val index = text.indexOf(call)
         assertTrue("expected $call in $where", index >= 0)
         val before = text.substring(0, index)
-        val io = before.lastIndexOf("withContext(Dispatchers.IO")
+        // Either an explicit IO context, or the session block, which runs on its own IO dispatcher.
+        val io = maxOf(before.lastIndexOf("withContext(Dispatchers.IO"), before.lastIndexOf("ledger.withLedger"))
         val closed = before.lastIndexOf("}")
-        assertTrue("$call must run inside a withContext(Dispatchers.IO) block in $where", io > closed)
+        assertTrue(
+            "$call must run inside an IO boundary (withContext(Dispatchers.IO) or ledger.withLedger) in $where",
+            io > closed,
+        )
     }
 }

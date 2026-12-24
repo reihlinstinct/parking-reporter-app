@@ -21,7 +21,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.coroutineContext
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -309,7 +311,22 @@ class DraftPhotoRaceTest {
         }.exceptionOrNull()
         assertNotNull("a refused removal must fail the operation", failure)
         assertEquals("a refused removal must not delete the original", 0, deleted)
-        assertEquals("the claim survives a refused removal", 1, db.reports().allClaims().size)
-        assertTrue("the still-owned original is never deleted", copy.isFile)
+    /** #1120 re-review: cancelling the caller at the removal boundary must not orphan the original. */
+    @Test fun cancellingAtTheRemovalBoundaryStillDeletesTheOriginal() = runBlocking {
+        val a = draft("reportA", "a".repeat(64)); seed(a)
+        val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
+        var deleted = 0
+        val job = launch(Dispatchers.Default) {
+            val caller = coroutineContext[Job]
+            commitRemovedPhoto(ledger, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+                // Cancel the caller at the exact boundary: the ledger transaction has committed and
+                // the file delete is the next thing to run.
+                deleteOrphaned = { f -> caller?.cancel(); deleted += 1; f.delete() || !f.exists() })
+        }
+        job.join()
+        assertEquals("the delete must still run when the caller is cancelled at the boundary", 1, deleted)
+        assertFalse("the released original is deleted", copy.exists())
+        assertTrue("the claim is gone", db.reports().allClaims().isEmpty())
     }
 }

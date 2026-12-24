@@ -144,16 +144,20 @@ internal suspend fun commitRemovedPhoto(
     // removePhoto is a transaction that returns Unit: it throws when the claim is not this report's
     // or the draft moved on, so there is no count to compare. Only admission can be refused here,
     // and a refusal means nothing was released.
+    //
+    // The delete of the now-unowned original happens INSIDE the admitted, non-cancellable block,
+    // right after the transaction commits. Outside it, a caller cancelled on the way back from
+    // withLedger would leave the claim released and the draft stored while the original stayed on
+    // disk - a removal that landed but looked failed, with an orphaned file.
     val admitted = ledger.withLedger { dao ->
         dao.removePhoto(draft.evidence.stableId, startRevision,
             target.evidence.originalSha256, DraftCodec.encode(updated), null)
+        // The row no longer references the file: delete the now-unowned original.
+        deleteOrphaned(File(noBackupFilesDir, target.relativePath))
         true
     } ?: false
     // A refused admission is a failed removal: the claim is intact and the file stays.
     check(admitted) { "ledger session closed before the photo removal" }
-    // The row no longer references the file: delete the now-unowned original, still uncancellable
-    // and still off the main thread.
-    withContext(Dispatchers.IO + NonCancellable) { deleteOrphaned(File(noBackupFilesDir, target.relativePath)) }
     afterCommit()
     return updated
 }
