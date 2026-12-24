@@ -38,4 +38,24 @@ class AppShellLedgerAccessPinTest {
         assertEquals("disposal must not close the database directly",
             0, Regex("""onDispose\s*\{\s*database\.close""").findAll(source).count())
     }
+
+    /** #1120 review: moving the sweep out of an IO context would put file work on the composition thread. */
+    @Test fun theOrphanSweepStaysOnIo() {
+        assertInsideIo(source, "GalleryImport.sweepUnreferenced", "AppShell")
+    }
+
+    /** #1120 review: the same for the removed-photo delete in the helper. */
+    @Test fun theRemovedOriginalDeleteStaysOnIo() {
+        val helper = File("src/main/java/io/github/reihlinstinct/reporter/ui/DraftPhotoCompletion.kt").readText()
+        assertInsideIo(helper, "deleteOrphaned(File(noBackupFilesDir", "DraftPhotoCompletion")
+    }
+
+    private fun assertInsideIo(text: String, call: String, where: String) {
+        val index = text.indexOf(call)
+        assertTrue("expected $call in $where", index >= 0)
+        val before = text.substring(0, index)
+        val io = before.lastIndexOf("withContext(Dispatchers.IO")
+        val closed = before.lastIndexOf("}")
+        assertTrue("$call must run inside a withContext(Dispatchers.IO) block in $where", io > closed)
+    }
 }

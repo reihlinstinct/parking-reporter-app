@@ -156,7 +156,10 @@ fun AppShell(
                 dao.all().map { it.originalRelativePath } + dao.allClaims().map { it.originalRelativePath }
             }
             if (referenced != null) {
-                GalleryImport.sweepUnreferenced(File(context.noBackupFilesDir, "originals"), referenced.toSet())
+                // The sweep walks and deletes files: it belongs on IO, not on the composition thread.
+                withContext(Dispatchers.IO) {
+                    GalleryImport.sweepUnreferenced(File(context.noBackupFilesDir, "originals"), referenced.toSet())
+                }
             }
         } catch (_: Exception) {}
     }

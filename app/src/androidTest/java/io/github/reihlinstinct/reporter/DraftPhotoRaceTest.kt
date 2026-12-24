@@ -279,4 +279,37 @@ class DraftPhotoRaceTest {
         assertEquals("the claim survives a rolled-back removal", 1, db.reports().allClaims().size)
         assertTrue("the still-owned original is never deleted", copy.isFile)
     }
+
+    /** #1120 review: a refused admission must fail the add without keeping or claiming any copy. */
+    @Test fun aClosedSessionRefusesTheCommitWithoutClaimingOrKeepingCopies() = runBlocking {
+        val a = draft("reportA", "a".repeat(64)); seed(a)
+        val (prepared, _) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
+        val closed = LedgerSession(db.reports(), Dispatchers.IO) {}
+        closed.requestClose()
+        var discarded = 0
+        val failure = runCatching {
+            commitPreparedPhotos(closed, a, 0L, prepared, deleteOrphaned = { discarded += 1; true })
+        }.exceptionOrNull()
+        assertNotNull("a refused commit must fail the operation", failure)
+        assertEquals("every copy is discarded because none was claimed", prepared.photos.size, discarded)
+        assertTrue("no claim may survive a refused commit", db.reports().allClaims().isEmpty())
+    }
+
+    /** #1120 review: a refused admission must fail the removal and leave the original in place. */
+    @Test fun aClosedSessionRefusesTheRemovalWithoutDeletingTheOriginal() = runBlocking {
+        val a = draft("reportA", "a".repeat(64)); seed(a)
+        val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
+        val closed = LedgerSession(db.reports(), Dispatchers.IO) {}
+        closed.requestClose()
+        var deleted = 0
+        val failure = runCatching {
+            commitRemovedPhoto(closed, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+                deleteOrphaned = { deleted += 1; true })
+        }.exceptionOrNull()
+        assertNotNull("a refused removal must fail the operation", failure)
+        assertEquals("a refused removal must not delete the original", 0, deleted)
+        assertEquals("the claim survives a refused removal", 1, db.reports().allClaims().size)
+        assertTrue("the still-owned original is never deleted", copy.isFile)
+    }
 }

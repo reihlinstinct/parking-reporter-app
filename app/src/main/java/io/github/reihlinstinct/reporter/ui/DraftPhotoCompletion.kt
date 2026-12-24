@@ -103,13 +103,16 @@ internal suspend fun commitPreparedPhotos(
         // flag: after this block, [committed] is the ground truth about who owns
         // the copies, however the caller's job is cancelled.
         // One admitted, non-cancellable unit: the session refuses instead of touching a closed
-        // pool, and it cannot release the slot before the transaction has finished.
-        committed = ledger.withLedger { dao ->
+        // pool, and it cannot release the slot before the transaction has finished. [committed] is
+        // set INSIDE that block: cancellation landing on the dispatcher return must not leave the
+        // copies looking unclaimed after the transaction has already committed them.
+        val admitted = ledger.withLedger { dao ->
             // reviewedDigest is cleared: a changed photo set must be reviewed again.
             dao.addPhotos(draft.evidence.stableId, startRevision, claims, DraftCodec.encode(updated), null)
+            committed = true
             true
         } ?: false
-        check(committed) { "ledger session closed before the photo commit" }
+        check(admitted) { "ledger session closed before the photo commit" }
         afterCommit()
         return updated
     } catch (e: Exception) {
@@ -138,14 +141,19 @@ internal suspend fun commitRemovedPhoto(
     deleteOrphaned: (File) -> Boolean,
 ): ReviewDraft {
     val updated = draft.removePhoto(target.evidence.stableId)
-    val released = ledger.withLedger { dao ->
+    // removePhoto is a transaction that returns Unit: it throws when the claim is not this report's
+    // or the draft moved on, so there is no count to compare. Only admission can be refused here,
+    // and a refusal means nothing was released.
+    val admitted = ledger.withLedger { dao ->
         dao.removePhoto(draft.evidence.stableId, startRevision,
             target.evidence.originalSha256, DraftCodec.encode(updated), null)
-    } ?: 0
-    // A refused release is a failed removal: the file stays and the caller sees the failure.
-    check(released == 1) { "photo is not owned by this report" }
-    // The row no longer references the file: delete the now-unowned original, still uncancellable.
-    withContext(NonCancellable) { deleteOrphaned(File(noBackupFilesDir, target.relativePath)) }
+        true
+    } ?: false
+    // A refused admission is a failed removal: the claim is intact and the file stays.
+    check(admitted) { "ledger session closed before the photo removal" }
+    // The row no longer references the file: delete the now-unowned original, still uncancellable
+    // and still off the main thread.
+    withContext(Dispatchers.IO + NonCancellable) { deleteOrphaned(File(noBackupFilesDir, target.relativePath)) }
     afterCommit()
     return updated
 }
