@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -22,38 +23,55 @@ def git(*args):
     return subprocess.check_output(['git', *args], text=True).strip()
 
 
-def request(url, token=None, data=None, method=None):
+def http_failure_fields(error, operation=None):
+    # No response body, URL, reason string or credentials enter diagnostics.
+    # Keep HTTPError so existing 404-only recovery remains exact.
+    status = error.code if type(error.code) is int and 100 <= error.code <= 599 else 0
+    fields = {"status": status}
+    if operation is not None:
+        fields["operation"] = operation
+    for header, name in (("X-RateLimit-Remaining", "remaining"),
+                         ("X-RateLimit-Reset", "reset"),
+                         ("Retry-After", "retry_after")):
+        value = error.headers.get(header, "") if error.headers else ""
+        if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 12:
+            fields[name] = int(value)
+    resource = error.headers.get("X-RateLimit-Resource", "") if error.headers else ""
+    if resource in {"core", "search", "graphql", "integration_manifest", "code_search"}:
+        fields["resource"] = resource
+    fields["category"] = ("primary_rate_limit" if status in {403, 429} and fields.get("remaining") == 0
+                          else "retry_after" if status in {403, 429} and "retry_after" in fields
+                          else "forbidden_unclassified" if status == 403 else "http_error")
+    return fields
+
+
+def request(url, token=None, data=None, method=None, *, operation=None):
     headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'readme-metrics'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
     payload = None if data is None else json.dumps(data).encode()
     req = urllib.request.Request(url, data=payload, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        # No response body, URL, reason string or credentials enter diagnostics.
-        # Keep HTTPError so existing 404-only recovery remains exact.
-        status = error.code if type(error.code) is int and 100 <= error.code <= 599 else 0
-        fields = {"status": status}
-        for header, name in (("X-RateLimit-Remaining", "remaining"),
-                             ("X-RateLimit-Reset", "reset"),
-                             ("Retry-After", "retry_after")):
-            value = error.headers.get(header, "") if error.headers else ""
-            if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 12:
-                fields[name] = int(value)
-        resource = error.headers.get("X-RateLimit-Resource", "") if error.headers else ""
-        if resource in {"core", "search", "graphql", "integration_manifest", "code_search"}:
-            fields["resource"] = resource
-        fields["category"] = ("primary_rate_limit" if status in {403, 429} and fields.get("remaining") == 0
-                              else "retry_after" if status in {403, 429} and "retry_after" in fields
-                              else "forbidden_unclassified" if status == 403 else "http_error")
-        print("METRICS_API_FAILURE " + json.dumps(fields, sort_keys=True), flush=True)
-        raise
+    # Retry only an idempotent read, once. A write can succeed before its
+    # response fails, so never replay a blob, commit, tree or ref mutation.
+    for attempt in (1, 2):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            fields = http_failure_fields(error, operation)
+            if (attempt == 1 and req.get_method() == 'GET' and payload is None
+                    and error.code in {500, 502, 503, 504}
+                    and (not error.headers or error.headers.get('Retry-After') is None)):
+                print('METRICS_API_RETRY ' + json.dumps(fields, sort_keys=True), flush=True)
+                time.sleep(2)
+                continue
+            print('METRICS_API_FAILURE ' + json.dumps(fields, sort_keys=True), flush=True)
+            raise
 
 
-def api(repo, path, token=None, data=None, method=None):
-    return request('https://api.github.com/repos/' + repo + '/' + path, token, data, method)
+def api(repo, path, token=None, data=None, method=None, *, operation):
+    return request('https://api.github.com/repos/' + repo + '/' + path, token, data, method,
+                   operation=operation)
 
 
 CLOC_URL = 'https://raw.githubusercontent.com/AlDanial/cloc/v2.08/cloc'
@@ -102,7 +120,7 @@ def issue_counts(repo, token):
     counts = {'open': 0, 'closed': 0}
     page = 1
     while True:
-        items = api(repo, 'issues?state=all&per_page=100&page=' + str(page), token)
+        items = api(repo, 'issues?state=all&per_page=100&page=' + str(page), token, operation='read_issues')
         for issue in items:
             if 'pull_request' not in issue:
                 counts[issue['state']] += 1
@@ -145,14 +163,21 @@ def artifact_zip(repo, artifact, token):
         urllib.request.build_opener(NoRedirect()).open(req, timeout=60)
     except urllib.error.HTTPError as error:
         if error.code != 302:
+            print('METRICS_API_FAILURE ' + json.dumps(
+                http_failure_fields(error, 'resolve_coverage_artifact'), sort_keys=True), flush=True)
             raise
         location = error.headers['Location']
     else:
         raise ValueError('Expected artifact redirect')
     if not location.startswith('https://'):
         raise ValueError('Unsafe artifact URL')
-    with urllib.request.urlopen(location, timeout=60) as response:
-        blob = response.read(30_000_001)
+    try:
+        with urllib.request.urlopen(location, timeout=60) as response:
+            blob = response.read(30_000_001)
+    except urllib.error.HTTPError as error:
+        print('METRICS_API_FAILURE ' + json.dumps(
+            http_failure_fields(error, 'download_coverage_artifact'), sort_keys=True), flush=True)
+        raise
     if len(blob) > 30_000_000:
         raise ValueError('Artifact too large')
     digest = artifact.get('digest')
@@ -162,14 +187,14 @@ def artifact_zip(repo, artifact, token):
 
 
 def android_coverage(repo, token):
-    runs = api(repo, 'actions/workflows/android.yml/runs?branch=main&status=success&per_page=20', token)
+    runs = api(repo, 'actions/workflows/android.yml/runs?branch=main&status=success&per_page=20', token, operation='read_coverage_runs')
     for run in runs['workflow_runs']:
         if run['head_repository']['full_name'] != repo or run['head_branch'] != 'main' or run['event'] not in {'push', 'workflow_dispatch', 'schedule'}:
             continue
         # Never attribute a fork, PR or future/non-integrated revision to main.
         if subprocess.run(['git', 'merge-base', '--is-ancestor', run['head_sha'], 'HEAD'], capture_output=True).returncode:
             continue
-        artifacts = api(repo, 'actions/runs/' + str(run['id']) + '/artifacts?per_page=100', token)['artifacts']
+        artifacts = api(repo, 'actions/runs/' + str(run['id']) + '/artifacts?per_page=100', token, operation='list_coverage_artifacts')['artifacts']
         matches = [a for a in artifacts if a['name'] == 'unit-test-report' and not a['expired']]
         if not matches:
             continue
@@ -187,7 +212,7 @@ def android_coverage(repo, token):
 
 def previous(repo, token):
     try:
-        data = api(repo, 'contents/metrics.json?ref=' + ASSET_BRANCH, token)
+        data = api(repo, 'contents/metrics.json?ref=' + ASSET_BRANCH, token, operation='read_previous_metrics')
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return {'history': [], 'coverage': None}
@@ -279,21 +304,23 @@ def publish(repo, token, data, svg):
     # One atomic update, no application changes or force push. The workflow serializes writers.
     import base64
     try:
-        parent = api(repo, 'git/ref/heads/' + ASSET_BRANCH, token)['object']['sha']
+        parent = api(repo, 'git/ref/heads/' + ASSET_BRANCH, token, operation='read_assets_ref')['object']['sha']
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
         parent = None
     entries = []
     for path, content in [('metrics.json', json.dumps(data, indent=2) + '\n'), ('dashboard.svg', svg)]:
-        blob = api(repo, 'git/blobs', token, {'content': base64.b64encode(content.encode()).decode(), 'encoding':'base64'})
+        blob = api(repo, 'git/blobs', token, {'content': base64.b64encode(content.encode()).decode(), 'encoding':'base64'}, operation='create_asset_blob')
         entries.append({'path':path, 'mode':'100644', 'type':'blob', 'sha':blob['sha']})
-    tree = api(repo, 'git/trees', token, {'tree':entries})
-    commit = api(repo, 'git/commits', token, {'message':'chore(metrics): refresh README dashboard', 'tree':tree['sha'], 'parents':[parent] if parent else []})
+    tree = api(repo, 'git/trees', token, {'tree':entries}, operation='create_asset_tree')
+    commit = api(repo, 'git/commits', token, {'message':'chore(metrics): refresh README dashboard', 'tree':tree['sha'], 'parents':[parent] if parent else []}, operation='create_assets_commit')
     if parent:
-        api(repo, 'git/refs/heads/' + ASSET_BRANCH, token, {'sha':commit['sha'], 'force':False}, 'PATCH')
+        api(repo, 'git/refs/heads/' + ASSET_BRANCH, token, {'sha':commit['sha'], 'force':False}, 'PATCH',
+            operation='advance_assets_ref')
     else:
-        api(repo, 'git/refs', token, {'ref':'refs/heads/' + ASSET_BRANCH, 'sha':commit['sha']})
+        api(repo, 'git/refs', token, {'ref':'refs/heads/' + ASSET_BRANCH, 'sha':commit['sha']},
+            operation='create_assets_ref')
     return commit['html_url']
 
 

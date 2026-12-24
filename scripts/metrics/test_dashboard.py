@@ -69,7 +69,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_publication_writes_only_the_two_data_files_and_data_branch(self):
         calls = []
-        def fake_api(repo, path, token=None, data=None, method=None):
+        def fake_api(repo, path, token=None, data=None, method=None, *, operation):
             calls.append((path, data, method))
             if path.startswith('git/ref/'):
                 return {'object':{'sha':'parent'}}
