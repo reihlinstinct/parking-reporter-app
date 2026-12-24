@@ -311,6 +311,10 @@ class DraftPhotoRaceTest {
         }.exceptionOrNull()
         assertNotNull("a refused removal must fail the operation", failure)
         assertEquals("a refused removal must not delete the original", 0, deleted)
+        assertEquals("the claim survives a refused removal", 1, db.reports().allClaims().size)
+        assertTrue("the still-owned original is never deleted", copy.isFile)
+    }
+
     /** #1120 re-review: cancelling the caller at the removal boundary must not orphan the original. */
     @Test fun cancellingAtTheRemovalBoundaryStillDeletesTheOriginal() = runBlocking {
         val a = draft("reportA", "a".repeat(64)); seed(a)
