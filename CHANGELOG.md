@@ -6,6 +6,10 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+### Fixes
+
+- Identify the GitHub read that refused a malformed source response without printing its body or weakening batch admission (#1113).
+
 ## [0.63.0] - 2026-12-11
 
 ### Features

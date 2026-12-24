@@ -1,8 +1,11 @@
 """Synthetic source/workflow contracts. No network, dispatch or live worker."""
+from contextlib import redirect_stdout
 from datetime import datetime, timezone, timedelta
+import io
+import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import approved_batch_worker as w
 
 
@@ -29,6 +32,38 @@ class SourceTest(unittest.TestCase):
             w.source_guard(dict(self.env,**(changes or {})),read)
 
     def test_main_new_owner_dispatch_requires_exact_green_source_no_branch_or_pr(self):self.guard()
+
+    def test_malformed_github_reads_fail_closed_and_identify_only_read_step(self):
+        first = dict(total_count=101, check_runs=[dict(id=i) for i in range(1, 101)])
+        ref = {'object': {'sha': 'a'*40}}
+        for before, label in (
+            ([], 'BRANCH_REF'),
+            ([ref], 'CHECK_INVENTORY'),
+            ([ref, first], 'CHECK_INVENTORY_PAGE'),
+        ):
+            for response in (b'<html>body-marker</html>', b'\xffbody-marker', b'[]', b'null'):
+                with self.subTest(step=label, response=response):
+                    replies = [json.dumps(x).encode() for x in before] + [response]
+                    opener = Mock()
+                    opener.open.return_value.__enter__ = Mock(side_effect=[
+                        Mock(read=Mock(return_value=raw)) for raw in replies])
+                    opener.open.return_value.__exit__ = Mock(return_value=False)
+                    sink = io.StringIO()
+                    routes, sleep = Mock(), Mock()
+                    original = w.pin_inputs
+                    with (patch.object(w, 'pin_inputs', side_effect=lambda e: original(e, self.now)),
+                          patch('urllib.request.build_opener', return_value=opener),
+                          redirect_stdout(sink), self.assertRaises(ValueError) as raised):
+                        w.admission_guard(lambda: w.source_guard(
+                            dict(self.env, GITHUB_TOKEN='credential-marker'), wait=10, sleep=sleep), routes)
+                    self.assertEqual(opener.open.call_count, len(replies))
+                    routes.assert_not_called()
+                    sleep.assert_not_called()
+                    self.assertEqual(sink.getvalue(),
+                                     f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n')
+                    self.assertEqual(w.safe_batch_failure('ADMISSION_SOURCE', raised.exception),
+                                     'APPROVED_BATCH_FAILURE phase=ADMISSION_SOURCE reason=INVALID_JSON')
+                    self.assertIsNone(raised.exception.__cause__)
 
     def test_issue_dispatch_keeps_main_source_and_writer_fence(self):
         self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE'})
