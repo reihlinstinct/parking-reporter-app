@@ -14,7 +14,7 @@ import time
 import urllib.request
 import urllib.error
 
-from live_batch_input import need
+from live_batch_input import InvalidBatch, need
 import source_diagnostics as diagnostics
 from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, NoRedirect
 from approved_batch_package import validate, stage_photos
@@ -87,15 +87,32 @@ def release_source_guard(env, read=github_read, wait=0, sleep=None):
                                        sleep or time.sleep)
 
 
+class InvalidSourceResponse(InvalidBatch):
+    """A GitHub read did not return a JSON object required for source admission."""
+
+
+def _read_source_object(read, path, env, refusal):
+    # Refusal is a fixed caller label, never data from the response or the URL.
+    try:
+        value = read(path, env)
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        raise InvalidSourceResponse(refusal) from None
+    if type(value) is not dict:
+        raise InvalidSourceResponse(refusal)
+    return value
+
+
 def _source_guard_once(env, read, pin=None):
     # Late binding keeps the guard test-patchable (frozen clock) and lets the
     # release route pin its own input set.
     (pin or pin_inputs)(env)
     tail = filing_ref_tail(env)
-    need(read('/git/ref/heads/' + tail, env)['object']['sha'] == env['GITHUB_SHA'],
+    branch = _read_source_object(read, '/git/ref/heads/' + tail, env,
+                                 'source branch ref invalid JSON object')
+    need(branch['object']['sha'] == env['GITHUB_SHA'],
          'batch source is not the exact current filing branch head')
     path = '/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100'
-    checks = read(path, env)
+    checks = _read_source_object(read, path, env, 'source check inventory invalid JSON object')
     total = checks.get('total_count')
     rows = checks.get('check_runs')
     # Same ten-page bound as the single-case guard. Check completeness before
@@ -106,7 +123,8 @@ def _source_guard_once(env, read, pin=None):
     if total > 100:
         rows = list(rows)
         for page in range(2, (total + 99) // 100 + 1):
-            more = read(path+'&page='+str(page), env)
+            more = _read_source_object(read, path+'&page='+str(page), env,
+                                       'source check inventory page invalid JSON object')
             page_rows = more.get('check_runs')
             need(more.get('total_count') == total and isinstance(page_rows, list)
                  and len(page_rows) == min(100, total-len(rows)), incomplete)
@@ -382,7 +400,7 @@ def safe_batch_failure(phase, error):
     elif isinstance(error, subprocess.TimeoutExpired) or isinstance(error, TimeoutError):
         reason = 'TIMEOUT'
     elif isinstance(error, urllib.error.URLError): reason = 'TRANSPORT'
-    elif isinstance(error, json.JSONDecodeError): reason = 'INVALID_JSON'
+    elif isinstance(error, (json.JSONDecodeError, InvalidSourceResponse)): reason = 'INVALID_JSON'
     elif isinstance(error, subprocess.CalledProcessError): reason = 'SUBPROCESS'
     elif isinstance(error, OSError): reason = 'LOCAL_IO'
     elif isinstance(error, ValueError): reason = 'VALIDATION'
