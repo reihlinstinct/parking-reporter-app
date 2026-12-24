@@ -54,6 +54,12 @@ class EntryTests(unittest.TestCase):
   self.exercise('transport-wrong-digest')
  def test_transport_with_extra_archive_change_never_reserves(self):
   self.exercise('transport-extra-change')
+ def test_scoped_ack_survives_only_the_exact_carrier_commit(self):
+  self.exercise('mixed-transport-exact')
+ def test_scoped_worker_rejects_detached_carrier_before_any_case_effect(self):
+  self.exercise('transport-detached')
+ def test_scoped_worker_rejects_ledger_move_before_any_case_effect(self):
+  self.exercise('transport-ledger-moved')
  def exercise(self,mode):
   old_umask=os.umask(0o077)
   self.addCleanup(os.umask,old_umask)
@@ -166,9 +172,11 @@ class EntryTests(unittest.TestCase):
    subprocess.run(['git','-C',str(repo),'add','.'],check=True)
    subprocess.run(['git','-C',str(repo),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','transport'],check=True)
    transported=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
+   archive_live=snap if mode=='transport-detached' else transported
+   ledger_live=transported if mode=='transport-ledger-moved' else snap
    durable=[];writes=[];private_marker='synthetic private error contents'
    from approved_batch_history import decrypt_claim
-   work=root/'private';trees=[{p:e[2] for p,e in source.entries.items()} for source in (transported,snap)];events=[];written={}
+   work=root/'private';trees=[{p:e[2] for p,e in source.entries.items()} for source in (archive_live,ledger_live)];events=[];written={}
    class Response(io.BytesIO):
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
@@ -232,10 +240,10 @@ class EntryTests(unittest.TestCase):
    def verify_routes(*args,**kwargs):
     if mode=='mixed-presend-guard' and writes[-1:]==['creating']:
      raise ValueError(private_marker)
-   heads = [[transported.commit,snap.commit]] * 2
+   heads = [[archive_live.commit,ledger_live.commit]] * 2
    if mode=='history-moved':heads[1]=['f'*40,snap.commit]
    output=io.StringIO()
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=[transported.commit,snap.commit]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
+   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=heads[0]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
     self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'history-moved','multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'} else 0,worker.main())
    invocation='CREATE_BRIDGE_INVOKED'
    verified='CREATE_ACK_VERIFIED'
@@ -265,7 +273,8 @@ class EntryTests(unittest.TestCase):
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
    if mode.startswith('transport-'):
     self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
-    self.assertEqual([],durable)
+    self.assertEqual([],durable);self.assertEqual([],writes)
+    self.assertNotIn('APPROVED_ISSUE_EFFECT',log)
     return
    if mode.startswith('streetlight'):
     originals={p:e[2] for p,e in snap.entries.items() if p.startswith('api-trials/')}
@@ -334,6 +343,9 @@ class EntryTests(unittest.TestCase):
    self.assertEqual(2,len(result['reports']));self.assertTrue(all(r['state']=='complete' for r in result['reports']))
    self.assertEqual(['preflight','create','attach','attach','create','attach','attach','close'] if mode=='multi' else ['preflight','create','attach','create','attach','close'],events)
    self.assertEqual(manifests,[r['manifest'] for r in result['reports']])
+   if mode=='mixed-transport-exact':
+    self.assertEqual(['reserved','reserved','creating','created','attaching','attaching','complete',
+                      'creating','created','attaching','attaching','complete'],writes)
    if mode.startswith('mixed'):
     self.assertEqual('7654321',result['reports'][0]['manifest']['report']['plate'])
     self.assertNotIn('plate',result['reports'][1]['manifest']['report'])
