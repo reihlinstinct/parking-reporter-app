@@ -1,17 +1,27 @@
 """Compress a photo to fit the bridge limits. Needs Pillow (not part of CI). Usage: IN.jpg OUT.jpg"""
+from contextlib import closing
 import sys
 from outgoing_photo_limits import MAX_BYTES, MAX_PIXELS, MAX_SIDE, check_bridge_limits
 
 
 def compress(src, dst):
     from PIL import Image, ImageOps
-    image = ImageOps.exif_transpose(Image.open(src)).convert('RGB')
-    scale = min(1.0, MAX_SIDE / max(image.size), (MAX_PIXELS * 0.75 / (image.size[0] * image.size[1])) ** 0.5)
-    if scale < 1.0:
-        image = image.resize((max(1, int(image.size[0] * scale)), max(1, int(image.size[1] * scale))))
+    with closing(Image.open(src)) as source, closing(ImageOps.exif_transpose(source)) as oriented:
+        rgb = oriented.convert('RGB')
+    with closing(rgb):
+        scale = min(1.0, MAX_SIDE / max(rgb.size), (MAX_PIXELS * 0.75 / (rgb.size[0] * rgb.size[1])) ** 0.5)
+        if scale >= 1.0:
+            return _write_jpeg(rgb, dst)
+        resized = rgb.resize((max(1, int(rgb.size[0] * scale)), max(1, int(rgb.size[1] * scale))))
+    with closing(resized):
+        return _write_jpeg(resized, dst)
+
+
+def _write_jpeg(image, dst):
     for quality in (88, 82, 76, 70, 62, 55):
         image.save(dst, 'JPEG', quality=quality, optimize=True)
-        data = open(dst, 'rb').read()
+        with open(dst, 'rb') as output:
+            data = output.read()
         if len(data) <= MAX_BYTES * 0.95:
             return check_bridge_limits(data)
     raise ValueError('photo cannot be compressed under the bridge limit')
