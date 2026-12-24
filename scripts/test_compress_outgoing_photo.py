@@ -1,4 +1,4 @@
-"""Synthetic EXIF-orientation regression tests for compress(). Pillow-gated: skipped where Pillow is absent (it is not part of CI)."""
+"""Synthetic EXIF-orientation regression tests for compress(). Local runs without Pillow skip; the hosted smoke job requires Pillow."""
 import os
 import tempfile
 import unittest
