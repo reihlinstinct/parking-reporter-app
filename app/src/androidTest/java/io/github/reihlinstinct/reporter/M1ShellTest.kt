@@ -156,9 +156,12 @@ class M1ShellTest {
         context.deleteDatabase(name)
         var db = Room.databaseBuilder(context, ReportDatabase::class.java, name).build()
         val record = ReportRecord("synthetic", "a".repeat(64), "originals/synthetic.jpg", 0, "{}", null)
-        db.reports().reserve(record)
+        // The production import path (AppShell) reserves through reserveChecked; the test
+        // proves that path still rejects a duplicate photo hash under schema v3, where the
+        // raw reserve() insert intentionally allows reusable drafts.
+        db.reports().reserveChecked(record)
         var duplicateRejected = false
-        try { db.reports().reserve(record.copy(stableId = "other")) } catch (_: Exception) { duplicateRejected = true }
+        try { db.reports().reserveChecked(record.copy(stableId = "other")) } catch (_: Exception) { duplicateRejected = true }
         assertTrue(duplicateRejected)
         assertEquals(1, db.reports().store("synthetic", 0, "synthetic-draft", "synthetic-digest"))
         assertEquals(0, db.reports().store("synthetic", 0, "stale", null))
