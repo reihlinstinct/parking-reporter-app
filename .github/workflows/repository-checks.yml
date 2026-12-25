@@ -35,6 +35,11 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_address_online_contract.py' -v
       - name: Check repository foundation
         run: python3 scripts/check_repository.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - name: Shortcut private intake tests (SQLite, offline)
+        run: node --test services/shortcut-intake/test/*.test.mjs
       - name: Check Python script suite CI wiring (offline)
         run: python3 -m unittest discover -s tests -p test_script_ci_coverage.py -v
       - name: Check compile SDK minor-level contract (offline)
