@@ -45,7 +45,7 @@ def validate_case(manifests, groups):
 
 
 def run_single(manifests, *, api, claim_factory, reconcile, guard, heads, archive_tree, snapshots,
-               hold, run_id, results, groups=None):
+               hold, run_id, results, groups=None, on_receipt=None):
     validate_case(manifests, groups)
     archive, ledger = snapshots
     expected_heads = [archive.commit, ledger.commit]
@@ -80,4 +80,5 @@ def run_single(manifests, *, api, claim_factory, reconcile, guard, heads, archiv
     # allowed by the existing sole-writer workflow lane; the ledger cannot move.
     # Any ambiguous reservation, create or attachment stops without deleting it.
     return run_batch(manifests, api=api, claim_factory=lambda identity: claim_factory(identity, acknowledge),
-                     reconcile=claim_shared, guard=fenced, run_id=run_id, results=results, groups=groups)
+                     reconcile=claim_shared, guard=fenced, run_id=run_id, results=results, groups=groups,
+                     on_receipt=on_receipt)
