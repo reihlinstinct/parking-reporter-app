@@ -12,6 +12,7 @@ from live_batch_input import need, no_duplicates
 from issue_claim_history import inspect
 from issue_archive_alias import correlate, correlate_accepted_archive
 from bound_issue_input import bind
+from shared_original_hold import PREFIX as SHARED_HOLD_PREFIX, check_shared_original_hold, validate_hold_path
 
 
 def contains(value, wanted):
@@ -37,6 +38,9 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                  isinstance(ledger.get('photos'),dict),'legacy ledger schema unavailable')
     for index,snapshot in enumerate(snapshots):
         for path,(mode,kind,oid,size) in sorted(snapshot.entries.items()):
+            shared_hold=path.startswith(SHARED_HOLD_PREFIX)
+            if shared_hold:
+                validate_hold_path(path)
             scope=path.startswith(SCOPES)
             claim=path.startswith('api-trials/') and path.endswith('.aesgcm')
             issue=path.startswith('api-issues/') and path.endswith('.aesgcm')
@@ -58,6 +62,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
             decoded=decrypt_claim(raw,password) if claim or issue else raw
             value=json.loads(decoded,object_pairs_hook=no_duplicates,
                              parse_constant=lambda _:(_ for _ in ()).throw(ValueError('invalid history')))
+            if shared_hold:
+                check_shared_original_hold(path,value,wanted)
             hit=contains(value,wanted) or (claim and PurePosixPath(path).stem in wanted)
             rows.append([index,path,oid])
             if issue:

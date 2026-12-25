@@ -12,6 +12,7 @@ import re
 from audit_legacy_history import Snapshot
 from live_batch_input import need, no_duplicates
 from supervised_api_trial import MAX_RECORD
+from shared_original_hold import PREFIX as SHARED_HOLD_PREFIX, check_shared_original_hold, validate_hold_path
 
 HEX = re.compile('[0-9a-f]{64}\\Z')
 PHOTOS = ('.jpg', '.jpeg', '.png', '.heic', '.webp')
@@ -131,6 +132,9 @@ def reconcile(snapshots, trials, password, photo_oids):
         for path, (mode, kind, oid, size) in snapshot.entries.items():
             if release_identity(path) is not None:
                 continue  # Releases were validated and applied above; never indexed.
+            shared_hold = path.startswith(SHARED_HOLD_PREFIX)
+            if shared_hold:
+                validate_hold_path(path)
             scope = path.startswith(SCOPES)
             claim = path.startswith('api-trials/') and path.endswith('.aesgcm')
             photo = scope and path.lower().endswith(PHOTOS)
@@ -150,7 +154,9 @@ def reconcile(snapshots, trials, password, photo_oids):
                 require_history(identity not in wanted_photos, 'original already held', HistoryReason.HELD)
             require_history(type(size) is int and 0 <= size <= (25 * 1024 * 1024 if photo else MAX_RECORD),
                  'historical object size refused')
-            if oid in seen: continue
+            # A hold is bound to its path, even when the same blob already
+            # appeared as a generic JSON document elsewhere.
+            if oid in seen and not shared_hold: continue
             seen.add(oid); total += size
             require_history(0 <= total <= MAX_TOTAL, 'history capacity refused', HistoryReason.CAPACITY)
             raw = snapshot.read(path, 25 * 1024 * 1024 if photo else MAX_RECORD)
@@ -161,12 +167,16 @@ def reconcile(snapshots, trials, password, photo_oids):
                     if claim: raw = decrypt_claim(raw, password)
                     value = json.loads(raw, object_pairs_hook=no_duplicates,
                                        parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
+                    if shared_hold:
+                        check_shared_original_hold(path, value, wanted_photos)
                     check(value)
                 except HistoryRefusal as error:
                     # Keep the same private message while preserving the typed hold.
                     raise HistoryRefusal(error.reason,
                                          'historical document unavailable or conflicting; reconcile without replay') from None
                 except (ValueError, UnicodeError, RecursionError):
+                    if shared_hold:
+                        raise
                     raise HistoryRefusal(HistoryReason.INVALID_EVIDENCE,
                                      'historical document unavailable or conflicting; reconcile without replay') from None
     return {'archiveCommit': snapshots[0].commit, 'ledgerCommit': snapshots[1].commit,
