@@ -23,6 +23,7 @@ from audit_legacy_history import Snapshot
 from approved_case_batch import run
 from supervised_api_trial import MAX_RECORD, PrivateTrialClaim, PrivateTrialRelease, encrypt_record, take_bridge_identity
 import fenced_direct_case
+from batch_case_list import CaseList
 
 
 RECOVERY_CONFIRM = 'RECOVER_RECONCILED_ISSUE_ONCE'
@@ -387,12 +388,15 @@ def run_general_preserving_receipts(root, manifests, adapter, claim_factory, rec
     """
     import approved_report_batch as general_batch
     done = []
+    case_list = CaseList(manifests)
     try:
         general_batch.run_batch(manifests, api=adapter, claim_factory=claim_factory,
-                                reconcile=reconcile, guard=guard, run_id=run_id, results=done, groups=groups)
+                                reconcile=reconcile, guard=guard, run_id=run_id, results=done, groups=groups,
+                                on_receipt=case_list.observe)
     finally:
         # Completed receipts survive a later stop; claims keep the uncertain case.
         (Path(root)/'result.json.enc').write_bytes(encrypt_record({'reports': done}, password))
+        case_list.persist(root, password)
 
 
 BATCH_PHASES = frozenset({'INPUTS', 'SOURCE', 'IDENTITY', 'STAGING', 'FETCH', 'DECRYPT',
@@ -608,15 +612,18 @@ def main():
             elif direct:
                 from private_original_hold import PrivateOriginalHold
                 done = []
+                case_list = CaseList(manifests)
                 token = env['BATCH_PRIVATE_CONTENTS_TOKEN']
                 try:
                     fenced_direct_case.run_single(manifests, api=adapter,
                         claim_factory=lambda identity, ack: PrivateTrialClaim(identity, token, password, acknowledged=ack),
                         reconcile=reconcile_current, guard=guard, heads=lambda: private_heads(env),
                         archive_tree=lambda: private_trees(env)[0], snapshots=snapshots,
-                        hold=PrivateOriginalHold(token), run_id=env['GITHUB_RUN_ID'], results=done, groups=groups)
+                        hold=PrivateOriginalHold(token), run_id=env['GITHUB_RUN_ID'], results=done, groups=groups,
+                        on_receipt=case_list.observe)
                 finally:
                     (root/'result.json.enc').write_bytes(encrypt_record({'reports':done}, password))
+                    case_list.persist(root, password)
             elif general:
                 run_general_preserving_receipts(root, manifests, adapter, claims,
                                                 reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)

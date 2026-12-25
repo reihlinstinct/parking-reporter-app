@@ -40,6 +40,8 @@ jobs:
           node-version: '22'
       - name: Shortcut private intake tests (SQLite, offline)
         run: node --test tools/shortcut-intake/test/*.test.mjs
+      - name: Check pinned build-download failure and recovery (offline)
+        run: python3 scripts/test_prepare_build_downloads.py
       - name: Check Python script suite CI wiring (offline)
         run: python3 -m unittest discover -s tests -p test_script_ci_coverage.py -v
       - name: Check compile SDK minor-level contract (offline)
@@ -130,6 +132,7 @@ jobs:
           /tmp/venv/bin/python scripts/test_bound_issue_input.py
           /tmp/venv/bin/python scripts/test_approved_batch_worker.py
           /tmp/venv/bin/python scripts/test_fenced_direct_case.py
+          /tmp/venv/bin/python scripts/test_shortcut_intake_receipts.py
           /tmp/venv/bin/python scripts/test_bounded_photo_append.py
           /tmp/venv/bin/python scripts/test_bounded_append_context.py
           /tmp/venv/bin/python scripts/test_private_tree_read.py

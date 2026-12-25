@@ -215,7 +215,7 @@ def observe_issue_effect(observer, event):
             pass
 
 
-def perform(state, api, guard, *, observer=None):
+def perform(state, api, guard, *, observer=None, on_receipt=None):
     """Effect phase for a case whose originals are ALL reserved. Unknown effects never auto-resume."""
     manifest, report, originals = state['manifest'], state['report'], state['originals']
     claims, record, save = state['claims'], state['record'], state['save']
@@ -246,6 +246,8 @@ def perform(state, api, guard, *, observer=None):
     except Exception:
         observe_issue_effect(observer, IssueEffectEvent.CREATE_ACK_PERSIST_UNVERIFIED)
         raise
+    if on_receipt is not None:
+        on_receipt(copy.deepcopy(record))
     for index, photo in enumerate(report['photos']):
         record['state'] = 'attaching'; record['photos'][index]['state'] = 'attaching'
         save(); guard()
@@ -254,6 +256,8 @@ def perform(state, api, guard, *, observer=None):
         record['photos'][index]['state'] = 'attached'; save()
     record.update(state='complete', photosAttached=True)
     save()
+    if on_receipt is not None:
+        on_receipt(copy.deepcopy(record))
     # Finalize the secondaries once. The case is already complete and the primary holds the truth,
     # so a failure here is reported in the result and never retried or hidden.
     failed = []

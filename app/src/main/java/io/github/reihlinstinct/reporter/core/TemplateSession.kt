@@ -34,10 +34,21 @@ object TemplateSession {
         currentText: String,
         state: State,
         shipped: List<TemplateMappingEntry> = BuiltInTemplates.shippedMapping,
+    ): Result = applyWithTemplates(topic, userMapping, facts, currentText, state, shipped, BuiltInTemplates::byTag)
+
+    /** Allows a synthetic fully gated template to exercise the blank-render boundary. */
+    internal fun applyWithTemplates(
+        topic: MunicipalSubject?,
+        userMapping: List<TemplateMappingEntry>,
+        facts: TemplateFacts,
+        currentText: String,
+        state: State,
+        shipped: List<TemplateMappingEntry>,
+        templateByTag: (String) -> DescriptionTemplate?,
     ): Result {
         val resolution = TemplateMapping.resolve(topic, userMapping, shipped, fallbackTag = BuiltInTemplates.GENERIC)
         val review = resolution as? TemplateResolution.NeedsReview
-        val template = (resolution as? TemplateResolution.Match)?.let { BuiltInTemplates.byTag(it.tag) }
+        val template = (resolution as? TemplateResolution.Match)?.let { templateByTag(it.tag) }
         if (template == null) {
             // No template for this category (or it needs review): the text stays as it is and the tracking is kept,
             // so a later category still sees an untouched template text as untouched.
@@ -68,12 +79,14 @@ object TemplateSession {
         }
         if (template.tag != state.tag) {
             return if (DescriptionTemplates.isUntouched(currentText, state.rendered)) {
-                Result(DescriptionTemplates.join(next), State(template.tag, next), engineOwnedText = true)
+                val text = DescriptionTemplates.join(next)
+                Result(text, State(template.tag, next), engineOwnedText = text.isNotBlank())
             } else {
                 Result(currentText, State(template.tag, state.rendered.filter { it.id in BuiltInTemplates.stateSentenceIds }, frozen = true))
             }
         }
-        return Result(DescriptionTemplates.update(currentText, state.rendered, next), State(template.tag, next),
-            engineOwnedText = DescriptionTemplates.isUntouched(currentText, state.rendered))
+        val text = DescriptionTemplates.update(currentText, state.rendered, next)
+        return Result(text, State(template.tag, next),
+            engineOwnedText = text.isNotBlank() && DescriptionTemplates.isUntouched(currentText, state.rendered))
     }
 }

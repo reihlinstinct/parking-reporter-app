@@ -14,12 +14,19 @@ mkdir -p app/src/main/assets/tessdata
 file=app/src/main/assets/tessdata/eng.traineddata
 if [ ! -f "$file" ]; then
   if ! curl --fail --location --proto '=https' --tlsv1.2 \
-      --retry 6 --retry-delay 2 --retry-max-time 120 --retry-all-errors \
-      --connect-timeout 15 --max-time 120 \
+      --retry 6 --retry-delay 2 --retry-max-time 180 --retry-all-errors \
+      --connect-timeout 15 --max-time 45 \
       "$url" -o "$file"; then
     rm -f "$file"
     echo "prepare_ocr_model: could not download $url after retries" >&2
     exit 1
   fi
 fi
-printf '%s  %s\n' "$sha" "$file" | sha256sum -c -
+# A bad cache entry must not prevent a fresh fetch on the next run.
+actual=$(sha256sum < "$file")
+actual=${actual%% *}
+if [ "$actual" != "$sha" ]; then
+  printf 'prepare_ocr_model: SHA-256 mismatch for %s (expected %s, got %s)\n' "$file" "$sha" "$actual" >&2
+  rm -f "$file"
+  exit 1
+fi
