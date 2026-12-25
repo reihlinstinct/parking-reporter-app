@@ -6,6 +6,22 @@ from supervised_api_trial import encrypt_record
 from test_approved_report import fixture
 
 class SnapshotTests(unittest.TestCase):
+ def test_shared_source_hold_cannot_be_acknowledged_as_reuse(self):
+  from shared_original_hold import original_hold
+  with tempfile.TemporaryDirectory() as td:
+   subprocess.run(['git','init','-q',td],check=True)
+   root=Path(td);sha='a'*64;out='b'*64
+   path,record=original_hold(sha);target=root/path;target.parent.mkdir(parents=True)
+   target.write_text(json.dumps(record))
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   subprocess.run(['git','-C',td,'add','.'],check=True)
+   subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+   v=Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   args=dict(key_id='synthetic',seed=bytes(32),photo_oids={sha:'c'*40,out:'d'*40})
+   for fresh in (False,True):
+    with self.subTest(fresh=fresh), self.assertRaisesRegex(ValueError,'shared original already held'):
+     scan([v,v],sha,out,'e'*64,b'dummy',allow_unclaimed=fresh,**args)
+
  def test_issue_only_history_binds_original_and_keeps_same_issue_held(self):
   from bound_issue_input import bind
   with tempfile.TemporaryDirectory() as td:
