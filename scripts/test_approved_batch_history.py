@@ -176,6 +176,16 @@ class HistoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'shared original hold record refused'):
             self.scan()
 
+    def test_shared_hold_across_two_refs_counts_one_unique_blob(self):
+        from shared_original_hold import original_hold
+        from unittest.mock import patch
+        cap=self.scan()['checkedBytes']
+        path,record=original_hold('d'*64)
+        raw=json.dumps(record).encode()
+        self.write(path,raw)
+        with patch('approved_batch_history.MAX_TOTAL',cap+len(raw)):
+            self.assertEqual(self.scan()['checkedBytes'],cap+len(raw))
+
     def test_missing_ledger_never_means_empty(self):
         (self.root/'ledger.json').unlink()
         with self.assertRaises(ValueError):self.scan()

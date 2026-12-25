@@ -156,9 +156,12 @@ def reconcile(snapshots, trials, password, photo_oids):
                  'historical object size refused')
             # A hold is bound to its path, even when the same blob already
             # appeared as a generic JSON document elsewhere.
-            if oid in seen and not shared_hold: continue
-            seen.add(oid); total += size
-            require_history(0 <= total <= MAX_TOTAL, 'history capacity refused', HistoryReason.CAPACITY)
+            if oid in seen:
+                if not shared_hold:
+                    continue
+            else:
+                seen.add(oid); total += size
+                require_history(0 <= total <= MAX_TOTAL, 'history capacity refused', HistoryReason.CAPACITY)
             raw = snapshot.read(path, 25 * 1024 * 1024 if photo else MAX_RECORD)
             if photo:
                 require_history(hashlib.sha256(raw).hexdigest() not in wanted_photos, 'historical photo held', HistoryReason.HELD)
