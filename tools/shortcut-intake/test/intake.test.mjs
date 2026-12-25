@@ -8,8 +8,8 @@ import { producerRoutes } from '../src/routes.mjs';
 
 const id = '610c4478-e2cd-4fb9-a0c9-be211e11c52f';
 const sha = data => createHash('sha256').update(data).digest('hex');
-const x = new TextEncoder().encode('Synthetic one');
-const y = new TextEncoder().encode('Synthetic two');
+const x = new Uint8Array([255, 216, ...new TextEncoder().encode('Synthetic one')]);
+const y = new Uint8Array([255, 216, ...new TextEncoder().encode('Synthetic two')]);
 const addr = { CaseStreetCode: '1010', CaseStreetName: 'Synthetic Street', CaseHouseNumber: '5',
   CoordinateX: 221000, CoordinateY: 623000 };
 const photo = data => ({ address: addr, bytes: data.length, sha256: sha(data), mediaType: 'image/jpeg', source: 'manual' });
@@ -34,7 +34,7 @@ async function setup() {
   } };
   let time = 1_000_000;
   const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-  const store = new SQLiteCandidateStore(storage, () => time);
+  const store = new SQLiteCandidateStore(storage, '77', () => time);
   const queue = new Intake(store, key);
   const api = producerRoutes({ sessionFor: async request => {
     const principal = request.headers.get('Authorization');
@@ -105,6 +105,10 @@ test('invalid types and over-size bodies fail before durable receipt or photo st
   await call(api, start([]), 400);
   await call(api, start([x, x]), 400);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM batches').get().n, 0);
+  const mislabeled = new Uint8Array([0, 1, 2, 3]);
+  await call(api, start([mislabeled]), 200);
+  await call(api, send(0, mislabeled), 415, { error: 'UNSUPPORTED_ORIGINAL' });
+  db.exec('DELETE FROM originals; DELETE FROM batches;');
   await call(api, start([x]), 200);
   await call(api, send(0, new Uint8Array(200)), 413);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM encrypted_parts').get().n, 0);
@@ -133,6 +137,7 @@ test('a normal file upload is split into bounded encrypted server storage fragme
   const { api, db } = await setup();
   const large = new Uint8Array(512 * 1024 + 9);
   large.fill(23);
+  large.set([255, 216]);
   await call(api, start([large]), 200);
   await call(api, send(0, large), 200);
   const rows = db.prepare('SELECT length(envelope) AS n FROM encrypted_parts ORDER BY part').all();

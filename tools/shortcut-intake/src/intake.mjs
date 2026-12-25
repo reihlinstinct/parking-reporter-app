@@ -32,7 +32,7 @@ function prepareManifest(input) {
   const photos = input.photos.map(p => {
     require(keys(p, 'address,bytes,mediaType,sha256,source') && Number.isInteger(p.bytes) &&
       p.bytes >= 1 && p.bytes <= MAX_PHOTO_BYTES && HEX.test(p.sha256) && typeof p.sha256 === 'string' &&
-      !distinct.has(p.sha256) && ['image/jpeg', 'image/png', 'image/heic', 'image/heif'].includes(p.mediaType) &&
+      !distinct.has(p.sha256) && ['image/jpeg', 'image/png'].includes(p.mediaType) &&
       ['photo_gps', 'current_phone_gps', 'manual'].includes(p.source), 400, 'INVALID_PHOTO');
     distinct.add(p.sha256);
     const { address } = p;
@@ -113,6 +113,8 @@ export class Intake {
     require(mediaType === expected.mediaType || mediaType === 'application/octet-stream', 415, 'ORIGINAL_REQUIRED');
     const bytes = await readBounded(request.body, expected.bytes);
     require(bytes.byteLength === expected.bytes && await sha(bytes) === expected.digest, 409, 'ORIGINAL_MISMATCH');
+    const prefix = expected.mediaType === 'image/jpeg' ? [255, 216] : [137, 80, 78, 71, 13, 10, 26, 10];
+    require(prefix.every((value, offset) => bytes[offset] === value), 415, 'UNSUPPORTED_ORIGINAL');
     // The client sends a normal file body. Fragment only inside the server for
     // SQLite blob limits. Nothing is stored if the original digest is wrong.
     const envelopes = [];

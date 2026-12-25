@@ -10,7 +10,9 @@ const reject = (status, code) => { throw new IntakeError(status, code); };
 // inside the DO, not to a caller-controlled database or namespace. Scope each
 // object to one authenticated enrolled owner. No SQL values are interpolated.
 export class SQLiteCandidateStore {
-  constructor(storage, clock = Date.now) {
+  constructor(storage, owner, clock = Date.now) {
+    if (typeof owner !== 'string' || !/^[1-9][0-9]{0,22}$/.test(owner)) reject(403, 'ACCESS_DENIED');
+    this.owner = owner;
     this.storage = storage;
     this.sql = storage.sql;
     this.clock = clock;
@@ -30,7 +32,10 @@ export class SQLiteCandidateStore {
     )`);
   }
   first(query, ...params) { return [...this.sql.exec(query, ...params)][0]; }
-  row(id) { return this.first('SELECT id,digest,photos,state,created_at FROM batches WHERE id = ?', id); }
+  row(id) {
+    if (!id.startsWith(`${this.owner}/`)) reject(404, 'BATCH_NOT_FOUND');
+    return this.first('SELECT id,digest,photos,state,created_at FROM batches WHERE id = ?', id);
+  }
   info(row) { return { status: row.state, reportCount: row.photos }; }
   begin(id, record) {
     return this.storage.transactionSync(() => {
