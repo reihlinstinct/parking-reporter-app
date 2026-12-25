@@ -22,6 +22,7 @@ from approved_batch_history import HistoryReason, HistoryRefusal, reconcile, req
 from audit_legacy_history import Snapshot
 from approved_case_batch import run
 from supervised_api_trial import MAX_RECORD, PrivateTrialClaim, PrivateTrialRelease, encrypt_record, take_bridge_identity
+import fenced_direct_case
 
 
 RECOVERY_CONFIRM = 'RECOVER_RECONCILED_ISSUE_ONCE'
@@ -35,8 +36,11 @@ def pin_inputs(env, now=None):
     filing_ref_tail(env)
     need(env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct',
          'batch actor refused')
-    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE', 'FILE_APPROVED_ISSUE_BATCH_ONCE', RECOVERY_CONFIRM} and
+    need(env.get('BATCH_CONFIRM') in {'FILE_APPROVED_BATCH_ONCE', 'FILE_APPROVED_REPORT_BATCH_ONCE',
+         'FILE_APPROVED_ISSUE_BATCH_ONCE', RECOVERY_CONFIRM, fenced_direct_case.CONFIRM} and
          env.get('TRIAL_OTHER_WRITERS_FENCED') == 'CONFIRMED', 'batch approval or fence refused')
+    if env.get('BATCH_CONFIRM') == fenced_direct_case.CONFIRM:
+        fenced_direct_case.check_context(env, REPOSITORY, REPOSITORY_ID)
     if env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM:
         need(re.fullmatch('[0-9a-f]{64}', env.get('APPROVED_HELD_ISSUE_RECOVERY_PIN', '')) and
              env['APPROVED_HELD_ISSUE_RECOVERY_PIN'] == env.get('BATCH_APPROVED_OUTER_SHA256') and
@@ -113,6 +117,10 @@ def _source_guard_once(env, read, pin=None):
     # release route pin its own input set.
     (pin or pin_inputs)(env)
     tail = filing_ref_tail(env)
+    if env.get('BATCH_CONFIRM') == fenced_direct_case.CONFIRM:
+        run = _read_source_object(read, '/actions/runs/' + env['GITHUB_RUN_ID'], env,
+                                  'direct fallback workflow response refused')
+        fenced_direct_case.check_run(run, env, REPOSITORY, REPOSITORY_ID, OWNER_ID)
     branch = _read_source_object(read, '/git/ref/heads/' + tail, env,
                                  'source branch ref invalid JSON object')
     need(branch['object']['sha'] == env['GITHUB_SHA'],
@@ -498,7 +506,8 @@ def main():
         stage_name = 'validate'
         recovering = env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM
         issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE' or recovering
-        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE'
+        direct = env.get('BATCH_CONFIRM') == fenced_direct_case.CONFIRM
+        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE' or direct
         if issue:
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
@@ -512,6 +521,8 @@ def main():
             # General route: any known numeric category, one or more photos per case.
             import approved_report_batch as general_batch
             manifests, outgoing, trials, photo_oids, groups = general_batch.validate_batch_package(root/'input.zip')
+            if direct:
+                fenced_direct_case.validate_case(manifests, groups)
             general_batch.stage_photos(root, manifests, outgoing, groups=groups)
         else:
             cases, trials, photos, photo_oids = validate(root/'input.zip')
@@ -594,6 +605,18 @@ def main():
                     need(result['outcome']=='complete','conscious issue warning acknowledgment required')
                 finally:
                     (root/'result.json.enc').write_bytes(encrypt_record({'reports':done},password))
+            elif direct:
+                from private_original_hold import PrivateOriginalHold
+                done = []
+                token = env['BATCH_PRIVATE_CONTENTS_TOKEN']
+                try:
+                    fenced_direct_case.run_single(manifests, api=adapter,
+                        claim_factory=lambda identity, ack: PrivateTrialClaim(identity, token, password, acknowledged=ack),
+                        reconcile=reconcile_current, guard=guard, heads=lambda: private_heads(env),
+                        archive_tree=lambda: private_trees(env)[0], snapshots=snapshots,
+                        hold=PrivateOriginalHold(token), run_id=env['GITHUB_RUN_ID'], results=done, groups=groups)
+                finally:
+                    (root/'result.json.enc').write_bytes(encrypt_record({'reports':done}, password))
             elif general:
                 run_general_preserving_receipts(root, manifests, adapter, claims,
                                                 reconcile_current, guard, env['GITHUB_RUN_ID'], password, groups=groups)
