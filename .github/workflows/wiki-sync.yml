@@ -29,6 +29,7 @@ concurrency:
 
 jobs:
   sync:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -70,7 +71,7 @@ jobs:
     permissions:
       contents: read
     name: Run summary
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [sync]
     runs-on: ubuntu-24.04
     steps:

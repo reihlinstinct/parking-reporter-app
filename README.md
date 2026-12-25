@@ -108,3 +108,6 @@ These regressions do not activate any filing route or close broader live-proof w
 The [twenty-issue regression hardening scope](docs/plans/TWENTY_REGRESSION_HARDENING.md)
 records the next fixes/tests and the device, accessibility and coverage acceptance
 that remains unverified. It changes no live filing or activation setting.
+
+For the guarded organization execution mirror and its activation boundaries, see
+[Organization submission execution](docs/ORG_SUBMISSION_EXECUTION.md).

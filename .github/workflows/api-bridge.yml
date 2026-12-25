@@ -63,7 +63,7 @@ permissions:
   contents: read
 jobs:
   standalone:
-    if: ${{ github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/qualification/1089-test-only' }}
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/qualification/1089-test-only') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

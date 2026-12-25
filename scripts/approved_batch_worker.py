@@ -16,7 +16,7 @@ import urllib.error
 
 from live_batch_input import InvalidBatch, need
 import source_diagnostics as diagnostics
-from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, NoRedirect
+from submission_branch import REPOSITORY, REPOSITORY_ID, OWNER_ID, GOOD, REQUIRED_CHECKS, github_read, github_execution_read, execution_identity, NoRedirect
 from approved_batch_package import validate, stage_photos
 from approved_batch_history import HistoryReason, HistoryRefusal, reconcile, require_history
 from audit_legacy_history import Snapshot
@@ -29,8 +29,7 @@ RECOVERY_CONFIRM = 'RECOVER_RECONCILED_ISSUE_ONCE'
 
 def pin_inputs(env, now=None):
     now = now or datetime.now(timezone.utc)
-    need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
-         'batch repository refused')
+    need(execution_identity(env), 'batch repository refused')
     need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1',
          'new owner batch dispatch required')
     filing_ref_tail(env)
@@ -118,6 +117,12 @@ def _source_guard_once(env, read, pin=None):
                                  'source branch ref invalid JSON object')
     need(branch['object']['sha'] == env['GITHUB_SHA'],
          'batch source is not the exact current filing branch head')
+    if env['GITHUB_REPOSITORY'] != REPOSITORY:
+        # An execution mirror must point at the same commit as the approved source.
+        execution = _read_source_object(github_execution_read, '/git/ref/heads/' + tail, env,
+                                        'execution branch ref invalid JSON object')
+        need(execution['object']['sha'] == env['GITHUB_SHA'],
+             'execution branch head is not the exact approved source')
     path = '/commits/'+env['GITHUB_SHA']+'/check-runs?per_page=100'
     checks = _read_source_object(read, path, env, 'source check inventory invalid JSON object')
     total = checks.get('total_count')

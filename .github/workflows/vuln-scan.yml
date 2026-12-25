@@ -14,13 +14,13 @@ concurrency:
 
 jobs:
   scan-pr:
-    if: github.event_name != 'schedule'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.event_name != 'schedule') }}"
     permissions:
       contents: read
       pull-requests: read
     uses: reihlinstinct/dependency-inventory/.github/workflows/scan-reusable.yml@0976a9cc34d3b34a5f8c65b45953678bba92f0b2 # v1.0.9
   scan-weekly:
-    if: github.event_name == 'schedule'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.event_name == 'schedule') }}"
     permissions:
       contents: read
     uses: reihlinstinct/dependency-inventory/.github/workflows/scan-reusable.yml@0976a9cc34d3b34a5f8c65b45953678bba92f0b2 # v1.0.9

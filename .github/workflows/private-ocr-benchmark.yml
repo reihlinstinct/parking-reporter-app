@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   compare:
-    if: github.ref == 'refs/heads/main' && inputs.confirm == 'COMPARE-ONLY'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main' && inputs.confirm == 'COMPARE-ONLY') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
