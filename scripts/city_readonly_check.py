@@ -19,12 +19,11 @@ import sys
 from parking_report.api106 import Municipality
 from parking_report.subjects import catalog_fingerprint, flatten_category_tree
 
-# Documented fingerprint of the captured catalog in parking-report-helper
-# (configs/subjects.json) at the time the read-only client was verified
-# against the live municipality, 2026-11-08. Secret-free: sha256 over
-# (code, name, path) rows. Update intentionally when the catalog changes.
+# Documented fingerprint of the Android catalog asset, recaptured from the
+# live city catalog on 2026-12-25. Uses the pinned helper's canonical
+# (code, name, path) fingerprint; the helper snapshot is not updated here.
 EXPECTED_CATALOG_FINGERPRINT = (
-    "47e2f39cd4e347e449627c7a9fa2bd4b9d1e096cdf33c531f0683b493b594438"
+    "23c3bd02c32a9287cff7b5a22825fdd874df6a50dd8bafdf5f2fde93b5fbc67b"
 )
 
 
