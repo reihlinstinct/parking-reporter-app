@@ -1,8 +1,16 @@
 # Organization submission execution mirror
 
 Development remains in `reihlinstinct/parking-reporter-app`. The organization copy
-`civic-form-tools/parking-reporter-app` is an execution destination, not a second
-development branch. This code does not activate it.
+`civic-form-tools/parking-reporter-app` is admitted as a read-only source-validation
+destination, not as a second development branch and not as a filing executor.
+Submission execution stays original-only: the jobs that file a batch or a case keep
+`github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751'`
+and are skipped in the organization copy. Admitting the organization copy to filing is
+a separate decision with its own authority, and this change does not make it.
+
+Concretely, in `civic-form-tools/parking-reporter-app` the source job runs with
+`contents: read` and `checks: read`, no environment and no secrets, and the submit job
+is skipped. In `reihlinstinct/parking-reporter-app` every job behaves exactly as before.
 
 ## Trust boundaries
 
@@ -17,6 +25,21 @@ Every other current-head job is original-only, except the two existing hard-disa
 workflows, which remain literally false. No existing workflow condition, step,
 permission, concurrency setting, trigger, immutable package pin or cleanup policy
 is removed. The supervised trial checker requires its exact guarded condition.
+
+## Fail-closed paths, stated plainly
+
+- **Source reads from a mirror run.** `github_read` in `scripts/submission_branch.py`
+always reads the original repository (commit statuses, compare, check runs), and a run
+in the organization copy carries a token scoped to that copy. Those reads can return
+403/404 there, which refuses the run before any effect. That is the intended direction,
+but it means the mirror path cannot be assumed to work with `github.token` alone; the
+live source-read proof in the activation checklist exists for exactly this.
+- **Release route.** `pin_release_inputs` in `scripts/approved_batch_worker.py` still
+requires the original repository name and id, so a release dispatch in the organization
+copy passes the workflow guard and is refused by the script with `batch repository
+refused`. The release route is original-only by construction; the two conditions are
+not aligned, and aligning them would change who can dispatch a release, which is not
+this change's call.
 
 ## Activation checklist
 
@@ -53,9 +76,11 @@ JDK tools are not a passing test result.
 
 The earlier 632-test result covers the scripts-directory surface, not every
 Python test in this repository. A later complete-text review identified four
-workflow-guard assertion regressions. The assertions now parse YAML and retain
-the exact original repository-name/ID and existing main/always/event bounds.
-All 34 affected tests pass; the same 34 pass on the unmodified base.
+workflow-guard assertion regressions. Those assertions now compare the exact guarded
+condition: `tests/test_preview_signing.py` and `tests/test_weekly_matrix_reporter.py`
+assert the guarded line as text so no job gains a YAML dependency, and
+`tests/test_snapshot_restore_proof.py` keeps the YAML parse it already had. All 34
+affected tests pass; the same 34 pass on the unmodified base.
 
 The tests-directory surface has 309 tests with three content-assertion failures
 on both the base and this branch: assistant category reset, screenshot inventory,

@@ -96,7 +96,11 @@ class IsolationTest(unittest.TestCase):
         checked = 0
         for path in workflows:
             text = path.read_text()
-            for name, condition in jobs(text):
+            found = list(jobs(text))
+            # A workflow whose jobs this scanner cannot read must fail loudly, not
+            # silently contribute zero jobs and let a reformat hide real ones.
+            self.assertTrue(found, path.name + ': no jobs recognised; scanner or file shape changed')
+            for name, condition in found:
                 if path.name in SELECTED:
                     continue
                 with self.subTest(workflow=path.name, job=name):
@@ -120,6 +124,10 @@ class IsolationTest(unittest.TestCase):
             with self.subTest(workflow=filename, job=name):
                 for marker in (NAME, ID, ORG, ORGID, ACTOR, TRIGGER, ATTEMPT):
                     self.assertIn(marker, condition)
+                # The retained ref restriction is part of the same condition.
+                self.assertTrue("github.ref == 'refs/heads/main'" in condition
+                                or "startsWith(github.ref, 'refs/heads/submission/" in condition,
+                                condition)
 
     def test_selected_submit_jobs_are_original_only(self):
         """The submit jobs are skipped by the unselected sweep, so assert them here."""
