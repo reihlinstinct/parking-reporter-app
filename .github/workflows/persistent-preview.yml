@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main') }}"
     # This named environment must exist with main-only deployment rules and
     # required reviewers. Repository-level copies of these secrets must be removed.
     environment: persistent-preview-signing

@@ -33,7 +33,13 @@ def trial_job_pinned(source: str) -> bool:
     import json
     config = json.loads((ROOT / 'scripts/supervised_trial_activation.json').read_text())
     expected = "    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm == 'GPS_ONLY_ONCE' && inputs.private_data_commit == '" + config['privateCommit'] + "' && inputs.batch_path == '" + config['batchPath'] + "' && inputs.approved_outer_sha256 == '" + config['outerSha256'] + "' }}"
-    return gates == [expected]
+    # The reviewed execution-mirror isolation adds an exact original-repository
+    # conjunction, while retaining every immutable one-time activation pin.
+    import json
+    original_only = "github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751'"
+    pinned = expected.strip().removeprefix('if: ${{ ').removesuffix(' }}')
+    guarded = '    if: ' + json.dumps('${{ (' + original_only + ') && (' + pinned + ') }}')
+    return gates == [guarded]
 
 
 def check() -> list[str]:
