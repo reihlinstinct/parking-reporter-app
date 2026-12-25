@@ -15,7 +15,55 @@ ORG = "github.repository == 'civic-form-tools/parking-reporter-app'"
 ORGID = "github.repository_id == '1475764912'"
 GUARD = NAME + ' && ' + ID
 PAIR = '((' + NAME + ' && ' + ID + ') || (' + ORG + ' && ' + ORGID + '))'
-SELECTED = {'approved-case-batch.yml', 'submission-branch.yml'}
+# Baseline is intentional: changes in the workflow inventory or job counts need review.
+EXPECTED_JOB_COUNTS = {
+    'android.yml': 5,
+    'api-bridge.yml': 1,
+    'api-vpn-login-proof.yml': 1,
+    'api29-memory.yml': 2,
+    'api29-recovery-proof.yml': 1,
+    'approved-case-batch.yml': 2,
+    'approved-photo-append.yml': 2,
+    'case-readonly.yml': 1,
+    'city-readonly-checks.yml': 1,
+    'clusterfuzzlite.yml': 1,
+    'codeql.yml': 1,
+    'diagnose-batch-input.yml': 1,
+    'display-weekly.yml': 1,
+    'emulator-rotating.yml': 2,
+    'emulator-snapshot-benchmark.yml': 3,
+    'emulator-snapshot-producer.yml': 1,
+    'emulator-snapshot-restore-proof.yml': 1,
+    'emulator-weekly.yml': 2,
+    'gemini-review.yml': 1,
+    'gitleaks.yml': 1,
+    'layout.yml': 1,
+    'live-batch-hybrid.yml': 1,
+    'm0-engine-trial.yml': 1,
+    'manual-gpg-signing.yml': 2,
+    'namespace-upgrade-proof.yml': 1,
+    'persistent-preview.yml': 1,
+    'privacy-guard.yml': 1,
+    'private-ocr-benchmark.yml': 1,
+    'readme-dashboard.yml': 2,
+    'release.yml': 2,
+    'repository-checks.yml': 4,
+    'review-gate-sweep-request.yml': 1,
+    'review-gate.yml': 1,
+    'review-notification.yml': 1,
+    'scorecard.yml': 3,
+    'side-by-side-preview.yml': 1,
+    'submission-branch.yml': 2,
+    'supervised-api-trial.yml': 1,
+    'two-car-ci.yml': 1,
+    'vuln-scan.yml': 2,
+    'wiki-sync.yml': 2,
+}
+SELECTED_REFS = {
+    'approved-case-batch.yml': "(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/submission/stable-main-'))",
+    'submission-branch.yml': "startsWith(github.ref, 'refs/heads/submission/')",
+}
+SELECTED = SELECTED_REFS.keys()
 ALLOWED_FALSE = {'api-vpn-login-proof.yml', 'live-batch-hybrid.yml'}
 ACTOR = "github.actor_id == '337939899'"
 TRIGGER = "github.triggering_actor == 'reihlinstinct'"
@@ -89,17 +137,26 @@ def violations(text, selected=False):
     return found
 
 
+def has_expected_ref(filename, condition):
+    expected = SELECTED_REFS[filename]
+    # The complete ref expression must remain a conjunction, not an alternative route.
+    return (' && ' + expected + ' && ' in condition or condition.endswith(' && ' + expected + ' }}')) and (
+        condition.count('github.ref') == expected.count('github.ref'))
+
+
 class IsolationTest(unittest.TestCase):
+    def test_inventory_and_job_counts_are_pinned_per_workflow(self):
+        workflows = sorted(WF.glob('*.yml')) + sorted(WF.glob('*.yaml'))
+        self.assertEqual(set(EXPECTED_JOB_COUNTS), {path.name for path in workflows})
+        for path in workflows:
+            with self.subTest(workflow=path.name):
+                self.assertEqual(EXPECTED_JOB_COUNTS[path.name], len(list(jobs(path.read_text()))))
+
     def test_every_unselected_job_is_original_only_including_schedules_and_always(self):
         workflows = sorted(WF.glob('*.yml')) + sorted(WF.glob('*.yaml'))
-        self.assertGreaterEqual(len(workflows), 30, 'workflow set looks truncated')
-        checked = 0
         for path in workflows:
             text = path.read_text()
             found = list(jobs(text))
-            # A workflow whose jobs this scanner cannot read must fail loudly, not
-            # silently contribute zero jobs and let a reformat hide real ones.
-            self.assertTrue(found, path.name + ': no jobs recognised; scanner or file shape changed')
             for name, condition in found:
                 if path.name in SELECTED:
                     continue
@@ -113,8 +170,6 @@ class IsolationTest(unittest.TestCase):
                         self.assertTrue(
                             condition == '${{ ' + GUARD + ' }}' or condition.startswith('${{ (' + GUARD + ') && ('),
                             condition)
-                    checked += 1
-        self.assertGreaterEqual(checked, 40, 'scanner found too few jobs')
 
     def test_selected_source_jobs_have_only_exact_org_pair_and_actor(self):
         for filename in SELECTED:
@@ -124,10 +179,16 @@ class IsolationTest(unittest.TestCase):
             with self.subTest(workflow=filename, job=name):
                 for marker in (NAME, ID, ORG, ORGID, ACTOR, TRIGGER, ATTEMPT):
                     self.assertIn(marker, condition)
-                # The retained ref restriction is part of the same condition.
-                self.assertTrue("github.ref == 'refs/heads/main'" in condition
-                                or "startsWith(github.ref, 'refs/heads/submission/" in condition,
-                                condition)
+                self.assertTrue(has_expected_ref(filename, condition), condition)
+
+    def test_swapping_the_selected_workflows_ref_clauses_is_refused(self):
+        batch, submission = SELECTED_REFS
+        for filename, other in ((batch, submission), (submission, batch)):
+            with self.subTest(workflow=filename):
+                _, condition = next(jobs((WF / filename).read_text()))
+                changed = condition.replace(SELECTED_REFS[filename], SELECTED_REFS[other])
+                self.assertNotEqual(condition, changed)
+                self.assertFalse(has_expected_ref(filename, changed))
 
     def test_selected_submit_jobs_are_original_only(self):
         """The submit jobs are skipped by the unselected sweep, so assert them here."""
