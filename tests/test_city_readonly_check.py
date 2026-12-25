@@ -30,14 +30,19 @@ import os
 import runpy
 import socket
 import sys
+import tempfile
+import textwrap
+import subprocess
 import types
 import unittest
 import urllib.request
+from urllib.error import HTTPError, URLError
 from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "city_readonly_check.py"
+DIAGNOSTIC_SCRIPT = SCRIPT.with_name("city_catalog_diagnostic.py")
 
 # Synthetic sentinels only; never real credentials.
 SUBSCRIPTION_KEY = "synthetic-subscription-key-0f1e2d"
@@ -228,17 +233,22 @@ class CityReadonlyCheckTest(unittest.TestCase):
                     return value
         raise AssertionError("EXPECTED_CATALOG_FINGERPRINT not found in the script")
 
-    def load_script(self):
-        spec = importlib.util.spec_from_file_location("city_readonly_check", SCRIPT)
+    def load_script(self, path=SCRIPT):
+        spec = importlib.util.spec_from_file_location(path.stem, path)
         module = importlib.util.module_from_spec(spec)
         with mock.patch.object(sys, "dont_write_bytecode", True):
             spec.loader.exec_module(module)
         return module
 
-    def run_main(self):
+    def run_main(self, *, diagnostic=False):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            rc = self.load_script().main()
+            script = self.load_script()
+            if diagnostic:
+                with mock.patch.dict(sys.modules, {SCRIPT.stem: script}):
+                    rc = self.load_script(DIAGNOSTIC_SCRIPT).diagnostic()
+            else:
+                rc = script.main()
         text = out.getvalue() + err.getvalue()
         for secret in SECRETS:
             self.assertNotIn(secret, text)
@@ -325,6 +335,69 @@ class CityReadonlyCheckTest(unittest.TestCase):
             ],
         )
         self.assertEqual(self.requests(), ["Login", "GetSubjectCategories"])
+
+    def test_diagnostic_classifies_pinned_helper_wrapped_failures_safely(self):
+        errors = (
+            (HTTPError(f"https://example.invalid/?token={TOKEN}", 503, PASSWORD, {}, None),
+             "CATALOG_HTTP_503"),
+            (URLError(PASSWORD), "CATALOG_NETWORK_ERROR"),
+            (ValueError(PASSWORD), "CATALOG_INVALID_RESPONSE"),
+            (RecursionError(PASSWORD), "CATALOG_INVALID_RESPONSE"),
+            (RuntimeError(PASSWORD), "CATALOG_REQUEST_FAILED"),
+        )
+        for root, expected in errors:
+            with self.subTest(expected=expected):
+                wrapped = APIError(PASSWORD)
+                wrapped.__context__ = root
+                wrapped.__suppress_context__ = True
+                FakeMunicipality.catalog_error = wrapped
+                rc, lines = self.run_main(diagnostic=True)
+                self.assertEqual((rc, lines), (1, [f"CITY_DIAGNOSTIC {expected}"]))
+
+    def test_diagnostic_matches_or_classifies_responses(self):
+        for tree, code, line in (
+            (CAPTURED_TREE, 0, f"CATALOG_MATCH rows=3 fingerprint={self.expected}"),
+            (CHANGED_TREE, 1, ("CATALOG_MISMATCH rows=4 fingerprint="
+                               + synthetic_fingerprint(fake_flatten_category_tree(CHANGED_TREE)))),
+            ([{"categoryName": ""}], 1, "CATALOG_INVALID_TREE"),
+        ):
+            with self.subTest(line=line):
+                FakeMunicipality.tree = tree
+                self.assertEqual(self.run_main(diagnostic=True), (code, [f"CITY_DIAGNOSTIC {line}"]))
+        FakeMunicipality.login_error = APIError(PASSWORD)
+        self.assertEqual(self.run_main(diagnostic=True), (1, ["CITY_DIAGNOSTIC LOGIN_FAILED"]))
+        with mock.patch.dict(os.environ, {ENV_NAMES[0]: ""}):
+            self.assertEqual(self.run_main(diagnostic=True), (1, ["CITY_DIAGNOSTIC CREDENTIALS_INVALID"]))
+
+    def test_workflow_diagnostic_allowlist_rejects_stdout_and_stderr_leaks(self):
+        workflow = SCRIPT.parents[1] / ".github/workflows/city-readonly-checks.yml"
+        source = workflow.read_text()
+        marker = '      - name: Run read-only checks\n'
+        payload = textwrap.dedent(source.split(marker, 1)[1].split('        run: |\n', 1)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            child = Path(tmp) / "python3"
+            child.write_text('#!/bin/bash\nprintf "%s\\n" "$CHILD_OUTPUT"\n'
+                             'printf "%s\\n" "$CHILD_STDERR" >&2\nexit "$CHILD_RC"\n')
+            child.chmod(0o700)
+            good = f"CITY_DIAGNOSTIC CATALOG_MATCH rows=3 fingerprint={self.expected}"
+            rejected = "CITY_DIAGNOSTIC OUTPUT_REJECTED"
+            for data, code, expected, expected_code in (
+                (good, 0, good, 0),
+                (good, 1, rejected, 1),
+                ("CITY_DIAGNOSTIC CATALOG_HTTP_503", 1, "CITY_DIAGNOSTIC CATALOG_HTTP_503", 1),
+                ("CITY_DIAGNOSTIC CATALOG_HTTP_503 " + TOKEN, 1, rejected, 1),
+                (good + "\n" + TOKEN, 0, rejected, 1),
+                (good.replace("rows=3", "rows=10001"), 0, rejected, 1),
+                (TOKEN, 1, rejected, 1),
+            ):
+                with self.subTest(data=data):
+                    env = dict(os.environ, CITY_CATALOG_DIAGNOSTIC="true", CHILD_OUTPUT=data,
+                               CHILD_RC=str(code), CHILD_STDERR=PASSWORD,
+                               PATH=tmp + ":" + os.defpath)
+                    call = subprocess.run(["bash", "-c", payload], env=env,
+                                          capture_output=True, text=True, check=False)
+                    self.assertEqual((call.stdout.strip(), call.stderr, call.returncode),
+                                     (expected, "", expected_code))
 
     def test_exit_code_reaches_the_process(self):
         for tree, code in ((CAPTURED_TREE, 0), (CHANGED_TREE, 1)):
