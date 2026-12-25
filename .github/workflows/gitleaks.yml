@@ -24,7 +24,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Runtime credential failure-path sentinels (offline)
-        run: python3 scripts/test_runtime_secret_boundaries.py
+        run: |
+          python3 scripts/test_runtime_secret_boundaries.py
+          python3 scripts/test_safe_git_push.py
       - name: Install checksum-pinned MIT scanner CLI
         run: bash scripts/ci/install_gitleaks.sh "$RUNNER_TEMP/pinned-gitleaks"
       - name: Verify scanner allowances and full-history negative controls (offline)

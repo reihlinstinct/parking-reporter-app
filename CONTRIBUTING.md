@@ -113,8 +113,21 @@ and discards child output on failure. It is not a general publishing interface.
 Existing ad hoc publishing tools must adopt equivalent protections; adding this
 helper does not prove those tools have migrated.
 
-Run `python3 scripts/test_runtime_secret_boundaries.py` before changing a
-credential-bearing boundary. The tests assemble synthetic sentinels, inject
+For a branch push from a local publishing checkout, use
+`python3 scripts/safe_git_push.py --repo <checkout> --origin <clean-https-origin>
+--branch-ref refs/heads/<branch> --credential-file <private-file>`. Create and
+sign the commit first. This helper publishes exactly that `HEAD`, uses no force
+or upstream options, and leaves the regular GitHub review and CI gates in place.
+It refuses credential-bearing config, rewrites, and an unexpected fetch or push
+origin. An isolated Git context prevents local configuration from redirecting
+the push. It discards subprocess output on success and failure. Verify the
+remote branch by a separate authenticated read; don't retry failures based only
+on the local exit status. Do not use this helper for repositories with required
+client-side hooks: the isolated publishing context does not use checkout hooks.
+
+Run `python3 scripts/test_runtime_secret_boundaries.py` and
+`python3 scripts/test_safe_git_push.py` before changing a credential-bearing
+boundary. The tests assemble synthetic sentinels, inject
 failures, and check the complete rendered exception output. Never use a real
 credential in a regression test. Code/history scanning and error-path tests
 cover different failure modes; neither proves that a credential never leaked.
