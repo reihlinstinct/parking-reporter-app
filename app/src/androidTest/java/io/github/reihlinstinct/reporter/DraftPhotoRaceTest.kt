@@ -224,10 +224,10 @@ class DraftPhotoRaceTest {
         val discarded = mutableListOf<File>()
         // Revision 7 never existed: the transaction fails BEFORE the commit, so the
         // unclaimed copies are discarded as before.
-        try {
+        val failure = runCatching {
             commitPreparedPhotos(ledger, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true })
-            fail("a stale revision must fail the commit")
-        } catch (expected: Exception) {}
+        }.exceptionOrNull()
+        assertLedgerRefusal("draft changed, refusing to add photos", failure)
         assertEquals(listOf(copy), discarded)
         assertTrue(db.reports().allClaims().isEmpty())
         assertEquals(0L, db.reports().all().first { it.stableId == "reportA" }.revision)
@@ -273,13 +273,18 @@ class DraftPhotoRaceTest {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
         val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
-        try {
+        val failure = runCatching {
             commitRemovedPhoto(ledger, withExtra, 9L, withExtra.extraPhotos.first(), dir,
                 deleteOrphaned = { f -> f.delete() || !f.exists() })
-            fail("a stale revision must fail the removal")
-        } catch (expected: Exception) {}
+        }.exceptionOrNull()
+        assertLedgerRefusal("draft changed, refusing to remove photo", failure)
         assertEquals("the claim survives a rolled-back removal", 1, db.reports().allClaims().size)
         assertTrue("the still-owned original is never deleted", copy.isFile)
+    }
+
+    private fun assertLedgerRefusal(message: String, failure: Throwable?) {
+        assertEquals("unexpected ledger failure: $failure", IllegalStateException::class.java, failure?.javaClass)
+        assertEquals(message, failure?.message)
     }
 
     /** #1120 review: a refused admission must fail the add without keeping or claiming any copy. */
@@ -292,7 +297,7 @@ class DraftPhotoRaceTest {
         val failure = runCatching {
             commitPreparedPhotos(closed, a, 0L, prepared, deleteOrphaned = { discarded += 1; true })
         }.exceptionOrNull()
-        assertNotNull("a refused commit must fail the operation", failure)
+        assertLedgerRefusal("ledger session closed before the photo commit", failure)
         assertEquals("every copy is discarded because none was claimed", prepared.photos.size, discarded)
         assertTrue("no claim may survive a refused commit", db.reports().allClaims().isEmpty())
     }
@@ -309,7 +314,7 @@ class DraftPhotoRaceTest {
             commitRemovedPhoto(closed, withExtra, 1L, withExtra.extraPhotos.first(), dir,
                 deleteOrphaned = { deleted += 1; true })
         }.exceptionOrNull()
-        assertNotNull("a refused removal must fail the operation", failure)
+        assertLedgerRefusal("ledger session closed before the photo removal", failure)
         assertEquals("a refused removal must not delete the original", 0, deleted)
         assertEquals("the claim survives a refused removal", 1, db.reports().allClaims().size)
         assertTrue("the still-owned original is never deleted", copy.isFile)
