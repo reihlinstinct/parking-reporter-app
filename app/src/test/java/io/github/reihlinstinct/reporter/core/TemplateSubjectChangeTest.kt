@@ -59,4 +59,39 @@ class TemplateSubjectChangeTest {
         assertFalse(result.text.contains("חונה על המדרכה"))
     }
 
+    private val gated = DescriptionTemplate("synthetic", 1, listOf(
+        TemplateSentence("slot", listOf(TemplatePart.Slot(TemplateSlot.PLATE))),
+        TemplateSentence("permit", listOf(TemplatePart.Text("Permit checked.")), onlyWhenPermit = PermitState.CHECKED_NONE),
+    ))
+
+    private fun applyGated(facts: TemplateFacts, text: String, state: TemplateSession.State): TemplateSession.Result {
+        val mapping = listOf(TemplateMappingEntry(sidewalk.code, sidewalk.name, gated.tag))
+        return TemplateSession.applyWithTemplates(sidewalk, mapping, facts, text, state, emptyList()) { tag ->
+            gated.takeIf { it.tag == tag }
+        }
+    }
+
+    @Test fun emptyRenderOnCategoryChangeIsNotEngineOwned() {
+        val result = applyGated(TemplateFacts(), "", TemplateSession.State(tag = "previous"))
+        assertEquals(gated.tag, result.state.tag)
+        assertEquals("", result.text)
+        assertFalse(result.engineOwnedText)
+    }
+
+    @Test fun sameCategoryLosesEngineOwnershipWhenTheLastSentenceDisappears() {
+        val populated = applyGated(facts, "", TemplateSession.State())
+        assertEquals("1234567", populated.text)
+        assertTrue(populated.engineOwnedText)
+        val result = applyGated(TemplateFacts(), populated.text, populated.state)
+        assertEquals(gated.tag, result.state.tag)
+        assertEquals("", result.text)
+        assertFalse(result.engineOwnedText)
+    }
+
+    @Test fun shippedTemplatesCannotDropEverySentenceWithNoFacts() {
+        assertTrue(BuiltInTemplates.templates.isNotEmpty())
+        for (template in BuiltInTemplates.templates) {
+            assertTrue(template.tag, DescriptionTemplates.render(template, TemplateFacts()).isNotEmpty())
+        }
+    }
 }
