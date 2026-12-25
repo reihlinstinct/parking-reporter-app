@@ -115,8 +115,11 @@ class DashboardTests(unittest.TestCase):
             self.assertFalse(d.publication_allowed('android', repo, 'workflow_dispatch', ref, base))
         for source in ({}, {'full_name':'other/repo','private':False}, {'full_name':repo,'private':True}):
             self.assertFalse(d.publication_allowed('android', repo, 'schedule', main, {'repository':source}))
-        event = dict(base, workflow_run={'conclusion':'success', 'event':'push', 'head_branch':'main', 'head_repository':{'full_name':repo}})
+        event = dict(base, workflow_run={'conclusion':'success', 'event':'schedule', 'head_branch':'main', 'head_repository':{'full_name':repo}})
         self.assertTrue(d.publication_allowed('android', repo, 'workflow_run', main, event))
+        for completion in ('push', 'workflow_dispatch'):
+            burst = dict(event, workflow_run=dict(event['workflow_run'], event=completion))
+            self.assertFalse(d.publication_allowed('android', repo, 'workflow_run', main, burst))
         for key,value in [('conclusion','failure'), ('event','pull_request'), ('head_branch','feature'), ('head_repository',{'full_name':'fork/repo'})]:
             broken = dict(event, workflow_run=dict(event['workflow_run'], **{key:value}))
             self.assertFalse(d.publication_allowed('android', repo, 'workflow_run', main, broken))

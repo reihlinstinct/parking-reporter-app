@@ -334,7 +334,7 @@ def publication_allowed(platform, repository, event_name, ref, event):
         return False
     if event_name == 'workflow_run':
         run = event.get('workflow_run', {})
-        return (run.get('conclusion') == 'success' and run.get('event') in {'push', 'workflow_dispatch', 'schedule'}
+        return (run.get('conclusion') == 'success' and run.get('event') == 'schedule'
                 and run.get('head_branch') == 'main'
                 and run.get('head_repository', {}).get('full_name') == repository)
     return True

@@ -51,16 +51,18 @@ jobs:
           fi
           case "$EVENT" in
             push)
-              # A failed lookup must fail the run, not read as "no label".
-              labels="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/pulls" --jq '.[].labels[].name')" || {
-                echo "::error::Could not read the merged PR labels; no candidate prepared."
-                exit 1
-              }
-              if printf '%s\n' "$labels" | grep -qx release; then
+              # One current, exact-commit lookup. A failed lookup is not "no label".
+              if python3 scripts/metrics/release_labels.py --repo "$GITHUB_REPOSITORY" --sha "$SHA"; then
                 echo "go=true" >> "$GITHUB_OUTPUT"
               else
-                echo "No release label on the merged PR; skipping."
-                echo "go=false" >> "$GITHUB_OUTPUT"
+                case "$?" in
+                  1)
+                    echo "No release label on the merged PR; skipping."
+                    echo "go=false" >> "$GITHUB_OUTPUT" ;;
+                  *)
+                    echo "::error::Could not read the merged PR labels; no candidate prepared."
+                    exit 1 ;;
+                esac
               fi ;;
             schedule)
               echo "go=true" >> "$GITHUB_OUTPUT"
