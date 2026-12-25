@@ -98,9 +98,19 @@ def check() -> list[str]:
     wrapper = ROOT / "gradle/wrapper/gradle-wrapper.jar"
     expected_wrapper = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
     prepare_wrapper = (ROOT / "scripts/prepare_wrapper.sh").read_text(encoding="utf-8")
-    shell_pins = re.findall(r"printf '%s  %s\\n' ([a-f0-9]{64}) gradle/wrapper/gradle-wrapper\.jar \| sha256sum -c -", prepare_wrapper)
-    if shell_pins != [expected_wrapper]:
-        errors.append("prepare_wrapper.sh and check_repository.py wrapper SHA256 pins must match exactly")
+    # Pin the runtime assignment and make sure the wrapper digest is compared
+    # to it before the OCR preparation step, not merely mentioned in a comment.
+    shell_pins = re.findall(r"(?m)^sha=([a-f0-9]{64})$", prepare_wrapper)
+    wrapper_comparison = re.search(
+        r'(?m)^file=gradle/wrapper/gradle-wrapper\.jar$[\s\S]*?'
+        r'^actual=\$\(sha256sum < "\$file"\)\n'
+        r'^actual=\$\{actual%% \*\}\n'
+        r'^if \[ "\$actual" != "\$sha" \]; then\n[^\n]+\n'
+        r'^  rm -f "\$file"\n^  exit 1\n^fi\n\n^sh scripts/prepare_ocr_model\.sh$',
+        prepare_wrapper,
+    )
+    if shell_pins != [expected_wrapper] or not wrapper_comparison:
+        errors.append("prepare_wrapper.sh must enforce the same wrapper SHA256 pin as check_repository.py")
     if not wrapper.is_file() or hashlib.sha256(wrapper.read_bytes()).hexdigest() != expected_wrapper:
         errors.append("Gradle wrapper JAR must match the pinned upstream SHA256")
     # Launcher resources are an app identity, not the Quick Settings tile.
