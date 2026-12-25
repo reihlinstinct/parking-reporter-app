@@ -8,6 +8,8 @@ import io.github.reihlinstinct.reporter.core.ExtraPhoto
 import io.github.reihlinstinct.reporter.core.ReviewDraft
 import io.github.reihlinstinct.reporter.evidence.MultiPhotoImport
 import io.github.reihlinstinct.reporter.ledger.DraftCodec
+import io.github.reihlinstinct.reporter.ledger.LedgerSession
+import io.github.reihlinstinct.reporter.ledger.ReportDao
 import io.github.reihlinstinct.reporter.ledger.ReportDatabase
 import io.github.reihlinstinct.reporter.ledger.ReportRecord
 import io.github.reihlinstinct.reporter.ui.DraftPhotoCompletion
@@ -16,9 +18,12 @@ import io.github.reihlinstinct.reporter.ui.commitRemovedPhoto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.coroutineContext
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -35,11 +40,14 @@ import java.io.File
  */
 class DraftPhotoRaceTest {
     private lateinit var db: ReportDatabase
+    private lateinit var ledger: LedgerSession<ReportDao>
     private lateinit var dir: File
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, ReportDatabase::class.java).build()
+        // #1119: the helpers take the session, not the raw database.
+        ledger = LedgerSession(db.reports(), Dispatchers.IO) { db.close() }
         dir = File(context.cacheDir, "race-test-${System.nanoTime()}")
         File(dir, "originals").mkdirs()
     }
@@ -119,7 +127,7 @@ class DraftPhotoRaceTest {
         val switched = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val job = async {
-            commitPreparedPhotos(db, a, 0L, prepared,
+            commitPreparedPhotos(ledger, a, 0L, prepared,
                 afterCommit = {
                     // A's commit has landed; BEFORE its result is applied, the
                     // person opens record B. Hold the operation in flight here.
@@ -150,13 +158,13 @@ class DraftPhotoRaceTest {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val b = draft("reportB", "c".repeat(64)); seed(b)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
-        val withExtra = commitPreparedPhotos(db, a, 0L, prepared, deleteOrphaned = { true })
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
         var openId: String? = "reportA"
         var openRevision = 1L
         val switched = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val job = async {
-            commitRemovedPhoto(db, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+            commitRemovedPhoto(ledger, withExtra, 1L, withExtra.extraPhotos.first(), dir,
                 afterCommit = {
                     openId = "reportB"; openRevision = 0L
                     switched.complete(Unit)
@@ -188,7 +196,7 @@ class DraftPhotoRaceTest {
         val job = Job()
         val scope = CoroutineScope(coroutineContext + job)
         val deferred = scope.async {
-            commitPreparedPhotos(db, a, 0L, prepared,
+            commitPreparedPhotos(ledger, a, 0L, prepared,
                 afterCommit = {
                     // The ledger commit has landed; hold the boundary open so the
                     // caller's cancellation lands HERE, mid-completion.
@@ -217,7 +225,7 @@ class DraftPhotoRaceTest {
         // Revision 7 never existed: the transaction fails BEFORE the commit, so the
         // unclaimed copies are discarded as before.
         try {
-            commitPreparedPhotos(db, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true })
+            commitPreparedPhotos(ledger, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true })
             fail("a stale revision must fail the commit")
         } catch (expected: Exception) {}
         assertEquals(listOf(copy), discarded)
@@ -237,7 +245,7 @@ class DraftPhotoRaceTest {
         val scope = CoroutineScope(coroutineContext + job)
         val deferred = scope.async {
             started.complete(Unit)
-            runCatching { commitPreparedPhotos(db, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true }) }
+            runCatching { commitPreparedPhotos(ledger, a, 7L, prepared, deleteOrphaned = { f -> discarded += f; true }) }
         }
         started.await()
         job.cancel()
@@ -252,8 +260,8 @@ class DraftPhotoRaceTest {
     @Test fun removeCommitReleasesClaimAndDeletesOnlyThatOriginal() = runBlocking {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
-        val withExtra = commitPreparedPhotos(db, a, 0L, prepared, deleteOrphaned = { true })
-        val updated = commitRemovedPhoto(db, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
+        val updated = commitRemovedPhoto(ledger, withExtra, 1L, withExtra.extraPhotos.first(), dir,
             deleteOrphaned = { f -> f.delete() || !f.exists() })
         assertTrue(updated.extraPhotos.isEmpty())
         assertTrue(db.reports().allClaims().isEmpty())
@@ -264,13 +272,65 @@ class DraftPhotoRaceTest {
     @Test fun removeWithStaleRevisionKeepsClaimAndFile() = runBlocking {
         val a = draft("reportA", "a".repeat(64)); seed(a)
         val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
-        val withExtra = commitPreparedPhotos(db, a, 0L, prepared, deleteOrphaned = { true })
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
         try {
-            commitRemovedPhoto(db, withExtra, 9L, withExtra.extraPhotos.first(), dir,
+            commitRemovedPhoto(ledger, withExtra, 9L, withExtra.extraPhotos.first(), dir,
                 deleteOrphaned = { f -> f.delete() || !f.exists() })
             fail("a stale revision must fail the removal")
         } catch (expected: Exception) {}
         assertEquals("the claim survives a rolled-back removal", 1, db.reports().allClaims().size)
         assertTrue("the still-owned original is never deleted", copy.isFile)
+    }
+
+    /** #1120 review: a refused admission must fail the add without keeping or claiming any copy. */
+    @Test fun aClosedSessionRefusesTheCommitWithoutClaimingOrKeepingCopies() = runBlocking {
+        val a = draft("reportA", "a".repeat(64)); seed(a)
+        val (prepared, _) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
+        val closed = LedgerSession(db.reports(), Dispatchers.IO) {}
+        closed.requestClose()
+        var discarded = 0
+        val failure = runCatching {
+            commitPreparedPhotos(closed, a, 0L, prepared, deleteOrphaned = { discarded += 1; true })
+        }.exceptionOrNull()
+        assertNotNull("a refused commit must fail the operation", failure)
+        assertEquals("every copy is discarded because none was claimed", prepared.photos.size, discarded)
+        assertTrue("no claim may survive a refused commit", db.reports().allClaims().isEmpty())
+    }
+
+    /** #1120 review: a refused admission must fail the removal and leave the original in place. */
+    @Test fun aClosedSessionRefusesTheRemovalWithoutDeletingTheOriginal() = runBlocking {
+        val a = draft("reportA", "a".repeat(64)); seed(a)
+        val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
+        val closed = LedgerSession(db.reports(), Dispatchers.IO) {}
+        closed.requestClose()
+        var deleted = 0
+        val failure = runCatching {
+            commitRemovedPhoto(closed, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+                deleteOrphaned = { deleted += 1; true })
+        }.exceptionOrNull()
+        assertNotNull("a refused removal must fail the operation", failure)
+        assertEquals("a refused removal must not delete the original", 0, deleted)
+        assertEquals("the claim survives a refused removal", 1, db.reports().allClaims().size)
+        assertTrue("the still-owned original is never deleted", copy.isFile)
+    }
+
+    /** #1120 re-review: cancelling the caller at the removal boundary must not orphan the original. */
+    @Test fun cancellingAtTheRemovalBoundaryStillDeletesTheOriginal() = runBlocking {
+        val a = draft("reportA", "a".repeat(64)); seed(a)
+        val (prepared, copy) = preparedExtra("extra1.jpg", "extra1", "b".repeat(64))
+        val withExtra = commitPreparedPhotos(ledger, a, 0L, prepared, deleteOrphaned = { true })
+        var deleted = 0
+        val job = launch(Dispatchers.Default) {
+            val caller = coroutineContext[Job]
+            commitRemovedPhoto(ledger, withExtra, 1L, withExtra.extraPhotos.first(), dir,
+                // Cancel the caller at the exact boundary: the ledger transaction has committed and
+                // the file delete is the next thing to run.
+                deleteOrphaned = { f -> caller?.cancel(); deleted += 1; f.delete() || !f.exists() })
+        }
+        job.join()
+        assertEquals("the delete must still run when the caller is cancelled at the boundary", 1, deleted)
+        assertFalse("the released original is deleted", copy.exists())
+        assertTrue("the claim is gone", db.reports().allClaims().isEmpty())
     }
 }

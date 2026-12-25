@@ -40,6 +40,7 @@ import io.github.reihlinstinct.reporter.i18n.Strings
 import io.github.reihlinstinct.reporter.i18n.rememberAppCatalog
 import io.github.reihlinstinct.reporter.i18n.rememberLanguageController
 import io.github.reihlinstinct.reporter.i18n.systemLanguageCode
+import io.github.reihlinstinct.reporter.ledger.LedgerSession
 import io.github.reihlinstinct.reporter.ledger.ReportDatabase
 import io.github.reihlinstinct.reporter.ledger.ReportRecord
 import io.github.reihlinstinct.reporter.municipal.FileSubmissionStateStore
@@ -87,8 +88,14 @@ fun AppShell(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val database = remember { ReportDatabase.open(context) }
-    DisposableEffect(Unit) { onDispose { database.close() } }
+    // #1119: explicit ownership. The session admits and counts every ledger operation, refuses new
+    // work once closing, and closes the pool only after the admitted work drains - off the main
+    // thread, so disposal never blocks the UI.
+    val ledger = remember {
+        val database = ReportDatabase.open(context)
+        LedgerSession(database.reports(), Dispatchers.IO) { database.close() }
+    }
+    DisposableEffect(Unit) { onDispose { ledger.requestClose() } }
     // Issue #115: the UI language comes from "ui-prefs" (no authentication) and switches
     // text and layout direction live through ProvideStrings below.
     val networkOnline = rememberNetworkOnline()
@@ -134,21 +141,27 @@ fun AppShell(
     var records by remember { mutableStateOf<List<ReportRecord>>(emptyList()) }
     var saving by remember { mutableStateOf(false) }
     suspend fun reload() = withContext(Dispatchers.Main) {
-        records = withContext(Dispatchers.IO) { database.reports().all() }
+        // A refused read keeps the list already on screen instead of throwing.
+        ledger.withLedger { it.all() }?.let { records = it }
     }
     LaunchedEffect(Unit) {
         reload()
         // A copy whose import never finished (rotation or process kill while
         // the location dialog was open, a failed reserve) has no ledger row:
         // sweep any original the ledger does not reference.
-        withContext(Dispatchers.IO) {
-            try {
-                // Ledger rows' relative paths; GalleryImport compares only the file names.
-                val referenced = (database.reports().all().map { it.originalRelativePath } +
-                    database.reports().allClaims().map { it.originalRelativePath }).toSet()
-                GalleryImport.sweepUnreferenced(File(context.noBackupFilesDir, "originals"), referenced)
-            } catch (_: Exception) {}
-        }
+        try {
+            // One admitted unit for both queries: a close cannot land between them.
+            // Ledger rows' relative paths; GalleryImport compares only the file names.
+            val referenced = ledger.withLedger { dao ->
+                dao.all().map { it.originalRelativePath } + dao.allClaims().map { it.originalRelativePath }
+            }
+            if (referenced != null) {
+                // The sweep walks and deletes files: it belongs on IO, not on the composition thread.
+                withContext(Dispatchers.IO) {
+                    GalleryImport.sweepUnreferenced(File(context.noBackupFilesDir, "originals"), referenced.toSet())
+                }
+            }
+        } catch (_: Exception) {}
     }
     var status by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<File?>(null) }
@@ -238,12 +251,13 @@ fun AppShell(
                 // unless it is already the last saved copy; a failed save
                 // blocks the send instead of sending stale text.
                 if (shown != draft) {
-                    val stored = withContext(Dispatchers.IO) {
+                    // A refused admission is a failed save, never a silent "saved".
+                    val stored = ledger.withLedger {
                         try {
-                            database.reports().store(shown.evidence.stableId, revision,
+                            it.store(shown.evidence.stableId, revision,
                                 io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(shown), shown.digest()) == 1
                         } catch (_: Exception) { false }
-                    }
+                    } ?: false
                     if (!stored) {
                         Log.i("SUBMIT_FLOW", "submitReport blocked: DRAFT_NOT_SAVED")
                         submissionNote = strings.t("shell.submit.draft_not_saved")
@@ -264,9 +278,11 @@ fun AppShell(
                         if (!io.github.reihlinstinct.reporter.municipal.PassportSubmission.hasReviewedDisclosure(shown.exactHebrewText, settings)) {
                             if (io.github.reihlinstinct.reporter.municipal.PassportSubmission.validProfile(settings)) {
                                 val updated = shown.edit(text = io.github.reihlinstinct.reporter.municipal.PassportSubmission.reconcileDisclosure(shown.exactHebrewText, settings))
-                                check(database.reports().store(updated.evidence.stableId, revision,
-                                    io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(updated),
-                                    updated.digest().takeIf { updated.isReady() }) == 1)
+                                check(ledger.withLedger {
+                                    it.store(updated.evidence.stableId, revision,
+                                        io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(updated),
+                                        updated.digest().takeIf { updated.isReady() })
+                                } == 1)
                                 passportReviewDraft = updated
                             }
                             return@withContext SubmissionCoordinator.Outcome.Blocked(
@@ -348,11 +364,12 @@ fun AppShell(
         saving = true
         scope.launch(Dispatchers.Main) {
             try {
-                val updated = withContext(Dispatchers.IO) {
-                    database.reports().store(value.evidence.stableId, revision,
+                val updated = ledger.withLedger {
+                    it.store(value.evidence.stableId, revision,
                         io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(value),
                         value.digest().takeIf { value.isReady() })
                 }
+                // A refused save is a failed save: the person sees draft_save_failed, never a saved state.
                 check(updated == 1)
                 io.github.reihlinstinct.reporter.security.ReviewRecoveryOwner.controller?.terminal()
                 revision += 1
@@ -396,11 +413,12 @@ fun AppShell(
                 // Stable codes, translated when the review screen shows them (issue #115 PR-2b).
                 val missing = initialReviewWarnings(evidence)
                 try {
-                    withContext(Dispatchers.IO) {
-                        database.reports().reserveChecked(ReportRecord(evidence.stableId, evidence.originalSha256,
+                    // A refused reserve throws, so the copied original is deleted instead of orphaned.
+                    checkNotNull(ledger.withLedger { dao ->
+                        dao.reserveChecked(ReportRecord(evidence.stableId, evidence.originalSha256,
                             "originals/${file.name}", 0,
                             io.github.reihlinstinct.reporter.ledger.DraftCodec.encode(ReviewDraft(evidence, "", "", startSubject, "", missing)), null))
-                    }
+                    }) { "ledger session closed before the reserve" }
                 } catch (e: Exception) {
                     // The reserve failed (for example a duplicate original), so
                     // the copied file has no ledger row: delete it rather than
@@ -475,8 +493,11 @@ fun AppShell(
             try {
                 val prepared = withContext(Dispatchers.IO) {
                     val dir = File(context.noBackupFilesDir, "originals")
-                    val owned = (database.reports().all().map { it.originalSha256 } +
-                        database.reports().allClaims().map { it.originalSha256 }).toSet()
+                    // One admitted unit for the ownership snapshot; a refused read throws so the
+                    // import fails visibly instead of treating every photo as unowned.
+                    val owned = checkNotNull(ledger.withLedger { dao ->
+                        dao.all().map { it.originalSha256 } + dao.allClaims().map { it.originalSha256 }
+                    }) { "ledger session closed before the photo import" }.toSet()
                     MultiPhotoImport.prepare(uris, current.photoSet().photos.map { it.originalSha256 }.toSet(), { it in owned },
                         copy = { uri -> GalleryImport.copyToOriginals({ context.contentResolver.openInputStream(uri) }, dir) },
                         // Extra photos never contribute a location: the report's place is the primary photo's, confirmed in review.
@@ -501,7 +522,7 @@ fun AppShell(
                         // deleted only while the ledger has NOT claimed them. Anything failing
                         // after the commit (UI state, reload, cancellation) never deletes the
                         // now-claimed originals.
-                        val updated = commitPreparedPhotos(database, current, startRevision, prepared) { GalleryImport.deleteOrphaned(it) }
+                        val updated = commitPreparedPhotos(ledger, current, startRevision, prepared) { GalleryImport.deleteOrphaned(it) }
                         // Apply the in-memory update only while the open draft is still the exact
                         // record AND revision this add started on; otherwise the ledger already
                         // holds the truth and the open record belongs to a newer state.
@@ -536,7 +557,7 @@ fun AppShell(
         saving = true
         scope.launch(Dispatchers.Main) {
             try {
-                val updated = commitRemovedPhoto(database, current, startRevision, target, context.noBackupFilesDir) { GalleryImport.deleteOrphaned(it) }
+                val updated = commitRemovedPhoto(ledger, current, startRevision, target, context.noBackupFilesDir) { GalleryImport.deleteOrphaned(it) }
                 // Same binding as addPhotos: apply the result only to the exact record+revision
                 // this removal started on, never to a draft the person switched to meanwhile.
                 val applyTo = DraftPhotoCompletion.applicationFor(draft?.evidence?.stableId, revision, current.evidence.stableId, startRevision)
