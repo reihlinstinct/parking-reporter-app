@@ -98,7 +98,11 @@
         "*.json"
       ],
       "allow_paths": [
-        "tools/address-lookup/sources/cbs-jerusalem-2022.geojson.gz"
+        "tools/address-lookup/sources/cbs-jerusalem-2022.geojson.gz",
+        "tools/shortcut-intake/src/intake.mjs",
+        "tools/shortcut-intake/src/routes.mjs",
+        "tools/shortcut-intake/src/sqlite.mjs",
+        "tools/shortcut-intake/test/intake.test.mjs"
       ]
     },
     "trial": {
