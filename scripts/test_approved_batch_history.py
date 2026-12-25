@@ -166,6 +166,16 @@ class HistoryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'shared original hold path refused'):
             self.scan()
 
+    def test_same_blob_must_match_each_hold_path(self):
+        from shared_original_hold import original_hold
+        good,record=original_hold('d'*64)
+        wrong,_=original_hold('e'*64)
+        raw=json.dumps(record).encode()
+        self.write(good,raw)
+        self.write(wrong,raw)
+        with self.assertRaisesRegex(ValueError,'shared original hold record refused'):
+            self.scan()
+
     def test_missing_ledger_never_means_empty(self):
         (self.root/'ledger.json').unlink()
         with self.assertRaises(ValueError):self.scan()
