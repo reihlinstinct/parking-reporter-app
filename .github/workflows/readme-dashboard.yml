@@ -23,7 +23,7 @@ concurrency:
 jobs:
   test:
     if: >-
-      ${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' &&
+      ${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') &&
           (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
           github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main' &&
           github.event.workflow_run.head_repository.full_name == github.repository)) }}
