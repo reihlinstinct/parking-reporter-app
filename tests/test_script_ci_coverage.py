@@ -15,7 +15,7 @@ RUN = re.compile(r"^( *)(?:- +)?run: *(.*)$")
 PYTHON = re.compile(r"(?:[^\s]+/)?python(?:3(?:\.\d+)?)?")
 
 # Already unwired on main when the guard was added. Don't silently add to this
-# baseline; remove entries as the suites are wired. VPN admission is PR #1081.
+# baseline; remove entries as the suites are wired.
 LEGACY_UNWIRED = {
     "test_address_display_coverage.py",
     "test_build_adhoc_batch_package.py",
@@ -26,7 +26,6 @@ LEGACY_UNWIRED = {
     "test_native_wire_contract.py",
     "test_review_main_confinement.py",
     "test_stage_issue_ack_owner.py",
-    "test_vpn_login_admission.py",
 }
 
 
