@@ -44,6 +44,25 @@ from unittest import mock
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "city_readonly_check.py"
 DIAGNOSTIC_SCRIPT = SCRIPT.with_name("city_catalog_diagnostic.py")
 
+class CatalogSnapshotParityTest(unittest.TestCase):
+    def test_current_asset_and_read_only_guards_use_identical_baseline(self):
+        root = SCRIPT.parents[1]
+        asset = json.loads((root / "app/src/main/assets/taxonomy/municipal_subjects.json").read_text())
+        rows = asset["subjects"]
+        self.assertEqual(88, len(rows))
+        self.assertEqual(2, sum(row["code"] in {"5550", "5552"} for row in rows))
+        encoded = sorted(json.dumps([row["code"], row["name"], row["path"]], ensure_ascii=False)
+                         for row in rows)
+        digest = hashlib.sha256("\n".join(encoded).encode()).hexdigest()
+        self.assertEqual(asset["fingerprint_sha256"], digest)
+        for source in (SCRIPT, SCRIPT.with_name("city_submission_dryrun.py")):
+            assignments = [node.value for node in ast.parse(source.read_text()).body
+                           if isinstance(node, ast.Assign) and any(
+                               isinstance(target, ast.Name) and target.id == "EXPECTED_CATALOG_FINGERPRINT"
+                               for target in node.targets)]
+            self.assertEqual([digest], [ast.literal_eval(node) for node in assignments])
+
+
 # Synthetic sentinels only; never real credentials.
 SUBSCRIPTION_KEY = "synthetic-subscription-key-0f1e2d"
 USERNAME = "synthetic-user-4c3b2a"
