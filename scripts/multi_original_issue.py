@@ -12,7 +12,7 @@ from live_batch_input import need
 from report_issue_identity import admit
 
 
-def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, password, allow_unclaimed=None, transport_path=None):
+def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, password, allow_unclaimed=None, transport_path=None, recovered_revision=None):
     binding=verify(manifest,approval['admission'],key_id=key_id,seed=seed,
                    kind=approval['kind'],stable_issue_id=approval['stableIssueId'])
     multi=len(manifest['originals']) > 1
@@ -23,7 +23,7 @@ def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, pa
             key_id=key_id,seed=seed,photo_oids={h:photo_oids[h] for h in hashes},
             allow_unclaimed=multi if allow_unclaimed is None else allow_unclaimed,
             stable_issue_id=approval['stableIssueId'] if approval['kind']=='nonvehicle' else None,
-            current_kind=approval['kind'], transport_path=transport_path))
+            current_kind=approval['kind'], transport_path=transport_path, recovered_revision=recovered_revision))
     if not multi:
         return states[0]
     return dict(snapshot=hashlib.sha256(canonical(states).encode()).hexdigest(),
