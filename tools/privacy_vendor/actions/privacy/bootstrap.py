@@ -54,7 +54,9 @@ def safe_root(value, workspace, trusted_checkout):
 def main():
     try:
         action = Path(__file__).resolve().parent
-        # Use the fixed repository layout, never a caller-selected trust boundary.
+        # The fixed layout identifies the trusted checkout; it does not prove
+        # the checkout is at the reviewed commit. The caller pins that revision
+        # and safe_root keeps the candidate tree separate.
         trusted_checkout = action.parents[3]
         if (action != trusted_checkout / 'tools/privacy_vendor/actions/privacy'
                 or not (trusted_checkout / '.git').exists()):
