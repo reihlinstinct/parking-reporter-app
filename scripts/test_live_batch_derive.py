@@ -38,18 +38,21 @@ class DeriveTest(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.directory = {'version': 1, 'streets': [{'StreetCode': '100', 'StreetName': 'synthetic street'}],
                           'addresses': [[SYNTHETIC_LAT, SYNTHETIC_LON, '10', 'synthetic street']]}
-        self.policy = {'9000': {'names': ['synthetic topic'], 'plateRequired': False},
+        self.policy = {'9000': {'names': ['synthetic topic'], 'plateRequired': False, 'photoOptional': True},
                        '9001': {'names': ['synthetic plate topic'], 'plateRequired': True}}
         self.m = {'reports': [{'text': 'synthetic report', 'address': 'synthetic street 10', 'topic': 'synthetic topic'}]}
         self.files = {}
 
-    def read(self):
+    def read_with_policy(self, policy):
         a = json.dumps(self.directory).encode()
         p = self.root / 'batch.zip'
         with zipfile.ZipFile(p, 'w') as z:
             z.writestr('manifest.json', json.dumps(self.m)); z.writestr('addresses.json', a)
             for name, data in self.files.items(): z.writestr(name, data)
-        return validate_zip(p, hashlib.sha256(p.read_bytes()).hexdigest(), set(self.policy), hashlib.sha256(a).hexdigest(), topic_policy=self.policy)
+        return validate_zip(p, hashlib.sha256(p.read_bytes()).hexdigest(), set(policy), hashlib.sha256(a).hexdigest(), topic_policy=policy)
+
+    def read(self):
+        return self.read_with_policy(self.policy)
 
     def test_huge_author_coordinates_refuse_before_float_conversion(self):
         for with_address in (False, True):
@@ -216,10 +219,24 @@ class DeriveTest(unittest.TestCase):
 
     def test_plate_policy_and_text_binding(self):
         r = self.m['reports'][0]; r['topic'] = 'synthetic plate topic'
+        self.files['photos/a.jpg'] = exif(); r['photos'] = ['photos/a.jpg']
         with self.assertRaises(InvalidBatch): self.read()
         r['plate'] = '1234567'
         with self.assertRaises(InvalidBatch): self.read()
         r['text'] += ' 1234567'; self.assertEqual(self.read()['reports'][0]['plate'], '1234567')
+
+    def test_photo_less_report_requires_trusted_photo_optional_topic(self):
+        for policy in ({'9000': {'names': ['synthetic topic'], 'plateRequired': False}},
+                       {'9000': {'names': ['synthetic topic'], 'plateRequired': False, 'photoOptional': False}},
+                       {'9000': {'names': ['synthetic topic'], 'plateRequired': False, 'photoOptional': 'yes'}}):
+            with self.subTest(policy=policy), self.assertRaises(InvalidBatch) as error:
+                self.read_with_policy(policy)
+            self.assertEqual('photo-less report requires a trusted photo-optional topic', str(error.exception))
+        self.files['photos/a.jpg'] = exif(); self.m['reports'][0]['photos'] = ['photos/a.jpg']
+        for policy in ({'9000': {'names': ['synthetic topic'], 'plateRequired': False}},
+                       {'9000': {'names': ['synthetic topic'], 'plateRequired': False, 'photoOptional': True}}):
+            with self.subTest(policy=policy):
+                self.assertEqual(1, len(self.read_with_policy(policy)['reports'][0]['photos']))
 
     def test_unknown_or_conflicting_topic(self):
         self.m['reports'][0]['subjectCode'] = '9001'

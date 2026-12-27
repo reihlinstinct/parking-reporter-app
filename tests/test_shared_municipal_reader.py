@@ -65,7 +65,7 @@ class SharedMunicipalReaderHttpTest(unittest.TestCase):
         self.assertEqual(result["date"], "2026-11-22")
         self.assertEqual(result["total_records"], 3)
         self.assertEqual(result["excluded_records"], 2)
-        self.assertEqual([row["ticketnumber"] for row in result["day_records"]], ["0000-0000001"])
+        self.assertEqual([row["ticketnumber"] for row in result["day_records"]], ["MOCK-CASE-TODAY"])
         self.assertEqual(self.counts(), {"Login": 1, "GetContactCases": 1})
 
     def test_login_invalid_responses_never_reach_case_get_or_any_write(self):

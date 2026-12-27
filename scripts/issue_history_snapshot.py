@@ -12,6 +12,7 @@ from live_batch_input import need, no_duplicates
 from issue_claim_history import inspect
 from issue_archive_alias import correlate, correlate_accepted_archive
 from bound_issue_input import bind
+from shared_original_hold import PREFIX as SHARED_HOLD_PREFIX, check_shared_original_hold, validate_hold_path
 
 
 def contains(value, wanted):
@@ -21,7 +22,7 @@ def contains(value, wanted):
     return False
 
 
-def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None):
+def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, key_id, seed, photo_oids, allow_unclaimed=False, stable_issue_id=None, current_kind=None, transport_path=None, recovered_revision=None):
     need(len(snapshots)==2 and all(isinstance(s,Snapshot) for s in snapshots), 'both immutable snapshots required')
     need('ledger.json' in snapshots[1].entries, 'legacy ledger missing')
     need(type(allow_unclaimed) is bool, 'fresh evidence mode refused')
@@ -37,6 +38,9 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                  isinstance(ledger.get('photos'),dict),'legacy ledger schema unavailable')
     for index,snapshot in enumerate(snapshots):
         for path,(mode,kind,oid,size) in sorted(snapshot.entries.items()):
+            shared_hold=path.startswith(SHARED_HOLD_PREFIX)
+            if shared_hold:
+                validate_hold_path(path)
             scope=path.startswith(SCOPES)
             claim=path.startswith('api-trials/') and path.endswith('.aesgcm')
             issue=path.startswith('api-issues/') and path.endswith('.aesgcm')
@@ -58,6 +62,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
             decoded=decrypt_claim(raw,password) if claim or issue else raw
             value=json.loads(decoded,object_pairs_hook=no_duplicates,
                              parse_constant=lambda _:(_ for _ in ()).throw(ValueError('invalid history')))
+            if shared_hold:
+                check_shared_original_hold(path,value,wanted)
             hit=contains(value,wanted) or (claim and PurePosixPath(path).stem in wanted)
             rows.append([index,path,oid])
             if issue:
@@ -73,6 +79,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
                 expected=bind(record['manifest'],key_id=key_id,seed=seed,kind=binding.get('kind'),
                               stable_issue_id=binding.get('stableIssueId'))
                 need(all(binding.get(k)==v for k,v in expected.items()),'historical issue binding mismatch')
+                if index == 0 and recovered_revision == (current_identity, oid) and binding['issueIdentity'] == current_identity:
+                    continue
                 if stable_issue_id is not None and binding.get('kind') == 'nonvehicle' and binding.get('stableIssueId') == stable_issue_id:
                     stable_held=True
                 same_original=any(x['sha256']==original_sha for x in record['manifest']['originals'])
@@ -181,6 +189,8 @@ def scan(snapshots, original_sha, outgoing_sha, current_identity, password, *, k
     need(type(allow_unclaimed) is bool,'fresh issue mode refused')
     need(bool(claim_results) or (allow_unclaimed and not relevant),
          'authenticated original claim missing')
-    digest=hashlib.sha256(json.dumps(dict(commits=[s.commit for s in snapshots],rows=rows),
+    archive, ledger = snapshots
+    digest=hashlib.sha256(json.dumps(dict(version=3,archiveCommit=archive.commit,
+        ledgerCommit=ledger.commit,transportPath=transport_path,rows=rows),
         sort_keys=True,separators=(',',':')).encode()).hexdigest()
     return dict(snapshot=digest,reused=bool(claim_results),sameIssueHeld=stable_held or any(r['sameIssueHeld'] for r in claim_results))

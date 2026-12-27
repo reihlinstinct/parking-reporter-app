@@ -1,6 +1,7 @@
 """Synthetic tests for the REUSED_PHOTO acknowledgment builder (#954). No real data."""
 import copy
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 import issue_ack_builder as B
 
@@ -12,8 +13,8 @@ APPROVAL = dict(kind='nonvehicle', stableIssueId='synthetic-issue-1',
 
 def build(state, approval=APPROVAL):
     with patch.object(B, 'scan_manifest', return_value=state):
-        return B.acknowledged_approvals([MANIFEST], [approval], snapshots=None, photo_oids={},
-                                        key_id='k', seed=b's', password=b'p')
+        return B.acknowledged_approvals([MANIFEST], [approval], archive_snapshot=SimpleNamespace(entries={}), ledger_snapshot=SimpleNamespace(entries={}), photo_oids={},
+                                        key_id='k', seed=b's', password=b'p', transport_path='batches/test-only/input.zip.enc')
 
 
 class AckBuilderTest(unittest.TestCase):
@@ -54,11 +55,11 @@ class AckBuilderTest(unittest.TestCase):
         for bad in (dict(originals=[]), dict(), dict(originals=[dict()]), dict(originals='x')):
             with patch.object(B, 'scan_manifest', return_value=dict(snapshot=H('d'), reused=True, sameIssueHeld=False)):
                 with self.assertRaises(B.AckRefused):
-                    B.acknowledged_approvals([bad], [APPROVAL], snapshots=None, photo_oids={}, key_id='k', seed=b's', password=b'p')
+                    B.acknowledged_approvals([bad], [APPROVAL], archive_snapshot=None, ledger_snapshot=None, photo_oids={}, key_id='k', seed=b's', password=b'p')
 
     def test_list_mismatch_refuses(self):
         with self.assertRaises(B.AckRefused):
-            B.acknowledged_approvals([MANIFEST], [], snapshots=None, photo_oids={}, key_id='k', seed=b's', password=b'p')
+            B.acknowledged_approvals([MANIFEST], [], archive_snapshot=None, ledger_snapshot=None, photo_oids={}, key_id='k', seed=b's', password=b'p')
 
 
 if __name__ == '__main__':

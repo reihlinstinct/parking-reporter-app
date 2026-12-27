@@ -1,10 +1,12 @@
 """One bounded read of this reporter's explicitly selected current-day cases. No municipal write API."""
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
+import http.client
 import json
 import os
 from pathlib import Path
 import re
+import ssl
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -26,7 +28,7 @@ class ReadFailure(ValueError):
         self.code = code if code in ERROR_CODES else 'INTERNAL'
         super().__init__(message)
 
-def safe_failure_code(error):
+def safe_failure_code(error, phase=None):
     """Never return exception text, URLs, payloads or arbitrary field names."""
     if isinstance(error, ReadFailure):
         return error.code if error.code in ERROR_CODES else 'INTERNAL'
@@ -34,8 +36,15 @@ def safe_failure_code(error):
         return 'HTTP_' + str(error.code) if type(error.code) is int and 300 <= error.code <= 599 else 'INTERNAL'
     if isinstance(error, json.JSONDecodeError): return 'INVALID_JSON'
     if isinstance(error, UnicodeError): return 'INVALID_ENCODING'
+    # A typed TLS failure is transport even if raised across the staging boundary.
+    if isinstance(error, ssl.SSLError): return 'TRANSPORT'
+    if phase == 'STAGING_WRITE' and isinstance(error, OSError): return 'LOCAL_IO'
     if isinstance(error, TimeoutError): return 'TIMEOUT'
     if isinstance(error, urllib.error.URLError): return 'TRANSPORT'
+    # Outside staging, recognized response-body I/O faults have fixed transport codes.
+    if isinstance(error, (http.client.IncompleteRead, http.client.RemoteDisconnected,
+                          ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+        return 'TRANSPORT'
     if isinstance(error, KeyError): return 'CONFIG_MISSING'
     if isinstance(error, OSError): return 'LOCAL_IO'
     return 'INTERNAL'
@@ -75,7 +84,7 @@ MAX_HISTORY_DAYS = 90
 # Upper bound: the GetContactCases API documents only the `from` lower bound, and
 # no upper-bound contract is verified, so none is sent. A response may therefore
 # hold records newer than the window (for example future-dated ones). They are
-# fetched in memory only; on_authorized_day drops everything after `day` locally
+# fetched in memory only; the exclusion loop drops records outside the day locally
 # before anything is staged, written or encrypted.
 
 def history_start(day, env=None):
@@ -94,25 +103,27 @@ def history_start(day, env=None):
     except (ValueError, TypeError, OverflowError):
         raise ReadFailure('DAY_SCOPE', 'history window refused') from None
 
-def on_authorized_day(record, day, start=None):
-    # The established app history contract uses createdon. Unzoned provider
-    # timestamps have no proven zone. Keep only dates that agree under both
-    # UTC and Jerusalem interpretations; explicit offsets are converted.
+def exclusion_reason(record, day, start=None):
+    # Same fail-closed filter as before, now with the exclusion class reported.
+    # Returns None when the record is kept. Counts only; no record content.
     value = record.get('createdon')
     if not isinstance(value, str) or not re.fullmatch(
             r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?', value):
-        return False
+        return 'malformed_timestamp'
     try:
         stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
         if stamp.tzinfo is None:
             utc_day = stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date()
-            if not ((start or day) <= utc_day <= day):
-                return False
-            stamp = stamp.replace(tzinfo=ZoneInfo('Asia/Jerusalem'))
+            utc_in = (start or day) <= utc_day <= day
+            local = stamp.replace(tzinfo=ZoneInfo('Asia/Jerusalem')).date()
+            local_in = (start or day) <= local <= day
+            if utc_in and local_in:
+                return None
+            return 'ambiguous_timezone' if utc_in != local_in else 'outside_authorized_day'
         local = stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date()
-        return (start or day) <= local <= day
+        return None if (start or day) <= local <= day else 'outside_authorized_day'
     except (ValueError, OverflowError):
-        return False
+        return 'malformed_timestamp'
 
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))
@@ -169,9 +180,19 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('CASES_ITEM', 'case shape refused')
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
-    day_records = [record for record in incidents if on_authorized_day(record, day, start)]
-    return {'date':day.isoformat(), 'from':start.isoformat(), 'day_records':day_records,
-            'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}
+    kept = []
+    excluded = {'malformed_timestamp': 0, 'ambiguous_timezone': 0, 'outside_authorized_day': 0}
+    for record in incidents:
+        reason = exclusion_reason(record, day, start)
+        if reason is None:
+            kept.append(record)
+        else:
+            excluded[reason] += 1
+    return {'date':day.isoformat(), 'from':start.isoformat(), 'day_records':kept,
+            'total_records':len(incidents), 'excluded_records':len(incidents)-len(kept),
+            'excluded_malformed_timestamps':excluded['malformed_timestamp'],
+            'excluded_ambiguous_timezone':excluded['ambiguous_timezone'],
+            'excluded_outside_authorized_day':excluded['outside_authorized_day']}
 
 def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-readonly')):
     # The only public diagnostic is a pair of fixed enum values. In particular,
@@ -191,7 +212,7 @@ def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-
         emit('READ_ONLY_COMPLETE_PRIVATE_ARTIFACT')
         return 0
     except Exception as error:
-        emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error) + '_NO_CASE_WRITES')
+        emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error, current_phase) + '_NO_CASE_WRITES')
         return 1
 
 if __name__=='__main__':

@@ -34,9 +34,6 @@ class HardcodedLanguageCodeTest {
         // City data, not a UI language: the geocoder must return the city's Hebrew street
         // names in every UI language (do-not-translate list, td423/td453).
         "src/main/java/io/github/reihlinstinct/reporter/evidence/AddressResolver.kt" to 1,
-        // The live emulator e2e test is outside this change by agreement (td424): it is
-        // owned by the live-e2e lane and is not edited here.
-        "src/androidTest/java/io/github/reihlinstinct/reporter/live/LiveEmulatorSubmissionTest.kt" to 1,
     )
 
     private val moduleRoot: File get() = I18nTestFiles.moduleFile("src/main/AndroidManifest.xml").absoluteFile.parentFile.parentFile.parentFile

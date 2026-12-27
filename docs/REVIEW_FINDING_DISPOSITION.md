@@ -19,6 +19,17 @@ The fingerprint is `evidence_hash(review, inline_comments)` in `scripts/ci/revie
 
 The live verifier reads evidence twice. A review dismissal, edited issue/fix, or changed head during evaluation fails the sweep. Edits/deletions to disposition or issue records and inline review comments trigger reevaluation. There is no atomic multi-resource GitHub snapshot, so normal merge still requires a final current-state check. A status is not permission to ignore a known new material finding.
 
+## Coordinator review record
+
+For each finding, record a public source reference (review body or exact
+inline location), a concrete explanation of why the issue is nonmaterial,
+or a link to the correction and its review. Record the verified head and
+when the coordinator last rechecked the review and linked issue. Keep this
+explanation in the issue or review record; it is not a new machine schema or
+an independent endorsement of severity. Before any merge, inspect current
+review and issue state again and stop for a new material finding. Do not turn
+this record into an auto-merge trigger.
+
 ## Development
 
 Edit `scripts/ci/review_gate.py`, then run:

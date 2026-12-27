@@ -53,9 +53,11 @@ class ReadOnly(unittest.TestCase):
         env=dict(self.env,READ_FROM='2026-11-20')
         got=self.read(env,self.fake([dict(createdon='2026-11-24T00:00:01+02:00',m='future'),dict(createdon='2027-01-01T10:00:00+02:00',m='far'),dict(createdon='2026-11-21T10:00:00+02:00',m='ok')]))
         self.assertEqual([c['m'] for c in got['day_records']],['ok']);self.assertEqual(got['excluded_records'],2)
-    def test_result_keeps_existing_keys_and_only_adds_from(self):
+    def test_result_keeps_existing_keys_and_adds_from_and_exclusion_counts(self):
         got=self.read(self.env,self.fake([]))
-        self.assertEqual(set(got),{'date','from','day_records','total_records','excluded_records'})
+        self.assertEqual(set(got),{'date','from','day_records','total_records','excluded_records',
+            'excluded_malformed_timestamps','excluded_ambiguous_timezone','excluded_outside_authorized_day'})
+        self.assertEqual((got['excluded_malformed_timestamps'],got['excluded_ambiguous_timezone'],got['excluded_outside_authorized_day']),(0,0,0))
     def test_no_read_from_keeps_single_day(self):
         self.assertEqual(self.read(self.env,self.fake([]))['from'],'2026-11-23')
     def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
@@ -72,7 +74,7 @@ class ReadOnly(unittest.TestCase):
     def test_selected_day_filters_actual_aware_dates_not_old_constant(self):
         from datetime import date
         for stamp,expected in [('2026-11-25T10:00:00+02:00',True),('2026-11-25T08:00:00Z',True),('2026-11-23T10:00:00+02:00',False),('2026-11-24T21:59:59Z',False),('2026-11-24T22:00:00Z',True),('2026-11-25T22:00:00Z',False)]:
-            self.assertEqual(r.on_authorized_day(dict(createdon=stamp),date(2026,11,25)),expected,stamp)
+            self.assertEqual(r.exclusion_reason(dict(createdon=stamp),date(2026,11,25)) is None,expected,stamp)
     def test_reader_source_contains_no_fixed_calendar_date(self):
         source=Path(r.__file__).read_text()
         self.assertNotRegex(source,r'2026|Nov23|20261123')
@@ -140,6 +142,21 @@ class ReadOnly(unittest.TestCase):
         got=self.read(self.env,self.fake(cases))
         self.assertEqual(got['day_records'],[])
         self.assertEqual(got['excluded_records'],len(cases))
+        self.assertEqual(got['excluded_malformed_timestamps'],len(cases))
+        self.assertEqual((got['excluded_ambiguous_timezone'],got['excluded_outside_authorized_day']),(0,0))
+    def test_exclusion_counts_separate_malformed_ambiguous_and_outside_day(self):
+        cases=[dict(createdon='2026-11-23T25:00:00'),        # malformed
+               dict(createdon='not-a-date'),                 # malformed
+               dict(createdon='2026-11-23T23:30:00'),        # naive: local in day, UTC+2 reading falls on 11-24 -> ambiguous
+               dict(createdon='2026-11-22T10:00:00'),        # both readings before the day -> outside
+               dict(createdon='2026-11-24T10:00:00+02:00'),  # zoned after the day -> outside
+               dict(createdon='2026-11-23T12:00:00',m='kept')]
+        got=self.read(self.env,self.fake(cases))
+        self.assertEqual([c.get('m') for c in got['day_records']],['kept'])
+        self.assertEqual(got['excluded_records'],5)
+        self.assertEqual(got['excluded_malformed_timestamps'],2)
+        self.assertEqual(got['excluded_ambiguous_timezone'],1)
+        self.assertEqual(got['excluded_outside_authorized_day'],2)
     def test_source_has_no_city_write_endpoints(self):
         source=Path(r.__file__).read_text()
         for endpoint in ['CreateCase','AddCaseFile','RegisterContact']:self.assertNotIn(endpoint,source)
@@ -155,7 +172,7 @@ class CleanupFailure(unittest.TestCase):
         self.assertLess(workflow.index(tunnel),workflow.index(staging))
         tunnel_command=tunnel.split('        run: ',1)[1].strip()
         staging_command=staging.split('        run: ',1)[1].strip()
-        self.assertEqual(tunnel_command,'sudo python3 trial/l2tp.py down')
+        self.assertEqual(tunnel_command,'sudo timeout 120 python3 trial/l2tp.py down')
         self.assertEqual(staging_command,'rm -rf /tmp/city-readonly')
         with tempfile.TemporaryDirectory() as root:
             target=Path(root)/'private-staging';target.mkdir(mode=0o700)
@@ -256,15 +273,141 @@ class SafeDiagnostics(unittest.TestCase):
                            (HTTPError('private',True,'private',{},None),'INTERNAL'),
                            (r.ReadFailure('private','private'),'INTERNAL')]:
             self.assertEqual(r.safe_failure_code(error),code)
+    def test_http_status_boundaries_and_non_int_codes(self):
+        from urllib.error import HTTPError
+        # These are classifier allowlist edges, not HTTP protocol boundaries.
+        for value,code in [(299,'INTERNAL'),(300,'HTTP_300'),(599,'HTTP_599'),(600,'INTERNAL'),
+                           (None,'INTERNAL'),(500.0,'INTERNAL'),('500','INTERNAL'),(True,'INTERNAL')]:
+            self.assertEqual(r.safe_failure_code(HTTPError('private',value,'private',{},None)),code,value)
+    def test_response_read_interruptions_are_transport_not_local_io(self):
+        import http.client, ssl
+        for error in [ConnectionResetError('private'),ConnectionAbortedError('private'),
+                      BrokenPipeError('private'),ssl.SSLError('private'),
+                      http.client.RemoteDisconnected('private'),
+                      http.client.IncompleteRead(b'private')]:
+            self.assertEqual(r.safe_failure_code(error),'TRANSPORT',type(error))
+        self.assertEqual(r.safe_failure_code(ssl.SSLError('private'), 'STAGING_WRITE'), 'TRANSPORT')
+        # Staging-side device failures keep their own class.
+        self.assertEqual(r.safe_failure_code(OSError('private')),'LOCAL_IO')
+        for error in (BrokenPipeError('private'), ConnectionAbortedError('private')):
+            self.assertEqual(r.safe_failure_code(error, 'STAGING_WRITE'), 'LOCAL_IO')
+            self.assertEqual(r.safe_failure_code(error, 'CASES_RESPONSE'), 'TRANSPORT')
 
 class SourceReview(unittest.TestCase):
-    def test_exact_head_pass_only(self):
+    GATE = dict(total_count=1, statuses=[dict(context='Independent review gate', state='success')])
+
+    def test_exact_head_passes_with_one_read(self):
         from case_readonly_source_guard import verify
-        sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
-        verify(env,lambda path,env:dict(total_count=1,statuses=[dict(context='Independent review gate',state='success')]),now=NOW)
-        for response in [dict(total_count=0,statuses=[]),dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
-            with self.assertRaises(ValueError):verify(env,lambda path,env:response,now=NOW)
-        with self.assertRaises(ValueError):verify(dict(env,GITHUB_SHA='b'*40),lambda *x:self.fail('network before source binding'),now=NOW)
+        sha='a'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=sha, GITHUB_SHA=sha); calls=[]
+        def read(path,env):
+            calls.append(path); return self.GATE
+        verify(env, read, now=NOW)
+        self.assertEqual(calls, ['/commits/'+sha+'/status?per_page=100'])
+
+    def test_reviewed_ancestor_without_protected_changes_passes(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
+        def read(path,env):
+            calls.append(path)
+            if path.startswith('/commits/'): return self.GATE
+            return dict(status='ahead', ahead_by=3, total_commits=3,
+                        files=[dict(filename='README.md'), dict(filename='docs/SUBMISSION_BRANCH.md')])
+        verify(env, read, now=NOW)
+        self.assertEqual(calls, ['/commits/'+reviewed+'/status?per_page=100', '/compare/'+reviewed+'...'+head])
+
+    def test_protected_path_changed_after_review_is_refused(self):
+        from case_readonly_source_guard import verify, protected_paths
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        for name in protected_paths():
+            with self.subTest(path=name):
+                def read(path,env):
+                    if path.startswith('/commits/'): return self.GATE
+                    return dict(status='ahead', ahead_by=1, total_commits=1, files=[dict(filename=name)])
+                with self.assertRaisesRegex(ValueError,'protected source changed'):
+                    verify(env, read, now=NOW)
+
+    def test_closure_is_computed_from_the_reader_imports(self):
+        from case_readonly_source_guard import protected_paths
+        closure = protected_paths()
+        for name in ('scripts/case_readonly_source_guard.py', 'scripts/case_readonly.py',
+                     'scripts/submission_branch.py', 'scripts/source_diagnostics.py',
+                     'scripts/supervised_api_trial.py', 'trial/l2tp.py',
+                     '.github/workflows/case-readonly.yml'):
+            with self.subTest(path=name):
+                self.assertIn(name, closure)
+
+    def test_compare_at_the_api_caps_is_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        payloads = [dict(status='ahead', ahead_by=250, total_commits=250, files=[dict(filename='README.md')]),
+                    dict(status='ahead', ahead_by=3, total_commits=250, files=[dict(filename='README.md')]),
+                    dict(status='ahead', ahead_by=3, total_commits=3,
+                         files=[dict(filename='README.md') for _ in range(300)])]
+        for payload in payloads:
+            with self.subTest(payload=(payload['ahead_by'], payload['total_commits'], len(payload['files']))):
+                def read(path,env,payload=payload):
+                    if path.startswith('/commits/'): return self.GATE
+                    return payload
+                with self.assertRaisesRegex(ValueError,'inventory refused'):
+                    verify(env, read, now=NOW)
+
+    def test_renamed_protected_path_is_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        def read(path,env):
+            if path.startswith('/commits/'): return self.GATE
+            return dict(status='ahead', ahead_by=1, total_commits=1,
+                        files=[dict(filename='scripts/case_readonly_renamed.py',
+                                    previous_filename='scripts/case_readonly.py')])
+        with self.assertRaisesRegex(ValueError,'protected source changed'):
+            verify(env, read, now=NOW)
+
+    def test_non_ancestor_and_unknown_compare_are_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        for payload in [dict(status='diverged', ahead_by=1, behind_by=1, total_commits=2, files=[dict(filename='README.md')]),
+                        dict(status='behind', ahead_by=0, behind_by=4, total_commits=4, files=[dict(filename='README.md')]),
+                        dict(status='ahead', ahead_by=1, total_commits=1, files=[]),
+                        dict(status='ahead', ahead_by=400, total_commits=400, files=[dict(filename='README.md')]),
+                        dict(status='ahead', ahead_by=1, total_commits=1)]:
+            with self.subTest(payload=payload):
+                def read(path,env,payload=payload):
+                    if path.startswith('/commits/'): return self.GATE
+                    return payload
+                with self.assertRaises(ValueError):
+                    verify(env, read, now=NOW)
+
+    def test_unreviewed_source_refuses_before_compare(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
+        for response in [dict(total_count=0,statuses=[]),
+                         dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),
+                         dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
+            with self.subTest(response=response):
+                def read(path,env,response=response):
+                    calls.append(path); return response
+                with self.assertRaises(ValueError):
+                    verify(env, read, now=NOW)
+                self.assertEqual([c for c in calls if c.startswith('/compare/')], [])
+
+    def test_malformed_source_bindings_refuse_without_network(self):
+        from case_readonly_source_guard import verify
+        sha='a'*40
+        for env in [dict(ReadOnly.env, READ_SOURCE_SHA='nope', GITHUB_SHA=sha),
+                    dict(ReadOnly.env, READ_SOURCE_SHA=sha, GITHUB_SHA=''),
+                    dict(ReadOnly.env, READ_SOURCE_SHA=sha.upper(), GITHUB_SHA=sha)]:
+            with self.subTest(env=env.get('READ_SOURCE_SHA')):
+                with self.assertRaises(ValueError):
+                    verify(env, lambda *a: self.fail('network before source binding'), now=NOW)
+    def test_readonly_guard_main_pins_exact_stop_line_and_exit(self):
+        import subprocess, sys
+        script=str(Path(r.__file__).resolve().parent/'case_readonly_source_guard.py')
+        env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG')}
+        refused=subprocess.run([sys.executable,script],env=env,capture_output=True,text=True,timeout=30)
+        # No source binding env: refuses before any network, exact fixed line on stderr, nothing on stdout.
+        self.assertEqual(refused.returncode,1)
+        self.assertEqual(refused.stdout,'')
+        self.assertEqual(refused.stderr,'READ_ONLY_SOURCE_REFUSED\n')
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
         sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)

@@ -19,7 +19,10 @@ def validate_reports(reports, classpath=None, java='java', runner=subprocess.run
     env = {key: os.environ[key] for key in ('PATH', 'JAVA_HOME') if key in os.environ}
     env.update(LANG='C.UTF-8', LC_ALL='C.UTF-8')
     try:
-        cp = cp_path.read_text().strip() if classpath is None else classpath
+        try:
+            cp = cp_path.read_text(encoding='utf-8').strip() if classpath is None else classpath
+        except UnicodeDecodeError:
+            raise ValueError('offline production preflight unavailable') from None
         need(isinstance(cp, str) and bool(cp), 'offline production preflight unavailable')
         result = runner([java, '-cp', cp,
                          'io.github.reihlinstinct.reporter.municipal.ApprovedReportPreflight'],

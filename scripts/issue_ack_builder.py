@@ -9,6 +9,7 @@ import copy
 
 from multi_original_issue import scan_manifest
 from report_issue_identity import warning
+from issue_transport_lineage import PATH
 
 
 class AckRefused(Exception):
@@ -20,7 +21,7 @@ def _need(ok, why):
         raise AckRefused(why)
 
 
-def acknowledged_approvals(manifests, approvals, *, snapshots, photo_oids, key_id, seed, password):
+def acknowledged_approvals(manifests, approvals, *, archive_snapshot, ledger_snapshot, photo_oids, key_id, seed, password, transport_path=None):
     """Return a new approvals list. Reused nonvehicle members get their bound acknowledgment.
 
     Members whose evidence is not reused are returned unchanged (no unneeded Warning).
@@ -33,11 +34,13 @@ def acknowledged_approvals(manifests, approvals, *, snapshots, photo_oids, key_i
         _need(isinstance(originals, list) and originals and all(isinstance(o, dict) and isinstance(o.get('sha256'), str) for o in originals),
               'manifest has no usable originals')
         _need(approval.get('kind') == 'nonvehicle', 'acknowledgment only applies to a nonvehicle issue')
-        state = scan_manifest(manifest, approval, snapshots=snapshots, photo_oids=photo_oids,
-                              key_id=key_id, seed=seed, password=password)
+        state = scan_manifest(manifest, approval, snapshots=(archive_snapshot,ledger_snapshot), photo_oids=photo_oids,
+                              key_id=key_id, seed=seed, password=password, transport_path=transport_path)
         _need(not state['sameIssueHeld'], 'same issue held; reconcile without replay')
         admission = copy.deepcopy(approval['admission'])
         if state['reused']:
+            _need(isinstance(transport_path,str) and PATH.fullmatch(transport_path), 'exact transport path required')
+            _need(transport_path not in archive_snapshot.entries, 'transport path already exists')
             _need('acknowledgment' not in admission, 'acknowledgment already present')
             admission['acknowledgment'] = warning(
                 manifest['originals'][0]['sha256'], admission['issueIdentity'],

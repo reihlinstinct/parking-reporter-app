@@ -38,9 +38,9 @@ from parking_report.api106 import Municipality, make_contact
 from parking_report.subjects import catalog_fingerprint, flatten_category_tree
 
 # Same documented fingerprint as city_readonly_check.py (live-verified
-# 2026-11-08). Keep the two in sync; update intentionally on catalog change.
+# 2026-12-25). Keep the two in sync; update intentionally on catalog change.
 EXPECTED_CATALOG_FINGERPRINT = (
-    "47e2f39cd4e347e449627c7a9fa2bd4b9d1e096cdf33c531f0683b493b594438"
+    "23c3bd02c32a9287cff7b5a22825fdd874df6a50dd8bafdf5f2fde93b5fbc67b"
 )
 
 

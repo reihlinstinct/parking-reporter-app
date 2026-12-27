@@ -15,6 +15,9 @@ from test_approved_report_batch import case
 import approved_batch_worker as worker
 
 class EntryTests(unittest.TestCase):
+ def test_actual_worker_exact_recovery_and_unacknowledged_recovery(self):
+  for mode in ('recover','recover-bad-ack'):
+   with self.subTest(mode=mode):self.exercise(mode)
  def test_actual_worker_second_attachment_uncertainty_preserves_durable_issue_receipt(self):
   self.exercise('multi-fail')
  def test_actual_worker_vehicle_after_completed_two_photo_streetlight(self):
@@ -43,6 +46,23 @@ class EntryTests(unittest.TestCase):
   self.exercise('mixed-cas-conflict')
  def test_mixed_second_create_uncertain_preserves_first_receipt_and_holds(self):
   self.exercise('mixed-create-failure')
+ def test_effect_diagnostics_guard_receipt_validation_and_persistence(self):
+  for mode in ('mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'):
+   with self.subTest(mode=mode):self.exercise(mode)
+ def test_history_moved_while_scanning_stops_before_bridge_or_reservation(self):
+  self.exercise('history-moved')
+ def test_legacy_ack_without_preselected_path_never_reserves(self):
+  self.exercise('transport-old-ack')
+ def test_wrong_ciphertext_digest_never_reserves(self):
+  self.exercise('transport-wrong-digest')
+ def test_transport_with_extra_archive_change_never_reserves(self):
+  self.exercise('transport-extra-change')
+ def test_scoped_ack_survives_only_the_exact_carrier_commit(self):
+  self.exercise('mixed-transport-exact')
+ def test_scoped_worker_rejects_detached_carrier_before_any_case_effect(self):
+  self.exercise('transport-detached')
+ def test_scoped_worker_rejects_ledger_move_before_any_case_effect(self):
+  self.exercise('transport-ledger-moved')
  def exercise(self,mode):
   old_umask=os.umask(0o077)
   self.addCleanup(os.umask,old_umask)
@@ -100,6 +120,13 @@ class EntryTests(unittest.TestCase):
     prior=dict(schemaVersion=3,noReplay=True,issue=dict(binding,keyId='ci-issue-v1',stableIssueId='synthetic-prior'),
                record=dict(schemaVersion=1,noReplay=True,manifest=m,state='creating'))
     (repo/'api-issues').mkdir();(repo/'api-issues'/(binding['issueIdentity']+'.aesgcm')).write_bytes(encrypt_record(prior,pw))
+   elif mode.startswith('recover'):
+    binding=bind(m,key_id='ci-issue-v1',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-0')
+    target='api-issues/'+binding['issueIdentity']+'.aesgcm'
+    prior=dict(schemaVersion=3,noReplay=True,issue=dict(binding,keyId='ci-issue-v1',stableIssueId='synthetic-0'),
+      record=dict(schemaVersion=1,noReplay=True,manifest=m,state='creating',runId='501',
+        photos=[dict(sha256=p['sha256'],state='pending') for p in m['report']['photos']]))
+    (repo/'api-issues').mkdir();(repo/target).write_bytes(encrypt_record(prior,pw))
    elif mode!='mixed-fresh':
     if mode=='extra-photo':
      extra=b'\xff\xd8synthetic-extra-original'
@@ -116,26 +143,31 @@ class EntryTests(unittest.TestCase):
    snap=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
    oids={hashlib.sha256(data).hexdigest():hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest() for name,data in files.items() if name.startswith(('originals/','photos/'))}
    manifests=[m,copy.deepcopy(m)];manifests[1]['report']['reportId']='synthetic-second'
-   if mode.startswith('streetlight'): manifests=manifests[:1]
+   if mode.startswith(('streetlight','recover')): manifests=manifests[:1]
    if mode.startswith(('mixed','streetlight')):
     manifests[0]['report'].update(subjectCode='1145',plate='7654321',plateClass='regular')
+   transport_path='batches/synthetic-entrypoint/input.zip.enc'
+   transport_bytes=b'synthetic-encrypted-input'
    approvals=[];pins=[];entries={}
    for i,manifest in enumerate(manifests):
     kind='vehicle' if mode.startswith(('mixed','streetlight')) and i==0 else 'nonvehicle'
     stable=None if kind=='vehicle' else f'synthetic-{i}'
     a=bind(manifest,key_id='ci-issue-v1',seed=seed,kind=kind,stable_issue_id=stable)
     from multi_original_issue import scan_manifest
-    if blocked_streetlight:
+    if mode.startswith('recover'):
+     state=dict(reused=True,sameIssueHeld=True,snapshot='e'*64)
+    elif blocked_streetlight:
      with self.assertRaisesRegex(ValueError,'(?:unresolved|not authenticated|binding differs|canonical streetlight archive)'):
       scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
      state={'reused':True,'sameIssueHeld':False,'snapshot':'e'*64}  # Only the actual worker may reject this fixture.
     else:
-     state=scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True)
-    self.assertEqual(mode!='mixed-fresh',state['reused']);self.assertFalse(state['sameIssueHeld'])
+     state=scan_manifest(manifest,dict(kind=kind,stableIssueId=stable,admission=a),snapshots=[snap,snap],photo_oids=oids,key_id='ci-issue-v1',seed=seed,password=pw,allow_unclaimed=True,
+         transport_path=transport_path if kind=='nonvehicle' and mode!='transport-old-ack' else None)
+    self.assertEqual(mode!='mixed-fresh',state['reused']);self.assertEqual(mode.startswith('recover'),state['sameIssueHeld'])
     from report_issue_identity import admit
     choice=admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=None)
     self.assertFalse(choice['mayReserve'])
-    if kind=='nonvehicle':
+    if kind=='nonvehicle' and not mode.startswith('recover'):
      a['acknowledgment']=warning(sha,a['issueIdentity'],a['manifestSha256'],state['snapshot'])
      self.assertEqual(choice['warning'],a['acknowledgment'])
     self.assertFalse(admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=dict(warning(sha,a['issueIdentity'],a['manifestSha256'],state['snapshot']),evidenceSnapshot='f'*64))['mayReserve'])
@@ -143,23 +175,39 @@ class EntryTests(unittest.TestCase):
     raw=json.dumps(manifest).encode();pins.append(dict(pin,trialSha256=hashlib.sha256(raw).hexdigest()))
     for name,data in dict(files,**{'trial.json':raw}).items():entries[f'cases/{i:03d}/{name}']=data
    if mode=='mixed-noack':approvals[1]['admission'].pop('acknowledgment')
-   entries['manifest.json']=json.dumps(dict(schemaVersion=3,cases=pins,issueApprovals=approvals)).encode()
+   head=dict(schemaVersion=3,cases=pins,issueApprovals=approvals)
+   if mode.startswith('recover'):
+    head['recovery']=dict(heldBlob=snap.entries[target][2],heldRunId='501',
+     nonIntake='OWNER_ATTESTS_106_CONFIRMED_NON_INTAKE',evidenceSha256='e'*64)
+   entries['manifest.json']=json.dumps(head).encode()
    package=root/'input.zip'
    with zipfile.ZipFile(package,'w') as z:
     for name,data in entries.items():z.writestr(name,data)
-   durable=[]
-   work=root/'private';trees=[{p:e[2] for p,e in snap.entries.items()} for _ in range(2)];events=[];written={}
+   upload_target=repo/transport_path;upload_target.parent.mkdir(parents=True);upload_target.write_bytes(transport_bytes)
+   if mode=='transport-extra-change': (repo/'unrelated.txt').write_text('synthetic unrelated archive change')
+   subprocess.run(['git','-C',str(repo),'add','.'],check=True)
+   subprocess.run(['git','-C',str(repo),'-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid','commit','-qm','transport'],check=True)
+   transported=Snapshot(repo,subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip())
+   archive_live=snap if mode=='transport-detached' else transported
+   ledger_live=transported if mode=='transport-ledger-moved' else snap
+   durable=[];writes=[];private_marker='synthetic private error contents'
+   from approved_batch_history import decrypt_claim
+   work=root/'private';trees=[{p:e[2] for p,e in source.entries.items()} for source in (archive_live,ledger_live)];events=[];written={}
+   if mode.startswith('recover'):trees[1].pop(target)
    class Response(io.BytesIO):
     def __enter__(self):return self
     def __exit__(self,*args):self.close()
    class Open:
     def open(self,request,timeout):
      body=json.loads(request.data);blob=base64.b64decode(body['content']);oid=hashlib.sha1(b'blob '+str(len(blob)).encode()+b'\0'+blob).hexdigest();path=request.full_url.split('/contents/')[1]
-     if mode=='mixed-cas-conflict' and path.endswith(approvals[1]['admission']['issueIdentity']+'.aesgcm'):raise ValueError('synthetic later CAS conflict')
+     stage=json.loads(decrypt_claim(blob,pw))['record']['state']
+     writes.append(stage)
+     if mode=='mixed-cas-conflict' and path.endswith(approvals[1]['admission']['issueIdentity']+'.aesgcm'):raise ValueError(private_marker)
+     if mode=='mixed-ack-persist' and stage=='created':raise OSError(private_marker)
      if trees[0].get(path)!=body.get('sha'):raise ValueError('synthetic CAS')
      trees[0][path]=oid;durable.append(blob)
      if path.startswith('api-issues/'):written[path]=blob
-     return Response(json.dumps(dict(content=dict(sha=oid))).encode())
+     return Response(json.dumps(dict(content=dict(sha='f'*40 if mode=='recover-bad-ack' else oid))).encode())
    from issue_claim_store import IssueClaim as RealClaim
    def claim(*args,**kwargs):return RealClaim(*args,**dict(kwargs,opener=Open()))
    class Api:
@@ -172,7 +220,8 @@ class EntryTests(unittest.TestCase):
     def create(self,report):
      assert len([p for p in trees[0] if p.startswith('api-issues/')]) >= len(manifests)
      assert report==self.prepared[self.next];self.next+=1;events.append('create')
-     if mode=='mixed-create-failure' and self.next==2:raise ValueError('synthetic uncertain create')
+     if mode=='mixed-create-failure' and self.next==2:raise ValueError(private_marker)
+     if mode=='mixed-ack-invalid':return {'private':private_marker}
      return dict(CaseIdInCRM='00000000-0000-0000-0000-000000000000',WebCaseIdInCRM=f'synthetic-{self.next}')
     def attach(self,*args):
      events.append('attach')
@@ -181,7 +230,7 @@ class EntryTests(unittest.TestCase):
     def close(self):events.append('close')
    real_path=Path
    def path(value):return work if value=='/tmp/approved-case-batch' else real_path(value)
-   def stage(destination,*args,**kwargs):destination.write_bytes(b'synthetic-encrypted-input')
+   def stage(destination,*args,**kwargs):destination.write_bytes(transport_bytes)
    real_run=subprocess.run
    def command(args,**kwargs):
     if args[0]=='git':
@@ -190,18 +239,76 @@ class EntryTests(unittest.TestCase):
      return real_run(args,**kwargs)
 
     assert args[0]=='openssl';(work/'input.zip').write_bytes(package.read_bytes())
-   real_history=worker.history_snapshot
-   tree=dict(truncated=False,tree=[dict(path=p,mode=e[0],type=e[1],sha=e[2],size=e[3]) for p,e in snap.entries.items()])
+   def tree(source):
+    return dict(truncated=False,tree=[dict(path=p,mode=e[0],type=e[1],sha=e[2],size=e[3]) for p,e in source.entries.items()])
    class HistoryOpen:
-    def open(self,*args,**kwargs):return Response(json.dumps(tree).encode())
+    def open(self,request,timeout):
+     prefix='https://api.github.com/repos/reihlinstinct/parking-reports/'
+     assert request.full_url.startswith(prefix), 'unexpected synthetic read'
+     path=request.full_url[len(prefix):]
+     if path=='git/commits/'+transported.commit:
+      return Response(json.dumps(dict(sha=transported.commit,parents=[dict(sha=snap.commit)])).encode())
+     for source in (snap,transported):
+      if path=='git/trees/'+source.commit+'?recursive=1':
+       return Response(json.dumps(tree(source)).encode())
+     raise AssertionError('unexpected synthetic Git read')
+   real_history=worker.history_snapshot
    def history(*args):
-    with patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()):
-     return real_history(*args)
-   env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic')
-   with patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',return_value=[snap.commit,snap.commit]),patch.object(worker,'history_snapshot',side_effect=history),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes'),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(io.StringIO()):
-    self.assertEqual(1 if blocked_streetlight or mode in {'multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure'} else 0,worker.main())
-   from approved_batch_history import decrypt_claim
+    result=real_history(*args)
+    if mode.startswith('recover'):result[1].entries.pop(target)
+    return result
+   prior_run=dict(id=501,path='.github/workflows/approved-case-batch.yml',event='workflow_dispatch',
+     run_attempt=1,status='completed',conclusion='failure',actor={'id':int(worker.OWNER_ID)})
+   env=dict(TRIAL_DATA_KEY=pw.decode(),BATCH_PRIVATE_CONTENTS_TOKEN='synthetic',BATCH_CONFIRM='FILE_APPROVED_ISSUE_BATCH_ONCE',APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',GITHUB_RUN_ID='synthetic',BATCH_PRIVATE_REF=transported.commit,BATCH_PRIVATE_PATH=transport_path,
+       BATCH_APPROVED_OUTER_SHA256='f'*64 if mode=='transport-wrong-digest' else hashlib.sha256(transport_bytes).hexdigest())
+   if mode.startswith('recover'):env.update(BATCH_CONFIRM=worker.RECOVERY_CONFIRM,GITHUB_RUN_ID='502',
+       APPROVED_HELD_ISSUE_RECOVERY_PIN=env['BATCH_APPROVED_OUTER_SHA256'])
+   def verify_routes(*args,**kwargs):
+    if mode=='mixed-presend-guard' and writes[-1:]==['creating']:
+     raise ValueError(private_marker)
+   heads = [[archive_live.commit,ledger_live.commit]] * 2
+   if mode=='history-moved':heads[1]=['f'*40,snap.commit]
+   output=io.StringIO()
+   with patch.object(worker,'github_read',return_value=prior_run),patch('held_issue_recovery.IssueClaim',side_effect=claim),patch.object(worker,'history_snapshot',side_effect=history),patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=heads[0]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
+    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'history-moved','multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist','recover-bad-ack'} else 0,worker.main())
+   invocation='CREATE_BRIDGE_INVOKED'
+   verified='CREATE_ACK_VERIFIED'
+   unverified='CREATE_ACK_UNVERIFIED'
+   diagnostics={
+       'mixed-cas-conflict':['CLAIM_UNVERIFIED'],
+       'mixed-presend-guard':['PRE_SEND_GUARD_REFUSED'],
+       'mixed-ack-invalid':[invocation,unverified],
+       'mixed-ack-persist':[invocation,verified,'CREATE_ACK_PERSIST_UNVERIFIED'],
+       'mixed-create-failure':[invocation,verified,invocation,unverified],
+       'mixed-noack':[],
+       'multi-fail':[invocation,verified],
+       'mixed':[invocation,verified,invocation,verified],
+   }
+   log=output.getvalue()
+   if mode in diagnostics:
+    self.assertEqual(['APPROVED_ISSUE_EFFECT code='+code for code in diagnostics[mode]],
+                     [line for line in log.splitlines() if line.startswith('APPROVED_ISSUE_EFFECT')])
+   self.assertNotIn(private_marker,log)
+   if mode=='history-moved':
+    self.assertIn('APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason=HISTORY_MOVED', log)
+    self.assertIn('APPROVED_BATCH_STAGE stage=history error=ValueError', log)
+    self.assertEqual([],events);self.assertEqual([],writes);self.assertEqual({},written)
+    self.assertFalse((work/'result.json.enc').exists())
+    self.assertFalse((work/'history-check.json.enc').exists())
+    return
    result=json.loads(decrypt_claim((work/'result.json.enc').read_bytes(),pw))
+   if mode.startswith('transport-'):
+    self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
+    self.assertEqual([],durable);self.assertEqual([],writes)
+    self.assertNotIn('APPROVED_ISSUE_EFFECT',log)
+    return
+   if mode.startswith('recover'):
+    journal=json.loads(decrypt_claim(written[target],pw))['record']
+    self.assertEqual(head['recovery'],journal['recovery'])
+    self.assertEqual(['preflight','close'] if mode=='recover-bad-ack' else ['preflight','create','attach','close'],events)
+    self.assertEqual('creating' if mode=='recover-bad-ack' else 'complete',journal['state'])
+    self.assertEqual(0 if mode=='recover-bad-ack' else 1,len(result['reports']))
+    return
    if mode.startswith('streetlight'):
     originals={p:e[2] for p,e in snap.entries.items() if p.startswith('api-trials/')}
     self.assertEqual(originals,{p:e for p,e in trees[0].items() if p.startswith('api-trials/')})
@@ -254,6 +361,13 @@ class EntryTests(unittest.TestCase):
      with self.assertRaisesRegex(ValueError,'same issue held'):
       admit(kind='vehicle',original_sha=sha,identity=approvals[0]['admission']['issueIdentity'],manifest_sha=approvals[0]['admission']['manifestSha256'],evidence_snapshot=held['snapshot'],evidence_reused=True,same_issue_held=held['sameIssueHeld'])
     return
+   if mode in {'mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist'}:
+    self.assertEqual([],result['reports'])
+    self.assertEqual(['preflight','close'] if mode=='mixed-presend-guard' else ['preflight','create','close'],events)
+    expected=['reserved','reserved','creating']
+    self.assertEqual(expected+(['created'] if mode=='mixed-ack-persist' else []),writes)
+    self.assertEqual(expected,[json.loads(decrypt_claim(blob,pw))['record']['state'] for blob in durable])
+    return
    if mode=='mixed-create-failure':
     self.assertEqual(1,len(result['reports']));self.assertEqual(manifests[0],result['reports'][0]['manifest'])
     self.assertEqual(['preflight','create','attach','create','close'],events)
@@ -262,6 +376,9 @@ class EntryTests(unittest.TestCase):
    self.assertEqual(2,len(result['reports']));self.assertTrue(all(r['state']=='complete' for r in result['reports']))
    self.assertEqual(['preflight','create','attach','attach','create','attach','attach','close'] if mode=='multi' else ['preflight','create','attach','create','attach','close'],events)
    self.assertEqual(manifests,[r['manifest'] for r in result['reports']])
+   if mode=='mixed-transport-exact':
+    self.assertEqual(['reserved','reserved','creating','created','attaching','attaching','complete',
+                      'creating','created','attaching','attaching','complete'],writes)
    if mode.startswith('mixed'):
     self.assertEqual('7654321',result['reports'][0]['manifest']['report']['plate'])
     self.assertNotIn('plate',result['reports'][1]['manifest']['report'])

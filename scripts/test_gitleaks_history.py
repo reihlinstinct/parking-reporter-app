@@ -14,6 +14,7 @@ class WorkflowContractTest(unittest.TestCase):
         workflow = (ROOT / '.github/workflows/gitleaks.yml').read_text()
         for text in ['name: Blocking secret scan', 'name: gitleaks', 'fetch-depth: 0',
                      'persist-credentials: false', 'python3 scripts/test_runtime_secret_boundaries.py',
+                     'python3 scripts/test_safe_git_push.py',
                      'python3 scripts/test_secret_scan_allowances.py',
                      'python3 scripts/test_gitleaks_history.py',
                      'bash scripts/ci/scan_gitleaks_history.sh']:

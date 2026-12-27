@@ -5,14 +5,14 @@ One logical issue journal contains all evidence and progress; existing/uncertain
 """
 import copy
 import hashlib
-from approved_report import canonical, normalize, perform
+from approved_report import canonical, normalize, perform, IssueEffectEvent, observe_issue_effect
 from bound_issue_input import verify
 from issue_history_snapshot import scan
 from live_batch_input import need
 from report_issue_identity import admit
 
 
-def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, password, allow_unclaimed=None):
+def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, password, allow_unclaimed=None, transport_path=None, recovered_revision=None):
     binding=verify(manifest,approval['admission'],key_id=key_id,seed=seed,
                    kind=approval['kind'],stable_issue_id=approval['stableIssueId'])
     multi=len(manifest['originals']) > 1
@@ -23,7 +23,7 @@ def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, pa
             key_id=key_id,seed=seed,photo_oids={h:photo_oids[h] for h in hashes},
             allow_unclaimed=multi if allow_unclaimed is None else allow_unclaimed,
             stable_issue_id=approval['stableIssueId'] if approval['kind']=='nonvehicle' else None,
-            current_kind=approval['kind']))
+            current_kind=approval['kind'], transport_path=transport_path, recovered_revision=recovered_revision))
     if not multi:
         return states[0]
     return dict(snapshot=hashlib.sha256(canonical(states).encode()).hexdigest(),
@@ -31,7 +31,7 @@ def scan_manifest(manifest, approval, *, snapshots, photo_oids, key_id, seed, pa
                 sameIssueHeld=any(s['sameIssueHeld'] for s in states))
 
 
-def reserve_one(manifest, approval, *, key_id, seed, history, claim_factory, api, guard, run_id):
+def reserve_one(manifest, approval, *, key_id, seed, history, claim_factory, api, guard, run_id, observer=None):
     """Admit, preflight and create-only reserve ONE multi-original issue. No municipal write.
 
     Returns dict(state, check) for perform(), or the admission decision when it refuses."""
@@ -74,7 +74,12 @@ def reserve_one(manifest, approval, *, key_id, seed, history, claim_factory, api
         except BaseException:
             poisoned=True
             raise
-    save();check()
+    try:
+        save()
+    except Exception:
+        observe_issue_effect(observer, IssueEffectEvent.CLAIM_UNVERIFIED)
+        raise
+    check()
     state=dict(manifest=approved,frozen=frozen,report=approved['report'],originals=approved['originals'],
                claims=[claim],record=record,save=save)
     return dict(state=state,check=check)

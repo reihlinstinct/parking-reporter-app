@@ -5,7 +5,8 @@ import io.github.reihlinstinct.reporter.core.ReviewDraft
 import io.github.reihlinstinct.reporter.evidence.MultiPhotoImport
 import io.github.reihlinstinct.reporter.ledger.DraftCodec
 import io.github.reihlinstinct.reporter.ledger.PhotoClaim
-import io.github.reihlinstinct.reporter.ledger.ReportDatabase
+import io.github.reihlinstinct.reporter.ledger.LedgerSession
+import io.github.reihlinstinct.reporter.ledger.ReportDao
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -81,7 +82,7 @@ internal object DraftPhotoCompletion {
  * in flight at the exact completion boundary.
  */
 internal suspend fun commitPreparedPhotos(
-    database: ReportDatabase,
+    ledger: LedgerSession<ReportDao>,
     draft: ReviewDraft,
     startRevision: Long,
     prepared: MultiPhotoImport.Prepared.Ready,
@@ -101,11 +102,17 @@ internal suspend fun commitPreparedPhotos(
         // One non-cancellable region from the ledger commit through the ownership
         // flag: after this block, [committed] is the ground truth about who owns
         // the copies, however the caller's job is cancelled.
-        withContext(Dispatchers.IO + NonCancellable) {
+        // One admitted, non-cancellable unit: the session refuses instead of touching a closed
+        // pool, and it cannot release the slot before the transaction has finished. [committed] is
+        // set INSIDE that block: cancellation landing on the dispatcher return must not leave the
+        // copies looking unclaimed after the transaction has already committed them.
+        val admitted = ledger.withLedger { dao ->
             // reviewedDigest is cleared: a changed photo set must be reviewed again.
-            database.reports().addPhotos(draft.evidence.stableId, startRevision, claims, DraftCodec.encode(updated), null)
+            dao.addPhotos(draft.evidence.stableId, startRevision, claims, DraftCodec.encode(updated), null)
             committed = true
-        }
+            true
+        } ?: false
+        check(admitted) { "ledger session closed before the photo commit" }
         afterCommit()
         return updated
     } catch (e: Exception) {
@@ -125,7 +132,7 @@ internal suspend fun commitPreparedPhotos(
  * post-commit failure or hold the operation in flight at the completion boundary.
  */
 internal suspend fun commitRemovedPhoto(
-    database: ReportDatabase,
+    ledger: LedgerSession<ReportDao>,
     draft: ReviewDraft,
     startRevision: Long,
     target: ExtraPhoto,
@@ -134,12 +141,23 @@ internal suspend fun commitRemovedPhoto(
     deleteOrphaned: (File) -> Boolean,
 ): ReviewDraft {
     val updated = draft.removePhoto(target.evidence.stableId)
-    withContext(Dispatchers.IO + NonCancellable) {
-        database.reports().removePhoto(draft.evidence.stableId, startRevision,
+    // removePhoto is a transaction that returns Unit: it throws when the claim is not this report's
+    // or the draft moved on, so there is no count to compare. Only admission can be refused here,
+    // and a refusal means nothing was released.
+    //
+    // The delete of the now-unowned original happens INSIDE the admitted, non-cancellable block,
+    // right after the transaction commits. Outside it, a caller cancelled on the way back from
+    // withLedger would leave the claim released and the draft stored while the original stayed on
+    // disk - a removal that landed but looked failed, with an orphaned file.
+    val admitted = ledger.withLedger { dao ->
+        dao.removePhoto(draft.evidence.stableId, startRevision,
             target.evidence.originalSha256, DraftCodec.encode(updated), null)
         // The row no longer references the file: delete the now-unowned original.
         deleteOrphaned(File(noBackupFilesDir, target.relativePath))
-    }
+        true
+    } ?: false
+    // A refused admission is a failed removal: the claim is intact and the file stays.
+    check(admitted) { "ledger session closed before the photo removal" }
     afterCommit()
     return updated
 }

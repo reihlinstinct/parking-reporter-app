@@ -11,7 +11,7 @@ class VerifiedStreetAliasTest {
         StreetDirectory.load("""{"version":1,"streets":[{"StreetCode":"7001","StreetName":"$full"}$extraStreets],"addresses":[[31.78,35.22,"42","$pointName"]$extraPoint]}""")
     private fun refused(block: () -> Unit) {
         try { block(); fail("ambiguous or unsupported alias must stay refused") }
-        catch (_: MunicipalInputException) { }
+        catch (_: AddressLookupNoMatch) { }
     }
     @Test fun verifiedShortAndFullNamesResolveTheSameSyntheticHouse() {
         for (pointName in listOf(short, full)) {

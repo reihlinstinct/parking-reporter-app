@@ -10,7 +10,7 @@ jobs:
   signing-test:
     permissions:
       contents: write
-    if: ${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner }}
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.repository == 'reihlinstinct/parking-reporter-app' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -67,7 +67,7 @@ jobs:
     permissions:
       contents: read
     name: Run summary
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [signing-test]
     runs-on: ubuntu-24.04
     steps:

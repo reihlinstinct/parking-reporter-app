@@ -232,7 +232,7 @@ def reserve_shared(manifest, frozen, claim_factory, run_id, aggregate):
                 claims=[view, *secondaries], record=record, save=save)
 
 
-def run_batch(manifests, *, api, claim_factory, reconcile, guard, run_id, results, groups=None):
+def run_batch(manifests, *, api, claim_factory, reconcile, guard, run_id, results, groups=None, on_receipt=None):
     """Sequential effects after whole-batch preflight and reservation.
 
     `results` is filled in place with each COMPLETED case record so the caller can persist partial
@@ -284,5 +284,5 @@ def run_batch(manifests, *, api, claim_factory, reconcile, guard, run_id, result
             states.append(reserve_shared(manifest, frozen, claim_factory, run_id, aggregates[sha]))
         check()
     for state in states:
-        results.append(perform(state, api, check))
+        results.append(perform(state, api, check, on_receipt=on_receipt))
     return results

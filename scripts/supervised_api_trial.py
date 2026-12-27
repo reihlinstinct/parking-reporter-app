@@ -45,8 +45,9 @@ class PrivateTrialClaim:
     Any failure poisons this instance. Existing records refuse, never auto-resume.
     A timeout can mean the claim landed; it must not be repeated automatically.
     """
-    def __init__(self, original_hash, token, password, opener=None):
+    def __init__(self, original_hash, token, password, opener=None, *, acknowledged=None):
         need(re.fullmatch('[0-9a-f]{64}', original_hash or ''), 'invalid original identity')
+        self.identity, self.acknowledged = original_hash, acknowledged
         need(isinstance(token, str) and bool(token.strip()), 'trial private credential unavailable')
         self.url = 'https://api.github.com/repos/' + FIXED_REPOSITORY + '/contents/api-trials/' + original_hash + '.aesgcm'
         self.token, self.password, self.revision, self.poisoned = token, password, None, False
@@ -71,6 +72,8 @@ class PrivateTrialClaim:
                 result = json.loads(raw)
             expected = hashlib.sha1(b'blob ' + str(len(blob)).encode() + b'\x00' + blob).hexdigest()
             need(result.get('content', {}).get('sha') == expected, 'trial persistence not acknowledged')
+            if self.acknowledged is not None:
+                self.acknowledged(self.identity, self.revision, expected)
             self.revision = expected
         except BaseException:
             self.poisoned = True
