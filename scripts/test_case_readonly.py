@@ -294,13 +294,75 @@ class SafeDiagnostics(unittest.TestCase):
             self.assertEqual(r.safe_failure_code(error, 'CASES_RESPONSE'), 'TRANSPORT')
 
 class SourceReview(unittest.TestCase):
-    def test_exact_head_pass_only(self):
+    GATE = dict(total_count=1, statuses=[dict(context='Independent review gate', state='success')])
+
+    def test_exact_head_passes_with_one_read(self):
         from case_readonly_source_guard import verify
-        sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
-        verify(env,lambda path,env:dict(total_count=1,statuses=[dict(context='Independent review gate',state='success')]),now=NOW)
-        for response in [dict(total_count=0,statuses=[]),dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
-            with self.assertRaises(ValueError):verify(env,lambda path,env:response,now=NOW)
-        with self.assertRaises(ValueError):verify(dict(env,GITHUB_SHA='b'*40),lambda *x:self.fail('network before source binding'),now=NOW)
+        sha='a'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=sha, GITHUB_SHA=sha); calls=[]
+        def read(path,env):
+            calls.append(path); return self.GATE
+        verify(env, read, now=NOW)
+        self.assertEqual(calls, ['/commits/'+sha+'/status?per_page=100'])
+
+    def test_reviewed_ancestor_without_protected_changes_passes(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
+        def read(path,env):
+            calls.append(path)
+            if path.startswith('/commits/'): return self.GATE
+            return dict(status='ahead', ahead_by=3, total_commits=3,
+                        files=[dict(filename='README.md'), dict(filename='scripts/approved_report.py')])
+        verify(env, read, now=NOW)
+        self.assertEqual(calls, ['/commits/'+reviewed+'/status?per_page=100', '/compare/'+reviewed+'...'+head])
+
+    def test_protected_path_changed_after_review_is_refused(self):
+        from case_readonly_source_guard import verify, PROTECTED
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        for name in PROTECTED:
+            with self.subTest(path=name):
+                def read(path,env):
+                    if path.startswith('/commits/'): return self.GATE
+                    return dict(status='ahead', ahead_by=1, total_commits=1, files=[dict(filename=name)])
+                with self.assertRaisesRegex(ValueError,'protected source changed'):
+                    verify(env, read, now=NOW)
+
+    def test_non_ancestor_and_unknown_compare_are_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        for payload in [dict(status='diverged', ahead_by=1, behind_by=1, total_commits=2, files=[dict(filename='README.md')]),
+                        dict(status='behind', ahead_by=0, behind_by=4, total_commits=4, files=[dict(filename='README.md')]),
+                        dict(status='ahead', ahead_by=1, total_commits=1, files=[]),
+                        dict(status='ahead', ahead_by=400, total_commits=400, files=[dict(filename='README.md')]),
+                        dict(status='ahead', ahead_by=1, total_commits=1)]:
+            with self.subTest(payload=payload):
+                def read(path,env,payload=payload):
+                    if path.startswith('/commits/'): return self.GATE
+                    return payload
+                with self.assertRaises(ValueError):
+                    verify(env, read, now=NOW)
+
+    def test_unreviewed_source_refuses_before_compare(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
+        for response in [dict(total_count=0,statuses=[]),
+                         dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),
+                         dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
+            with self.subTest(response=response):
+                def read(path,env,response=response):
+                    calls.append(path); return response
+                with self.assertRaises(ValueError):
+                    verify(env, read, now=NOW)
+                self.assertEqual([c for c in calls if c.startswith('/compare/')], [])
+
+    def test_malformed_source_bindings_refuse_without_network(self):
+        from case_readonly_source_guard import verify
+        sha='a'*40
+        for env in [dict(ReadOnly.env, READ_SOURCE_SHA='nope', GITHUB_SHA=sha),
+                    dict(ReadOnly.env, READ_SOURCE_SHA=sha, GITHUB_SHA=''),
+                    dict(ReadOnly.env, READ_SOURCE_SHA=sha.upper(), GITHUB_SHA=sha)]:
+            with self.subTest(env=env.get('READ_SOURCE_SHA')):
+                with self.assertRaises(ValueError):
+                    verify(env, lambda *a: self.fail('network before source binding'), now=NOW)
     def test_readonly_guard_main_pins_exact_stop_line_and_exit(self):
         import subprocess, sys
         script=str(Path(r.__file__).resolve().parent/'case_readonly_source_guard.py')
@@ -310,7 +372,6 @@ class SourceReview(unittest.TestCase):
         self.assertEqual(refused.returncode,1)
         self.assertEqual(refused.stdout,'')
         self.assertEqual(refused.stderr,'READ_ONLY_SOURCE_REFUSED\n')
-
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
         sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
