@@ -51,6 +51,7 @@ import io.github.reihlinstinct.reporter.municipal.MunicipalInputException
 import io.github.reihlinstinct.reporter.municipal.StreetDirectory
 import io.github.reihlinstinct.reporter.municipal.SubmissionCoordinator
 import io.github.reihlinstinct.reporter.security.ReporterSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,7 +162,11 @@ fun AppShell(
                     GalleryImport.sweepUnreferenced(File(context.noBackupFilesDir, "originals"), referenced.toSet())
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            if (e !is CancellationException) {
+                Log.w("AppShell", "startup orphan sweep failed: " + e.javaClass.simpleName)
+            }
+        }
     }
     var status by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<File?>(null) }
