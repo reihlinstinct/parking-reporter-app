@@ -311,20 +311,56 @@ class SourceReview(unittest.TestCase):
             calls.append(path)
             if path.startswith('/commits/'): return self.GATE
             return dict(status='ahead', ahead_by=3, total_commits=3,
-                        files=[dict(filename='README.md'), dict(filename='scripts/approved_report.py')])
+                        files=[dict(filename='README.md'), dict(filename='docs/SUBMISSION_BRANCH.md')])
         verify(env, read, now=NOW)
         self.assertEqual(calls, ['/commits/'+reviewed+'/status?per_page=100', '/compare/'+reviewed+'...'+head])
 
     def test_protected_path_changed_after_review_is_refused(self):
-        from case_readonly_source_guard import verify, PROTECTED
+        from case_readonly_source_guard import verify, protected_paths
         reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
-        for name in PROTECTED:
+        for name in protected_paths():
             with self.subTest(path=name):
                 def read(path,env):
                     if path.startswith('/commits/'): return self.GATE
                     return dict(status='ahead', ahead_by=1, total_commits=1, files=[dict(filename=name)])
                 with self.assertRaisesRegex(ValueError,'protected source changed'):
                     verify(env, read, now=NOW)
+
+    def test_closure_is_computed_from_the_reader_imports(self):
+        from case_readonly_source_guard import protected_paths
+        closure = protected_paths()
+        for name in ('scripts/case_readonly_source_guard.py', 'scripts/case_readonly.py',
+                     'scripts/submission_branch.py', 'scripts/source_diagnostics.py',
+                     'scripts/supervised_api_trial.py', 'trial/l2tp.py',
+                     '.github/workflows/case-readonly.yml'):
+            with self.subTest(path=name):
+                self.assertIn(name, closure)
+
+    def test_compare_at_the_api_caps_is_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        payloads = [dict(status='ahead', ahead_by=250, total_commits=250, files=[dict(filename='README.md')]),
+                    dict(status='ahead', ahead_by=3, total_commits=250, files=[dict(filename='README.md')]),
+                    dict(status='ahead', ahead_by=3, total_commits=3,
+                         files=[dict(filename='README.md') for _ in range(300)])]
+        for payload in payloads:
+            with self.subTest(payload=(payload['ahead_by'], payload['total_commits'], len(payload['files']))):
+                def read(path,env,payload=payload):
+                    if path.startswith('/commits/'): return self.GATE
+                    return payload
+                with self.assertRaisesRegex(ValueError,'inventory refused'):
+                    verify(env, read, now=NOW)
+
+    def test_renamed_protected_path_is_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        def read(path,env):
+            if path.startswith('/commits/'): return self.GATE
+            return dict(status='ahead', ahead_by=1, total_commits=1,
+                        files=[dict(filename='scripts/case_readonly_renamed.py',
+                                    previous_filename='scripts/case_readonly.py')])
+        with self.assertRaisesRegex(ValueError,'protected source changed'):
+            verify(env, read, now=NOW)
 
     def test_non_ancestor_and_unknown_compare_are_refused(self):
         from case_readonly_source_guard import verify
