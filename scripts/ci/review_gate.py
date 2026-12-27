@@ -26,11 +26,21 @@ TEST_EXECUTION_LIMIT = re.compile(
     r"(?=\s*(?:[.!?;,:]|$))",
     re.I,
 )
+# A tool-specific comparison limit is not a statement about review authorship.
+# Retain the surrounding text so any separate disclaimer is still detected.
+_RENDER_TOOL = r'(?:renderer|(?:Android )?vector renderer|compiler|resource compiler)'
+RENDER_EXECUTION_LIMIT = re.compile(
+    rf"(\bno {_RENDER_TOOL}(?: or {_RENDER_TOOL})? was run in this (?:lane|pass), so it is )"
+    r"not independently( reproduced here\.)",
+    re.I,
+)
 NON_INDEPENDENT = re.compile(r"not independent|non[- ]independent|Instinct task agent", re.I)
 
 
 def disclaims_independence(body):
-    return bool(NON_INDEPENDENT.search(TEST_EXECUTION_LIMIT.sub('', body or '')))
+    scope_checked = TEST_EXECUTION_LIMIT.sub('', body or '')
+    scope_checked = RENDER_EXECUTION_LIMIT.sub(r'\1\2', scope_checked)
+    return bool(NON_INDEPENDENT.search(scope_checked))
 
 
 def verdict(body):

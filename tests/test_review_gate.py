@@ -193,6 +193,34 @@ class ReviewGateTest(unittest.TestCase):
                 self.assertTrue(gate.eligible(r, 'reihlinstinct'))
                 self.assertTrue(evaluate(HEAD, [r])[0])
 
+    def test_independent_source_review_can_note_a_rendering_limit(self):
+        body = (
+            'Reviewed the complete synthetic vector diff. '
+            'No vector renderer or resource compiler was run in this pass, '
+            'so it is not independently reproduced here.'
+        )
+        checked = review(body=body, user={'login': 'reihl-pally', 'type': 'User'})
+        self.assertTrue(gate.eligible(checked, 'reihlinstinct'))
+        self.assertEqual(gate.any_review_evaluate([checked], 'reihlinstinct')[:2], (True, True))
+        for disclaimer in (
+            'I am not independent of the change author.',
+            'I did not independently review the source.',
+            'This is a non-independent review.',
+        ):
+            for combined in (body + ' ' + disclaimer, disclaimer + ' ' + body):
+                with self.subTest(disclaimer=disclaimer, combined=combined):
+                    disclaimed = dict(checked, body=combined)
+                    self.assertEqual(
+                        gate.any_review_evaluate([disclaimed], 'reihlinstinct')[:2],
+                        (False, False),
+                    )
+        for unacceptable in (
+            dict(checked, state='DISMISSED'),
+            dict(checked, user={'login': 'reihl-pally', 'type': 'Bot'}),
+            dict(checked, user={'login': 'reihlinstinct', 'type': 'User'}),
+        ):
+            self.assertFalse(gate.eligible(unacceptable, 'reihlinstinct'))
+
     def test_actual_disclaimers_still_block_with_or_without_test_limit(self):
         for wording in (
             'This review is not independent.',
