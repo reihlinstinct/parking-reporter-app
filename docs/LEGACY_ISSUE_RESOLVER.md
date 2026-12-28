@@ -28,9 +28,14 @@ Vehicle evidence reuse is admitted with no person-facing Warning at all. `admit`
 returns no Warning for `Kind.VEHICLE` when the photo already belongs to another
 report, so one photo can back two different plates, while
 `ReuseWarningReview.acknowledge` refuses anything parking. Only the parking path
-shows a Warning in this slice. That asymmetry is recorded here rather than settled:
-whether the vehicle path should also ask the person is a product decision tracked
-separately, not something this slice has already answered.
+shows a Warning in this slice.
+
+That asymmetry is the owner's rule, not an omission. On 24.11 he set it out: reuse of
+one photo for several complaints is allowed knowingly and should warn instead of
+failing, but only for the non-vehicle cases such as a broken sign or a page, because
+a complaint about a vehicle can be submitted once, and the same photo may still be
+used for several vehicles. The once-per-issue hold is what guards the vehicle path;
+the Warning is what guards the rest.
 
 Actual local JVM tests: 16 pass, including the five existing identity tests, seven
 legacy resolver tests and four boundary tests. Tests use synthetic data only.
