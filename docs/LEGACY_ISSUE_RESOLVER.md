@@ -27,8 +27,9 @@ automatically, would reopen exactly the double-send the hold exists to prevent.
 Vehicle evidence reuse is admitted with no person-facing Warning at all. `admit`
 returns no Warning for `Kind.VEHICLE` when the photo already belongs to another
 report, so one photo can back two different plates, while
-`ReuseWarningReview.acknowledge` refuses anything parking. Only the parking path
-shows a Warning in this slice.
+`ReuseWarningReview.acknowledge` refuses anything parking. The Warning in this slice
+belongs to the non-vehicle path only: `Kind.NONVEHICLE` with reused evidence returns
+it and admits only once it is acknowledged, and the vehicle path never shows one.
 
 That asymmetry is the owner's rule, not an omission. On 24.11 he set it out: reuse of
 one photo for several complaints is allowed knowingly and should warn instead of
