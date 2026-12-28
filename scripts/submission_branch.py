@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import time
 import urllib.request
@@ -29,9 +30,13 @@ REQUIRED_CHECKS = {'build', 'emulator', 'emulator (29)', 'emulator (30)', 'emula
                    'Scorecard regression guard'}
 
 
+class RedirectRefused(ValueError):
+    """A redirect refused before any body was read: an answer, not a transport failure."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
-        raise ValueError('redirect refused')
+        raise RedirectRefused('redirect refused')
 
 
 def execution_identity(env):
@@ -62,9 +67,20 @@ RETRYABLE_TRANSPORT = (urllib.error.URLError, TimeoutError, http.client.HTTPExce
 # The class is printed only when it is one of these: a fixed vocabulary, like the rest of the line.
 TRANSPORT_CLASSES = frozenset({'URLError', 'TimeoutError', 'HTTPException', 'RemoteDisconnected',
                                'IncompleteRead', 'ConnectionResetError', 'ConnectionAbortedError',
-                               'BrokenPipeError', 'SSLError', 'OSError'})
+                               'BrokenPipeError', 'SSLError', 'SSLCertVerificationError', 'OSError'})
 SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
 SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
+
+
+def certificate_failure(error):
+    """True when the read failed because a certificate did not verify.
+
+    urllib wraps every OSError from the handshake in URLError, so the certificate error is the
+    URLError's .reason rather than the exception that reaches the retry loop. A bare
+    SSLCertVerificationError raised by an opener is recognised too.
+    """
+    reason = getattr(error, 'reason', error)
+    return isinstance(reason, ssl.SSLCertVerificationError)
 
 
 def transport_reason(error):
@@ -101,7 +117,7 @@ def _github_read(repository, path, env):
         last = attempt == READ_ATTEMPTS
         try:
             status, content_type, raw = _read_once(repository, path, env)
-        except ValueError:
+        except RedirectRefused:
             # NoRedirect refuses a redirect before any body is read: that is a refusal, not a blip.
             raise
         except urllib.error.HTTPError as error:
@@ -120,6 +136,12 @@ def _github_read(repository, path, env):
                   ' ' + read_diagnostic(repository, path, error.code, None, None))
             raise
         except RETRYABLE_TRANSPORT as error:
+            if certificate_failure(error):
+                # A certificate that does not verify will not verify on a second read: refuse at
+                # once, and name the cause the wrapped URLError would otherwise hide.
+                print('GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ' +
+                      read_diagnostic(repository, path, None, None, None))
+                raise
             if not last:
                 print('GITHUB_READ_RETRY reason=' + transport_reason(error) + ' attempt=' + str(attempt) +
                       ' ' + read_diagnostic(repository, path, None, None, None))
