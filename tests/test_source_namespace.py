@@ -42,8 +42,22 @@ class SourceNamespaceTest(unittest.TestCase):
         schema = json.loads((ROOT / 'app/schemas/io.github.reihlinstinct.reporter.ledger.ReportDatabase/1.json').read_text())
         self.assertEqual(1, schema['database']['version'])
         self.assertEqual('54340c9bf76fd96e24f7fd16eee41624', schema['database']['identityHash'])
+        # The ledger is opened through ReportDatabase.open, whose default name is the file name an
+        # installed app already has on disk. The shell must not pass a name of its own: an upgrade
+        # that opened a second, empty ledger next to the existing one would lose the user's rows.
+        ledger = (ROOT / f'app/src/main/java/{NEW}/ledger/ReportDatabase.kt').read_text()
+        self.assertIn('Room.databaseBuilder(context, ReportDatabase::class.java, name)', ledger)
+        self.assertIn('name: String = "report-ledger.db"', ledger)
         shell = (ROOT / f'app/src/main/java/{NEW}/ui/AppShell.kt').read_text()
-        self.assertIn('ReportDatabase::class.java, "report-ledger.db"', shell)
+        self.assertIn('ReportDatabase.open(context)', shell)
+        self.assertNotIn('ReportDatabase.open(context,', shell)
+
+    def test_the_namespace_suite_stays_wired_into_ci(self):
+        # This module sat unwired for weeks, so its assertions rotted against moved code and nothing
+        # went red. Keep the step that runs it honest: if the module name or the command disappears
+        # from the workflow, fail here rather than going quiet again.
+        workflow = (ROOT / '.github/workflows/repository-checks.yml').read_text()
+        self.assertIn("python3 -m unittest discover -s tests -p 'test_source_namespace.py'", workflow)
 
     def test_external_uri_runner_and_run_as_literals_do_not_follow_source_names(self):
         import re
