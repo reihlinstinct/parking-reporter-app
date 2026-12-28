@@ -72,6 +72,17 @@ SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
 SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
 
 
+def certificate_failure(error):
+    """True when the read failed because a certificate did not verify.
+
+    urllib wraps every OSError from the handshake in URLError, so the certificate error is the
+    URLError's .reason rather than the exception that reaches the retry loop. A bare
+    SSLCertVerificationError raised by an opener is recognised too.
+    """
+    reason = getattr(error, 'reason', error)
+    return isinstance(reason, ssl.SSLCertVerificationError)
+
+
 def transport_reason(error):
     """`TRANSPORT`, plus the exception class when it is part of the fixed vocabulary."""
     name = type(error).__name__
@@ -109,13 +120,6 @@ def _github_read(repository, path, env):
         except RedirectRefused:
             # NoRedirect refuses a redirect before any body is read: that is a refusal, not a blip.
             raise
-        except ssl.SSLCertVerificationError:
-            # A certificate that does not verify will not verify on a second read. Refuse at once,
-            # but name the cause: this class is also a ValueError, so a bare ValueError catch used
-            # to swallow it with no line at all.
-            print('GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ' +
-                  read_diagnostic(repository, path, None, None, None))
-            raise
         except urllib.error.HTTPError as error:
             # No body is read from a 5xx: the response object is closed unread, so the byte count
             # is unknown rather than zero.
@@ -132,6 +136,12 @@ def _github_read(repository, path, env):
                   ' ' + read_diagnostic(repository, path, error.code, None, None))
             raise
         except RETRYABLE_TRANSPORT as error:
+            if certificate_failure(error):
+                # A certificate that does not verify will not verify on a second read: refuse at
+                # once, and name the cause the wrapped URLError would otherwise hide.
+                print('GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ' +
+                      read_diagnostic(repository, path, None, None, None))
+                raise
             if not last:
                 print('GITHUB_READ_RETRY reason=' + transport_reason(error) + ' attempt=' + str(attempt) +
                       ' ' + read_diagnostic(repository, path, None, None, None))

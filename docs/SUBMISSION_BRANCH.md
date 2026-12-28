@@ -221,7 +221,9 @@ guard refuses. A transport line also carries `class=<ExceptionName>` when the cl
 fixed vocabulary (`URLError`, `TimeoutError`, `RemoteDisconnected`, `IncompleteRead`,
 `ConnectionResetError`, and the rest of `TRANSPORT_CLASSES`). A certificate that does not verify is
 refused on the first read, since a second read cannot make it verify, and still prints
-`GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ...`. A 4xx, a redirect and an
+`GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ...`. urllib wraps the
+handshake failure in `URLError`, so the certificate error is recognised from the wrapper's
+`reason` rather than from the exception that reaches the loop. A 4xx, a redirect and an
 oversize body are answers: each is refused on the first read with no retry.
 
 The only state that is re-read is "no check failed, required checks present, some still queued or

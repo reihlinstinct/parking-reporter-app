@@ -477,6 +477,30 @@ class ReadRetryTest(unittest.TestCase):
 
     def test_a_certificate_failure_is_refused_at_once_with_a_named_cause(self):
         import ssl
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                # The shape the real opener produces: urllib wraps the handshake OSError in
+                # URLError and keeps the certificate error as .reason.
+                raise urllib.error.URLError(ssl.SSLCertVerificationError(1, 'certificate verify failed'))
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep, redirect_stdout(sink):
+            with self.assertRaises(urllib.error.URLError):
+                s.github_read(self.path, self.env)
+        # One call: a certificate that does not verify will not verify on a second read.
+        self.assertEqual(opener.calls, 1)
+        sleep.assert_not_called()
+        self.assertEqual(sink.getvalue(),
+            'GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError endpoint=/repos/' +
+            s.REPOSITORY + self.path + ' status=unknown content_type=other body_bytes=unknown\n')
+
+    def test_an_unwrapped_certificate_failure_is_refused_the_same_way(self):
+        import ssl
 
         class Opener:
             def __init__(self): self.calls = 0
@@ -489,12 +513,27 @@ class ReadRetryTest(unittest.TestCase):
              patch.object(s.time, 'sleep') as sleep, redirect_stdout(sink):
             with self.assertRaises(ssl.SSLCertVerificationError):
                 s.github_read(self.path, self.env)
-        # One call: a certificate that does not verify will not verify on a second read.
         self.assertEqual(opener.calls, 1)
         sleep.assert_not_called()
-        self.assertEqual(sink.getvalue(),
-            'GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError endpoint=/repos/' +
-            s.REPOSITORY + self.path + ' status=unknown content_type=other body_bytes=unknown\n')
+        self.assertIn('GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError', sink.getvalue())
+
+    def test_a_plain_urlerror_is_still_retried_and_named_urlerror(self):
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls < 2:
+                    raise urllib.error.URLError(ConnectionResetError('synthetic'))
+                return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+        self.assertIn('GITHUB_READ_RETRY reason=TRANSPORT class=URLError attempt=1', sink.getvalue())
 
     def test_a_redirect_refusal_prints_no_read_line(self):
         class Opener:
