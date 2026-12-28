@@ -1,0 +1,88 @@
+name: iOS bridge broker, validate only (default off)
+# The Android approved-report lane can act as the broker for an iOS filing: iOS
+# exports an approved package, this job validates it against the same pinned
+# contract the Android lane enforces, and nothing is filed.
+#
+# This workflow is validate-only on purpose. The filing half of the bridge is a
+# separate, later stage in the agreed proof order (offline package validation,
+# broker dry run, then one real filing on the owner's explicit go), so there is
+# no municipal request, no credential, no VPN and no claim here.
+'on':
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: VALIDATE_IOS_BRIDGE_PACKAGE
+        required: true
+        type: string
+      package_artifact_run:
+        description: Run id in this repository that holds the iOS package artifact
+        required: true
+        type: string
+      package_artifact_name:
+        description: Exact artifact name; the artifact must contain ios-package.zip at its root
+        required: true
+        type: string
+      package_sha256:
+        description: Exact SHA-256 of the package zip
+        required: true
+        type: string
+      trial_sha256:
+        description: Pin for the package's trial.json bytes
+        required: true
+        type: string
+      original_sha256:
+        description: Pin for the leading original photo
+        required: true
+        type: string
+      outgoing_sha256:
+        description: Pin for the leading outgoing photo
+        required: true
+        type: string
+      expires_at:
+        description: Approval expiry with timezone, at most six hours
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: live-emulator-e2e
+  cancel-in-progress: false
+jobs:
+  validate-package:
+    name: validate-package
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/submission/stable-main-')) && inputs.confirm == 'VALIDATE_IOS_BRIDGE_PACKAGE' && vars.IOS_BRIDGE_BROKER_ENABLED == 'VALIDATE_ONLY') }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch the exact iOS package artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          run-id: ${{ inputs.package_artifact_run }}
+          name: ${{ inputs.package_artifact_name }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ios-bridge
+      - name: Validate the package against its pins, offline
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_ACTOR_ID: ${{ github.actor_id }}
+          GITHUB_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          BROKER_FEATURE_FLAG: ${{ vars.IOS_BRIDGE_BROKER_ENABLED }}
+          BROKER_CONFIRM: ${{ inputs.confirm }}
+          BROKER_PACKAGE_PATH: ${{ runner.temp }}/ios-bridge/ios-package.zip
+          BROKER_PACKAGE_SHA256: ${{ inputs.package_sha256 }}
+          BROKER_TRIAL_SHA256: ${{ inputs.trial_sha256 }}
+          BROKER_ORIGINAL_SHA256: ${{ inputs.original_sha256 }}
+          BROKER_OUTGOING_SHA256: ${{ inputs.outgoing_sha256 }}
+          SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
+        run: python3 scripts/ios_bridge_broker.py
+      - name: Always remove the private package
+        if: ${{ always() }}
+        run: rm -rf "$RUNNER_TEMP/ios-bridge"

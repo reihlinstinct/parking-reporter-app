@@ -29,6 +29,7 @@ EXPECTED_JOB_COUNTS = {
     'clusterfuzzlite.yml': 1,
     'codeql.yml': 1,
     'diagnose-batch-input.yml': 1,
+    'ios-bridge-broker.yml': 1,
     'display-weekly.yml': 1,
     'emulator-rotating.yml': 2,
     'emulator-snapshot-benchmark.yml': 3,
