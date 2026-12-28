@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import time
 import urllib.request
@@ -29,9 +30,13 @@ REQUIRED_CHECKS = {'build', 'emulator', 'emulator (29)', 'emulator (30)', 'emula
                    'Scorecard regression guard'}
 
 
+class RedirectRefused(ValueError):
+    """A redirect refused before any body was read: an answer, not a transport failure."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
-        raise ValueError('redirect refused')
+        raise RedirectRefused('redirect refused')
 
 
 def execution_identity(env):
@@ -62,7 +67,7 @@ RETRYABLE_TRANSPORT = (urllib.error.URLError, TimeoutError, http.client.HTTPExce
 # The class is printed only when it is one of these: a fixed vocabulary, like the rest of the line.
 TRANSPORT_CLASSES = frozenset({'URLError', 'TimeoutError', 'HTTPException', 'RemoteDisconnected',
                                'IncompleteRead', 'ConnectionResetError', 'ConnectionAbortedError',
-                               'BrokenPipeError', 'SSLError', 'OSError'})
+                               'BrokenPipeError', 'SSLError', 'SSLCertVerificationError', 'OSError'})
 SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
 SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
 
@@ -101,8 +106,15 @@ def _github_read(repository, path, env):
         last = attempt == READ_ATTEMPTS
         try:
             status, content_type, raw = _read_once(repository, path, env)
-        except ValueError:
+        except RedirectRefused:
             # NoRedirect refuses a redirect before any body is read: that is a refusal, not a blip.
+            raise
+        except ssl.SSLCertVerificationError:
+            # A certificate that does not verify will not verify on a second read. Refuse at once,
+            # but name the cause: this class is also a ValueError, so a bare ValueError catch used
+            # to swallow it with no line at all.
+            print('GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ' +
+                  read_diagnostic(repository, path, None, None, None))
             raise
         except urllib.error.HTTPError as error:
             # No body is read from a 5xx: the response object is closed unread, so the byte count

@@ -204,11 +204,13 @@ fixed literals, or `UNEXPECTED_<ExceptionClass>` for anything else. Nothing priv
 body is printed. Check failures add counts and sanitized public check names
 (`CHECKS_FAILED failed=N pending=M names=...`, `CHECKS_PENDING pending=M names=...`).
 
-A refused GitHub read prints its own line first, from a fixed vocabulary: `endpoint=`,
+A GitHub read that fails prints its own line first, from a fixed vocabulary: `endpoint=`,
 `status=`, `content_type=` and `body_bytes=`. The endpoint is `/repos/<repository><path>`, so a
 path is sanitized rather than absent: it names the repository and the read the guard was making and
 nothing else, and anything outside the public shape prints `endpoint=other`, `status=unknown`,
-`content_type=other` or `body_bytes=unknown`.
+`content_type=other` or `body_bytes=unknown`. The two first-read refusals that print no read line of
+their own are a redirect and an oversize body; they surface only as the guard's `..._SOURCE_REFUSED`
+line.
 
 The read is attempted up to `READ_ATTEMPTS` (3) times, `READ_BACKOFF_SECONDS` apart, for a reason a
 second read can fix: a 5xx (`RETRYABLE_HTTP`: 500, 502, 503, 504), a transport failure (the
@@ -217,8 +219,10 @@ JSON at all. A retried read prints `GITHUB_READ_RETRY reason=<HTTP_<status>|TRAN
 attempt=<n> ...`; the last attempt prints `GITHUB_READ_REFUSED reason=<same token> ...` and the
 guard refuses. A transport line also carries `class=<ExceptionName>` when the class belongs to the
 fixed vocabulary (`URLError`, `TimeoutError`, `RemoteDisconnected`, `IncompleteRead`,
-`ConnectionResetError`, and the rest of `TRANSPORT_CLASSES`). A 4xx, a redirect and an oversize body
-are answers: each is refused on the first read with no retry.
+`ConnectionResetError`, and the rest of `TRANSPORT_CLASSES`). A certificate that does not verify is
+refused on the first read, since a second read cannot make it verify, and still prints
+`GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ...`. A 4xx, a redirect and an
+oversize body are answers: each is refused on the first read with no retry.
 
 The only state that is re-read is "no check failed, required checks present, some still queued or
 running". The entrypoints re-run the whole guard (main, branch, pins, expiry, checks) every 10 seconds
