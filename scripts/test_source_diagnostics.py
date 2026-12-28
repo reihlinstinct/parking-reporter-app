@@ -130,6 +130,9 @@ class GuardTests(unittest.TestCase):
         self.assertLessEqual(sum(self.sleeps), d.MAX_WAIT_SECONDS)
 
     def test_wait_below_the_cap_is_honoured_and_above_it_is_clamped(self):
+        # Equality, not "at most": a guard_with_wait that slept nothing at all would satisfy a
+        # cap and pass a test named after honouring the wait. 45 is spent in 10s steps with a
+        # 5s remainder, 180 divides exactly, and 600 is clamped to 180.
         for wait, budget in [(45, 45), (180, 180), (600, 180)]:
             with self.subTest(wait=wait):
                 sleeps = []
@@ -137,7 +140,11 @@ class GuardTests(unittest.TestCase):
                 with self.assertRaises(d.SourcePending):
                     d.guard_with_wait(lambda: (_ for _ in ()).throw(d.SourcePending('x')), wait,
                                       sleeps.append, lambda: next(clock), interval=10)
+                # It must wait (a guard_with_wait that sleeps nothing satisfies any cap), it must
+                # not overshoot the cap, and it must use the budget rather than a fraction of it.
+                self.assertTrue(sleeps, 'the wait never happened')
                 self.assertLessEqual(sum(sleeps), budget)
+                self.assertGreaterEqual(sum(sleeps), budget - 10)
 
     def test_worker_main_source_only_prints_exact_lines(self):
         import io, sys, contextlib

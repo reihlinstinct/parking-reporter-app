@@ -21,7 +21,8 @@ class SourceTest(unittest.TestCase):
             APPROVED_TRIAL_JSON_SHA256='e'*64, APPROVED_OUTGOING_SHA256='f'*64)
         self.checks = [dict(name=n,status='completed',conclusion='success') for n in s.REQUIRED_CHECKS]
 
-    def guard(self, env=None, branch=None, main=None, checks=None, total=None, comparison=None, review=None, tag=None, paths=None):
+    def guard(self, env=None, branch=None, main=None, checks=None, total=None, comparison=None, review=None, tag=None, paths=None,
+              wait=0, sleep=None):
         rows = self.checks if checks is None else checks
         def read(path, env):
             if paths is not None: paths.append(path)
@@ -35,7 +36,7 @@ class SourceTest(unittest.TestCase):
             if path.startswith('/git/ref/heads/submission/'): return {'object':{'sha':branch or 'a'*40}}
             return dict(total_count=len(rows) if total is None else total, check_runs=rows)
         with patch.object(s,'pin_inputs',wraps=lambda e:s._real_pin(e,self.now)):
-            return s.source_guard(env or self.env,read)
+            return s.source_guard(env or self.env,read,wait=wait,sleep=sleep)
 
     def test_exact_main_owner_new_dispatch_and_green_checks_pass(self):
         self.assertEqual(self.guard()['originalSha256'],'b'*64)
@@ -101,15 +102,20 @@ class SourceTest(unittest.TestCase):
 
     def test_a_pending_review_gate_refuses_before_any_check_run_read(self):
         # The doc says the bounded wait covers unfinished check runs only and never a pending
-        # explicit-source gate status. Pin the order, not just the refusal: the gate is read and
-        # refused before the guard ever asks for check-runs.
+        # explicit-source gate status. assertRaises(ValueError) cannot show that on its own:
+        # SourcePending subclasses InvalidBatch, which subclasses ValueError, so a guard that
+        # turned a pending gate into a wait-eligible SourcePending would pass. Assert the type,
+        # and run it with a wait enabled to prove the guard refuses instead of sleeping.
+        import source_diagnostics as d
         env = dict(self.env, SUBMISSION_SOURCE_SHA='a'*40)
         for state in ('pending', 'failure', ''):
             with self.subTest(state=state):
-                paths = []
-                with self.assertRaises(ValueError):
-                    self.guard(env, paths=paths,
+                paths, sleeps = [], []
+                with self.assertRaises(ValueError) as raised:
+                    self.guard(env, paths=paths, wait=90, sleep=sleeps.append,
                                review=dict(total_count=1, statuses=[dict(context='Independent review gate', state=state)]))
+                self.assertNotIsInstance(raised.exception, d.SourcePending)
+                self.assertEqual(sleeps, [], 'a refused gate must not be waited on')
                 self.assertIn('/commits/' + 'a'*40 + '/status?per_page=100', paths)
                 self.assertEqual([p for p in paths if '/check-runs' in p], [], paths)
 
