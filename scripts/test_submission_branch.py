@@ -1,5 +1,7 @@
 """Synthetic source-boundary tests. No accounts, secrets, or municipal calls."""
 import copy
+import io
+from contextlib import redirect_stdout
 from datetime import datetime, timezone, timedelta
 import unittest
 from unittest.mock import patch
@@ -244,6 +246,65 @@ class SourceTest(unittest.TestCase):
                        dict(APPROVED_TRIAL_JSON_SHA256='bad'),dict(BATCH_PRIVATE_REF='main'),
                        dict(BATCH_PRIVATE_PATH='../../private')]:
             with self.assertRaises(ValueError):self.guard(dict(self.env,**change))
+
+
+class ReadRetryTest(unittest.TestCase):
+    """One bounded retry for a body that is not JSON, with a fixed public diagnostic."""
+
+    class Response:
+        def __init__(self, body, status=200, content_type='application/json; charset=utf-8'):
+            self.status, self.headers, self.body = status, {'Content-Type': content_type}, body
+        def read(self, size): return self.body
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+
+    class Opener:
+        def __init__(self, *responses): self.responses, self.calls = list(responses), 0
+        def open(self, request, timeout=None):
+            self.calls += 1
+            return self.responses.pop(0)
+
+    env = {'GITHUB_TOKEN': 'credential-marker'}
+    path = '/commits/' + 'a' * 40 + '/check-runs?per_page=100'
+
+    def test_non_json_body_is_read_once_more_then_accepted(self):
+        opener = self.Opener(self.Response(b'{"total_count":'), self.Response(b'{"total_count":0,"check_runs":[]}'))
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep:
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+        sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
+
+    def test_persistent_non_json_body_refuses_with_endpoint_status_type_and_length(self):
+        body = b'<html>gateway</html>'
+        opener = self.Opener(self.Response(body, content_type='text/html; charset=utf-8'),
+                             self.Response(body, content_type='text/html; charset=utf-8'))
+        sink = io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            with self.assertRaises(ValueError):
+                s.github_read(self.path, self.env)
+        self.assertEqual(opener.calls, 2)
+        self.assertEqual(sink.getvalue(),
+            'GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' + s.REPOSITORY + self.path +
+            ' status=200 content_type=text/html body_bytes=' + str(len(body)) + '\n')
+        self.assertNotIn('credential-marker', sink.getvalue())
+
+    def test_a_well_formed_body_of_the_wrong_shape_is_not_retried(self):
+        opener = self.Opener(self.Response(b'[]'))
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep:
+            self.assertEqual(s.github_read(self.path, self.env), [])
+        self.assertEqual(opener.calls, 1)
+        sleep.assert_not_called()
+
+    def test_diagnostic_keeps_only_public_shapes(self):
+        self.assertEqual(s.read_diagnostic('a/b', '/x y', None, 'text/html;evil=1', 3),
+                         'reason=INVALID_JSON endpoint=other status=unknown content_type=text/html body_bytes=3')
+        self.assertEqual(s.read_diagnostic('a/b', '/x', 200, 'not a media type', 3),
+                         'reason=INVALID_JSON endpoint=/repos/a/b/x status=200 content_type=other body_bytes=3')
+        self.assertEqual(s.read_diagnostic('a/b', '/x', 999, '', -1),
+                         'reason=INVALID_JSON endpoint=/repos/a/b/x status=unknown content_type=other body_bytes=unknown')
 
 
 s._real_pin=s.pin_inputs

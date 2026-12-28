@@ -46,15 +46,46 @@ def github_read(path, env):
     return _github_read(REPOSITORY, path, env)
 
 
+# One bounded retry for a body that is not JSON at all: the API occasionally answers a
+# successful read with a truncated or gateway body. The retry repeats this single read only;
+# it never re-runs admission, and a second failure still refuses the guard.
+READ_ATTEMPTS = 2
+READ_BACKOFF_SECONDS = 2.0
+SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
+SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
+
+
+def read_diagnostic(repository, path, status, content_type, size):
+    """Fixed public vocabulary: endpoint shape, status, media type and body length only."""
+    endpoint = '/repos/' + repository + path
+    media = content_type.split(';')[0].strip().lower() if isinstance(content_type, str) else ''
+    return ('reason=INVALID_JSON endpoint=' + (endpoint if SAFE_ENDPOINT.fullmatch(endpoint) else 'other') +
+            ' status=' + (str(status) if type(status) is int and 100 <= status <= 599 else 'unknown') +
+            ' content_type=' + (media if SAFE_MEDIA_TYPE.fullmatch(media) else 'other') +
+            ' body_bytes=' + (str(size) if type(size) is int and size >= 0 else 'unknown'))
+
+
 def _github_read(repository, path, env):
     # Only fixed GitHub repository endpoints. No user-supplied host or URL.
-    request = urllib.request.Request('https://api.github.com/repos/' + repository + path,
-        headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
-                 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
-    with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-        raw = response.read(2 * 1024 * 1024 + 1)
-    need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
-    return json.loads(raw)
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        request = urllib.request.Request('https://api.github.com/repos/' + repository + path,
+            headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
+                     'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+            status = getattr(response, 'status', None)
+            headers = getattr(response, 'headers', None)
+            content_type = headers.get('Content-Type') if headers is not None else None
+            raw = response.read(2 * 1024 * 1024 + 1)
+        need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
+        try:
+            return json.loads(raw)
+        except ValueError:
+            if attempt < READ_ATTEMPTS:
+                time.sleep(READ_BACKOFF_SECONDS)
+                continue
+            print('GITHUB_READ_REFUSED ' +
+                  read_diagnostic(repository, path, status, content_type, len(raw)))
+            raise
 
 
 def pin_inputs(env, now=None):
