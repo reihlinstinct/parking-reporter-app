@@ -29,7 +29,10 @@ existing fail-closed summary contract rather than introducing a second one.
   as unscanned binary or resolved to one value. The refusals worth naming, since
   a reader would otherwise expect a binary-ish file to land in the
   unscanned-binary lane or a duplicate key to win:
-  - bytes that are not strict UTF-8, including a NUL byte;
+  - bytes that are not strict UTF-8;
+  - a raw NUL byte or other raw control character inside a string: it is valid
+    UTF-8, but the JSON parser refuses it as an invalid control character (an
+    escaped `\u0000` is accepted);
   - an object with duplicate keys;
   - `NaN`, `Infinity` and the other non-standard numeric literals;
   - a top-level value that is neither an object nor an array, or nesting deeper
