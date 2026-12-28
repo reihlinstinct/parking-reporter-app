@@ -64,7 +64,7 @@ jobs:
           run-id: ${{ inputs.package_artifact_run }}
           name: ${{ inputs.package_artifact_name }}
           github-token: ${{ github.token }}
-          path: /tmp/ios-bridge
+          path: ${{ runner.temp }}/ios-bridge
       - name: Validate the package against its pins, offline
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -75,7 +75,7 @@ jobs:
           GITHUB_ACTOR_ID: ${{ github.actor_id }}
           GITHUB_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           BROKER_CONFIRM: ${{ inputs.confirm }}
-          BROKER_PACKAGE_PATH: /tmp/ios-bridge/ios-package.zip
+          BROKER_PACKAGE_PATH: ${{ runner.temp }}/ios-bridge/ios-package.zip
           BROKER_PACKAGE_SHA256: ${{ inputs.package_sha256 }}
           BROKER_TRIAL_SHA256: ${{ inputs.trial_sha256 }}
           BROKER_ORIGINAL_SHA256: ${{ inputs.original_sha256 }}
@@ -84,4 +84,4 @@ jobs:
         run: python3 scripts/ios_bridge_broker.py
       - name: Always remove the private package
         if: ${{ always() }}
-        run: rm -rf /tmp/ios-bridge
+        run: rm -rf "$RUNNER_TEMP/ios-bridge"
