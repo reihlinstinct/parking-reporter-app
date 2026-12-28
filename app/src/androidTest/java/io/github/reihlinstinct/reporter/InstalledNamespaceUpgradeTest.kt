@@ -1,6 +1,5 @@
 package io.github.reihlinstinct.reporter
 
-import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.reihlinstinct.reporter.ledger.ReportDatabase
 import kotlinx.coroutines.runBlocking
@@ -14,8 +13,12 @@ class InstalledNamespaceUpgradeTest {
         assumeTrue(InstrumentationRegistry.getArguments().getString("namespaceUpgrade") == "1")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertEquals("il.sidewalks.reporter", context.packageName)
-        val db = Room.databaseBuilder(context, ReportDatabase::class.java, "report-ledger.db").build()
+        // Open through the production opener, which registers MIGRATION_1_2 and MIGRATION_2_3:
+        // the old install leaves a version-1 database and the app ships version 3, so a bare
+        // builder here would refuse to open instead of proving the upgrade path.
+        val db = ReportDatabase.open(context, "report-ledger.db")
         try {
+            assertEquals("Upgrade lands on the current schema version", 3, db.openHelper.readableDatabase.version)
             val row = db.reports().find("namespace-upgrade-synthetic")
             assertNotNull("Old Room row survives adb install -r", row)
             assertEquals(7L, row!!.revision)
