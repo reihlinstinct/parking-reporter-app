@@ -1,5 +1,6 @@
 """One approved submission from an ephemeral exact-green-source branch, never a batch."""
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
@@ -46,15 +47,30 @@ def github_read(path, env):
     return _github_read(REPOSITORY, path, env)
 
 
-# One bounded retry for a body that is not JSON at all: the API occasionally answers a
-# successful read with a truncated or gateway body. The retry repeats this single read only;
-# it never re-runs admission, and a second failure still refuses the guard.
+# A bounded retry for a read that failed for a reason a second read can fix: a 5xx from the API
+# or a gateway, a transport failure (including one raised mid-body, after the headers arrived),
+# and a body that is not JSON at all. The retry repeats this single read only; it never re-runs
+# admission, and the last attempt still refuses the guard.
 READ_ATTEMPTS = 3
 READ_BACKOFF_SECONDS = 2.0
 # A 5xx is the API or a gateway failing transiently. A 4xx is an answer: never retried.
 RETRYABLE_HTTP = frozenset({500, 502, 503, 504})
+# Transport failures worth a second read: the connection never opened, or it dropped while the
+# body was being read. A mid-body drop raises http.client.HTTPException (RemoteDisconnected,
+# IncompleteRead) or an OSError (ConnectionResetError and friends), not URLError.
+RETRYABLE_TRANSPORT = (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError)
+# The class is printed only when it is one of these: a fixed vocabulary, like the rest of the line.
+TRANSPORT_CLASSES = frozenset({'URLError', 'TimeoutError', 'HTTPException', 'RemoteDisconnected',
+                               'IncompleteRead', 'ConnectionResetError', 'ConnectionAbortedError',
+                               'BrokenPipeError', 'SSLError', 'OSError'})
 SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
 SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
+
+
+def transport_reason(error):
+    """`TRANSPORT`, plus the exception class when it is part of the fixed vocabulary."""
+    name = type(error).__name__
+    return 'TRANSPORT' + (' class=' + name if name in TRANSPORT_CLASSES else '')
 
 
 def read_diagnostic(repository, path, status, content_type, size):
@@ -89,23 +105,28 @@ def _github_read(repository, path, env):
             # NoRedirect refuses a redirect before any body is read: that is a refusal, not a blip.
             raise
         except urllib.error.HTTPError as error:
+            # No body is read from a 5xx: the response object is closed unread, so the byte count
+            # is unknown rather than zero.
+            closer = getattr(error, 'close', None)
+            if closer is not None:
+                closer()
             if error.code in RETRYABLE_HTTP and not last:
                 print('GITHUB_READ_RETRY reason=HTTP_' + str(error.code) + ' attempt=' + str(attempt) +
-                      ' ' + read_diagnostic(repository, path, error.code, None, 0))
+                      ' ' + read_diagnostic(repository, path, error.code, None, None))
                 time.sleep(READ_BACKOFF_SECONDS)
                 continue
             print('GITHUB_READ_REFUSED reason=HTTP_' +
                   (str(error.code) if type(error.code) is int and 100 <= error.code <= 599 else 'UNKNOWN') +
-                  ' ' + read_diagnostic(repository, path, error.code, None, 0))
+                  ' ' + read_diagnostic(repository, path, error.code, None, None))
             raise
-        except (urllib.error.URLError, TimeoutError):
+        except RETRYABLE_TRANSPORT as error:
             if not last:
-                print('GITHUB_READ_RETRY reason=TRANSPORT attempt=' + str(attempt) +
-                      ' ' + read_diagnostic(repository, path, None, None, 0))
+                print('GITHUB_READ_RETRY reason=' + transport_reason(error) + ' attempt=' + str(attempt) +
+                      ' ' + read_diagnostic(repository, path, None, None, None))
                 time.sleep(READ_BACKOFF_SECONDS)
                 continue
-            print('GITHUB_READ_REFUSED reason=TRANSPORT ' +
-                  read_diagnostic(repository, path, None, None, 0))
+            print('GITHUB_READ_REFUSED reason=' + transport_reason(error) + ' ' +
+                  read_diagnostic(repository, path, None, None, None))
             raise
         # An oversize body is refused on the first read: a retry cannot make it smaller.
         need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
