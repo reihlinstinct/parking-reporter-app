@@ -25,6 +25,17 @@ existing fail-closed summary contract rather than introducing a second one.
   strict JSON lane (up to 4 MiB each, maximum nesting depth 64). The scanner
   checks both raw text and decoded keys and strings. Valid JSON contributes to
   the text-file count. Malformed JSON fails the scan with exit 2.
+- Inside that lane a `.json` file is refused, with exit 2, rather than counted
+  as unscanned binary or resolved to one value. The refusals worth naming, since
+  a reader would otherwise expect a binary-ish file to land in the
+  unscanned-binary lane or a duplicate key to win:
+  - bytes that are not strict UTF-8, including a NUL byte;
+  - an object with duplicate keys;
+  - `NaN`, `Infinity` and the other non-standard numeric literals;
+  - a top-level value that is neither an object nor an array, or nesting deeper
+    than 64.
+  These apply only to `.json` paths. A non-JSON file with a NUL byte or invalid
+  UTF-8 still counts as unscanned binary, as described above.
 - The overall limits are 20,000 tracked paths and 32 MiB of input. Exceeding a
   limit fails the scan; it does not silently skip the excess.
 
