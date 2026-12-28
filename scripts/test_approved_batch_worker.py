@@ -51,8 +51,12 @@ class SourceTest(unittest.TestCase):
                     if invalid:
                         replies = replies + [response] * (submission_branch.READ_ATTEMPTS - 1)
                     opener = Mock()
+                    # A real response carries a status and a header map; without them the
+                    # read diagnostic could only ever print unknown/other.
                     opener.open.return_value.__enter__ = Mock(side_effect=[
-                        Mock(read=Mock(return_value=raw)) for raw in replies])
+                        Mock(read=Mock(return_value=raw), status=200,
+                             headers={'Content-Type': 'text/html; charset=utf-8'})
+                        for raw in replies])
                     opener.open.return_value.__exit__ = Mock(return_value=False)
                     sink = io.StringIO()
                     routes, sleep = Mock(), Mock()
@@ -68,11 +72,15 @@ class SourceTest(unittest.TestCase):
                     sleep.assert_not_called()
                     refusal = f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n'
                     if invalid:
+                        where = (' status=200 content_type=text/html body_bytes=' + str(len(response)) + '\n')
                         self.assertTrue(sink.getvalue().startswith(
-                            'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1 endpoint=/repos/' + w.REPOSITORY + '/'),
-                            sink.getvalue())
-                        self.assertIn('GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' + w.REPOSITORY + '/',
-                                      sink.getvalue())
+                            'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1 endpoint=/repos/' + w.REPOSITORY +
+                            '/'), sink.getvalue())
+                        self.assertIn('GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' +
+                                      w.REPOSITORY + '/', sink.getvalue())
+                        self.assertIn(where, sink.getvalue())
+                        self.assertNotIn('content_type=other', sink.getvalue())
+                        self.assertNotIn('status=unknown', sink.getvalue())
                         self.assertTrue(sink.getvalue().endswith(refusal), sink.getvalue())
                         self.assertNotIn('credential-marker', sink.getvalue())
                     else:

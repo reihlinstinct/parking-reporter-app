@@ -331,7 +331,7 @@ class ReadRetryTest(unittest.TestCase):
         sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
         self.assertEqual(sink.getvalue(),
             'GITHUB_READ_RETRY reason=HTTP_503 attempt=1 endpoint=/repos/' + s.REPOSITORY + self.path +
-            ' status=503 content_type=other body_bytes=0\n')
+            ' status=503 content_type=other body_bytes=unknown\n')
 
     def test_a_5xx_that_never_recovers_stops_after_the_last_attempt(self):
         import urllib.error
@@ -352,7 +352,7 @@ class ReadRetryTest(unittest.TestCase):
         self.assertEqual(sink.getvalue().count('GITHUB_READ_RETRY reason=HTTP_502'), s.READ_ATTEMPTS - 1)
         self.assertTrue(sink.getvalue().endswith(
             'GITHUB_READ_REFUSED reason=HTTP_502 endpoint=/repos/' + s.REPOSITORY + self.path +
-            ' status=502 content_type=other body_bytes=0\n'))
+            ' status=502 content_type=other body_bytes=unknown\n'))
 
     def test_a_4xx_is_an_answer_and_is_never_retried(self):
         import urllib.error
@@ -385,10 +385,91 @@ class ReadRetryTest(unittest.TestCase):
                 return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
 
         opener = Opener()
+        sink = io.StringIO()
         with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
-             patch.object(s.time, 'sleep'):
+             patch.object(s.time, 'sleep') as sleep, redirect_stdout(sink):
             self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
         self.assertEqual(opener.calls, 2)
+        sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
+        self.assertEqual(sink.getvalue(),
+            'GITHUB_READ_RETRY reason=TRANSPORT class=URLError attempt=1 endpoint=/repos/' +
+            s.REPOSITORY + self.path +
+            ' status=unknown content_type=other body_bytes=unknown\n')
+
+    def test_a_transport_failure_that_never_recovers_refuses_and_names_the_class(self):
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                raise urllib.error.URLError('synthetic')
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            with self.assertRaises(urllib.error.URLError):
+                s.github_read(self.path, self.env)
+        self.assertEqual(opener.calls, s.READ_ATTEMPTS)
+        self.assertEqual(sink.getvalue().count('GITHUB_READ_RETRY reason=TRANSPORT class=URLError'),
+                         s.READ_ATTEMPTS - 1)
+        self.assertTrue(sink.getvalue().endswith(
+            'GITHUB_READ_REFUSED reason=TRANSPORT class=URLError endpoint=/repos/' + s.REPOSITORY +
+            self.path + ' status=unknown content_type=other body_bytes=unknown\n'))
+
+    def test_a_timeout_is_retried_like_any_other_transport_failure(self):
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls < 2:
+                    raise TimeoutError('synthetic')
+                return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+        self.assertIn('GITHUB_READ_RETRY reason=TRANSPORT class=TimeoutError attempt=1', sink.getvalue())
+
+    def test_a_drop_while_the_body_is_read_is_retried(self):
+        import http.client
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls < 2:
+                    raise http.client.RemoteDisconnected('synthetic')
+                return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+        self.assertIn('GITHUB_READ_RETRY reason=TRANSPORT class=RemoteDisconnected attempt=1',
+                      sink.getvalue())
+
+    def test_every_retryable_status_is_retried(self):
+        import urllib.error
+
+        for status in sorted(s.RETRYABLE_HTTP):
+            with self.subTest(status=status):
+                class Opener:
+                    def __init__(self): self.calls = 0
+                    def open(self, request, timeout=None):
+                        self.calls += 1
+                        if self.calls < 2:
+                            raise urllib.error.HTTPError(request.full_url, status, 'synthetic', None, None)
+                        return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
+                opener = Opener()
+                with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+                     patch.object(s.time, 'sleep'):
+                    self.assertEqual(s.github_read(self.path, self.env),
+                                     dict(total_count=0, check_runs=[]))
+                self.assertEqual(opener.calls, 2)
 
     def test_an_oversize_body_is_refused_without_a_retry(self):
         opener = self.Opener(self.Response(b'x' * (2 * 1024 * 1024 + 1)))
