@@ -52,6 +52,13 @@ class SourceNamespaceTest(unittest.TestCase):
         self.assertIn('ReportDatabase.open(context)', shell)
         self.assertNotIn('ReportDatabase.open(context,', shell)
 
+    def test_the_namespace_suite_stays_wired_into_ci(self):
+        # This module sat unwired for weeks, so its assertions rotted against moved code and nothing
+        # went red. Keep the step that runs it honest: if the module name or the command disappears
+        # from the workflow, fail here rather than going quiet again.
+        workflow = (ROOT / '.github/workflows/repository-checks.yml').read_text()
+        self.assertIn("python3 -m unittest discover -s tests -p 'test_source_namespace.py'", workflow)
+
     def test_external_uri_runner_and_run_as_literals_do_not_follow_source_names(self):
         import re
         manifest = ET.parse(ROOT / 'app/src/androidTest/AndroidManifest.xml')
