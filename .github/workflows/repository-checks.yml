@@ -33,6 +33,8 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_address_shards.py' -v
           python3 -m unittest discover -s tests -p 'test_address_online_contract.py' -v
+      - name: Check the installed identity survives the source namespace rename
+        run: python3 -m unittest discover -s tests -p 'test_source_namespace.py' -v
       - name: Check repository foundation
         run: python3 scripts/check_repository.py
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
