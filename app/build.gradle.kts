@@ -145,11 +145,13 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.5")
     kspAndroidTest("androidx.room:room-compiler:2.8.5")
     androidTestImplementation("androidx.room:room-testing:2.8.5")
-    // MigrationTestHelper parses the exported schema JSON through kotlinx.serialization, and the
-    // serializers it ships call GeneratedSerializer.typeParametersSerializers(). An older
-    // kotlinx-serialization runtime on the androidTest classpath does not declare that method, and
-    // the v1 upgrade test dies with AbstractMethodError on API 30. Pin the runtime above that floor.
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.9.0")
+    // room-testing's MigrationTestHelper parses the exported schema JSON with kotlinx.serialization,
+    // and the serializers it ships call GeneratedSerializer.typeParametersSerializers(). The
+    // serialization runtime compose and savedstate pull in is 1.7.3, which does not declare that
+    // method, so the v1 upgrade test dies with AbstractMethodError on API 30. Raise the core runtime
+    // the app already carries to the floor room-testing needs, and match the test-only json module to
+    // it. Adding json here rather than to the app keeps it out of the APK.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.9.0")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.biometric:biometric:1.1.0")
