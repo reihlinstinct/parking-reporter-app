@@ -49,7 +49,7 @@ class SourceTest(unittest.TestCase):
                     # a well-formed body of the wrong shape is refused on the first read.
                     invalid = response in (b'<html>body-marker</html>', b'\xffbody-marker')
                     if invalid:
-                        replies = replies + [response]
+                        replies = replies + [response] * (submission_branch.READ_ATTEMPTS - 1)
                     opener = Mock()
                     opener.open.return_value.__enter__ = Mock(side_effect=[
                         Mock(read=Mock(return_value=raw)) for raw in replies])
@@ -69,8 +69,10 @@ class SourceTest(unittest.TestCase):
                     refusal = f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n'
                     if invalid:
                         self.assertTrue(sink.getvalue().startswith(
-                            'GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' + w.REPOSITORY + '/'),
+                            'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1 endpoint=/repos/' + w.REPOSITORY + '/'),
                             sink.getvalue())
+                        self.assertIn('GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' + w.REPOSITORY + '/',
+                                      sink.getvalue())
                         self.assertTrue(sink.getvalue().endswith(refusal), sink.getvalue())
                         self.assertNotIn('credential-marker', sink.getvalue())
                     else:

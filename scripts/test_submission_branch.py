@@ -277,17 +277,21 @@ class ReadRetryTest(unittest.TestCase):
 
     def test_persistent_non_json_body_refuses_with_endpoint_status_type_and_length(self):
         body = b'<html>gateway</html>'
-        opener = self.Opener(self.Response(body, content_type='text/html; charset=utf-8'),
-                             self.Response(body, content_type='text/html; charset=utf-8'))
+        opener = self.Opener(*[self.Response(body, content_type='text/html; charset=utf-8')
+                               for _ in range(s.READ_ATTEMPTS)])
         sink = io.StringIO()
         with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
              patch.object(s.time, 'sleep'), redirect_stdout(sink):
             with self.assertRaises(ValueError):
                 s.github_read(self.path, self.env)
-        self.assertEqual(opener.calls, 2)
-        self.assertEqual(sink.getvalue(),
-            'GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' + s.REPOSITORY + self.path +
-            ' status=200 content_type=text/html body_bytes=' + str(len(body)) + '\n')
+        self.assertEqual(opener.calls, s.READ_ATTEMPTS)
+        where = (' endpoint=/repos/' + s.REPOSITORY + self.path +
+                 ' status=200 content_type=text/html body_bytes=' + str(len(body)) + '\n')
+        self.assertEqual(
+            sink.getvalue(),
+            ''.join('GITHUB_READ_RETRY reason=INVALID_JSON attempt=' + str(attempt) + where
+                    for attempt in range(1, s.READ_ATTEMPTS)) +
+            'GITHUB_READ_REFUSED reason=INVALID_JSON' + where)
         self.assertNotIn('credential-marker', sink.getvalue())
 
     def test_a_well_formed_body_of_the_wrong_shape_is_not_retried(self):
@@ -298,13 +302,110 @@ class ReadRetryTest(unittest.TestCase):
         self.assertEqual(opener.calls, 1)
         sleep.assert_not_called()
 
+    def test_a_5xx_is_retried_and_then_succeeds(self):
+        import urllib.error
+
+        class Flaky:
+            def __init__(self, status, body):
+                self.status, self.body = status, body
+                self.headers = {'Content-Type': 'application/json'}
+            def read(self, size): return self.body
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+
+        class Opener:
+            def __init__(self):
+                self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls == 1:
+                    raise urllib.error.HTTPError(request.full_url, 503, 'synthetic', None, None)
+                return Flaky(200, b'{"total_count":0,"check_runs":[]}')
+
+        opener = Opener()
+        sink = io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep, redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+        sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
+        self.assertEqual(sink.getvalue(),
+            'GITHUB_READ_RETRY reason=HTTP_503 attempt=1 endpoint=/repos/' + s.REPOSITORY + self.path +
+            ' status=503 content_type=other body_bytes=0\n')
+
+    def test_a_5xx_that_never_recovers_stops_after_the_last_attempt(self):
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                raise urllib.error.HTTPError(request.full_url, 502, 'synthetic', None, None)
+
+        opener = Opener()
+        sink = io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            with self.assertRaises(urllib.error.HTTPError):
+                s.github_read(self.path, self.env)
+        self.assertEqual(opener.calls, s.READ_ATTEMPTS)
+        self.assertEqual(sink.getvalue().count('GITHUB_READ_RETRY reason=HTTP_502'), s.READ_ATTEMPTS - 1)
+        self.assertTrue(sink.getvalue().endswith(
+            'GITHUB_READ_REFUSED reason=HTTP_502 endpoint=/repos/' + s.REPOSITORY + self.path +
+            ' status=502 content_type=other body_bytes=0\n'))
+
+    def test_a_4xx_is_an_answer_and_is_never_retried(self):
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                raise urllib.error.HTTPError(request.full_url, 404, 'synthetic', None, None)
+
+        opener = Opener()
+        sink = io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep, redirect_stdout(sink):
+            with self.assertRaises(urllib.error.HTTPError):
+                s.github_read(self.path, self.env)
+        self.assertEqual(opener.calls, 1)
+        sleep.assert_not_called()
+        self.assertIn('GITHUB_READ_REFUSED reason=HTTP_404', sink.getvalue())
+
+    def test_a_transport_failure_is_retried(self):
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls < 2:
+                    raise urllib.error.URLError('synthetic')
+                return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
+
+        opener = Opener()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+
+    def test_an_oversize_body_is_refused_without_a_retry(self):
+        opener = self.Opener(self.Response(b'x' * (2 * 1024 * 1024 + 1)))
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep:
+            with self.assertRaises(ValueError):
+                s.github_read(self.path, self.env)
+        self.assertEqual(opener.calls, 1)
+        sleep.assert_not_called()
+
     def test_diagnostic_keeps_only_public_shapes(self):
         self.assertEqual(s.read_diagnostic('a/b', '/x y', None, 'text/html;evil=1', 3),
-                         'reason=INVALID_JSON endpoint=other status=unknown content_type=text/html body_bytes=3')
+                         'endpoint=other status=unknown content_type=text/html body_bytes=3')
         self.assertEqual(s.read_diagnostic('a/b', '/x', 200, 'not a media type', 3),
-                         'reason=INVALID_JSON endpoint=/repos/a/b/x status=200 content_type=other body_bytes=3')
+                         'endpoint=/repos/a/b/x status=200 content_type=other body_bytes=3')
         self.assertEqual(s.read_diagnostic('a/b', '/x', 999, '', -1),
-                         'reason=INVALID_JSON endpoint=/repos/a/b/x status=unknown content_type=other body_bytes=unknown')
+                         'endpoint=/repos/a/b/x status=unknown content_type=other body_bytes=unknown')
 
 
 s._real_pin=s.pin_inputs
