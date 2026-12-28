@@ -7,6 +7,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 import approved_batch_worker as w
+import submission_branch
 
 
 class SourceTest(unittest.TestCase):
@@ -44,6 +45,11 @@ class SourceTest(unittest.TestCase):
             for response in (b'<html>body-marker</html>', b'\xffbody-marker', b'[]', b'null'):
                 with self.subTest(step=label, response=response):
                     replies = [json.dumps(x).encode() for x in before] + [response]
+                    # A body that is not JSON at all is read once more before the guard refuses;
+                    # a well-formed body of the wrong shape is refused on the first read.
+                    invalid = response in (b'<html>body-marker</html>', b'\xffbody-marker')
+                    if invalid:
+                        replies = replies + [response]
                     opener = Mock()
                     opener.open.return_value.__enter__ = Mock(side_effect=[
                         Mock(read=Mock(return_value=raw)) for raw in replies])
@@ -53,14 +59,22 @@ class SourceTest(unittest.TestCase):
                     original = w.pin_inputs
                     with (patch.object(w, 'pin_inputs', side_effect=lambda e: original(e, self.now)),
                           patch('urllib.request.build_opener', return_value=opener),
+                          patch.object(submission_branch, 'READ_BACKOFF_SECONDS', 0),
                           redirect_stdout(sink), self.assertRaises(ValueError) as raised):
                         w.admission_guard(lambda: w.source_guard(
                             dict(self.env, GITHUB_TOKEN='credential-marker'), wait=10, sleep=sleep), routes)
                     self.assertEqual(opener.open.call_count, len(replies))
                     routes.assert_not_called()
                     sleep.assert_not_called()
-                    self.assertEqual(sink.getvalue(),
-                                     f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n')
+                    refusal = f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n'
+                    if invalid:
+                        self.assertTrue(sink.getvalue().startswith(
+                            'GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' + w.REPOSITORY + '/'),
+                            sink.getvalue())
+                        self.assertTrue(sink.getvalue().endswith(refusal), sink.getvalue())
+                        self.assertNotIn('credential-marker', sink.getvalue())
+                    else:
+                        self.assertEqual(sink.getvalue(), refusal)
                     self.assertEqual(w.safe_batch_failure('ADMISSION_SOURCE', raised.exception),
                                      'APPROVED_BATCH_FAILURE phase=ADMISSION_SOURCE reason=INVALID_JSON')
                     self.assertIsNone(raised.exception.__cause__)
