@@ -49,8 +49,10 @@ def github_read(path, env):
 # One bounded retry for a body that is not JSON at all: the API occasionally answers a
 # successful read with a truncated or gateway body. The retry repeats this single read only;
 # it never re-runs admission, and a second failure still refuses the guard.
-READ_ATTEMPTS = 2
+READ_ATTEMPTS = 3
 READ_BACKOFF_SECONDS = 2.0
+# A 5xx is the API or a gateway failing transiently. A 4xx is an answer: never retried.
+RETRYABLE_HTTP = frozenset({500, 502, 503, 504})
 SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
 SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
 
@@ -59,31 +61,63 @@ def read_diagnostic(repository, path, status, content_type, size):
     """Fixed public vocabulary: endpoint shape, status, media type and body length only."""
     endpoint = '/repos/' + repository + path
     media = content_type.split(';')[0].strip().lower() if isinstance(content_type, str) else ''
-    return ('reason=INVALID_JSON endpoint=' + (endpoint if SAFE_ENDPOINT.fullmatch(endpoint) else 'other') +
+    return ('endpoint=' + (endpoint if SAFE_ENDPOINT.fullmatch(endpoint) else 'other') +
             ' status=' + (str(status) if type(status) is int and 100 <= status <= 599 else 'unknown') +
             ' content_type=' + (media if SAFE_MEDIA_TYPE.fullmatch(media) else 'other') +
             ' body_bytes=' + (str(size) if type(size) is int and size >= 0 else 'unknown'))
 
 
+def _read_once(repository, path, env):
+    request = urllib.request.Request('https://api.github.com/repos/' + repository + path,
+        headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
+                 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
+    with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+        status = getattr(response, 'status', None)
+        headers = getattr(response, 'headers', None)
+        content_type = headers.get('Content-Type') if headers is not None else None
+        raw = response.read(2 * 1024 * 1024 + 1)
+    return status, content_type, raw
+
+
 def _github_read(repository, path, env):
     # Only fixed GitHub repository endpoints. No user-supplied host or URL.
     for attempt in range(1, READ_ATTEMPTS + 1):
-        request = urllib.request.Request('https://api.github.com/repos/' + repository + path,
-            headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
-                     'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
-            status = getattr(response, 'status', None)
-            headers = getattr(response, 'headers', None)
-            content_type = headers.get('Content-Type') if headers is not None else None
-            raw = response.read(2 * 1024 * 1024 + 1)
+        last = attempt == READ_ATTEMPTS
+        try:
+            status, content_type, raw = _read_once(repository, path, env)
+        except ValueError:
+            # NoRedirect refuses a redirect before any body is read: that is a refusal, not a blip.
+            raise
+        except urllib.error.HTTPError as error:
+            if error.code in RETRYABLE_HTTP and not last:
+                print('GITHUB_READ_RETRY reason=HTTP_' + str(error.code) + ' attempt=' + str(attempt) +
+                      ' ' + read_diagnostic(repository, path, error.code, None, 0))
+                time.sleep(READ_BACKOFF_SECONDS)
+                continue
+            print('GITHUB_READ_REFUSED reason=HTTP_' +
+                  (str(error.code) if type(error.code) is int and 100 <= error.code <= 599 else 'UNKNOWN') +
+                  ' ' + read_diagnostic(repository, path, error.code, None, 0))
+            raise
+        except (urllib.error.URLError, TimeoutError):
+            if not last:
+                print('GITHUB_READ_RETRY reason=TRANSPORT attempt=' + str(attempt) +
+                      ' ' + read_diagnostic(repository, path, None, None, 0))
+                time.sleep(READ_BACKOFF_SECONDS)
+                continue
+            print('GITHUB_READ_REFUSED reason=TRANSPORT ' +
+                  read_diagnostic(repository, path, None, None, 0))
+            raise
+        # An oversize body is refused on the first read: a retry cannot make it smaller.
         need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
         try:
             return json.loads(raw)
         except ValueError:
-            if attempt < READ_ATTEMPTS:
+            if not last:
+                print('GITHUB_READ_RETRY reason=INVALID_JSON attempt=' + str(attempt) +
+                      ' ' + read_diagnostic(repository, path, status, content_type, len(raw)))
                 time.sleep(READ_BACKOFF_SECONDS)
                 continue
-            print('GITHUB_READ_REFUSED ' +
+            print('GITHUB_READ_REFUSED reason=INVALID_JSON ' +
                   read_diagnostic(repository, path, status, content_type, len(raw)))
             raise
 
