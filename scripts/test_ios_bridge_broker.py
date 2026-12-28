@@ -28,6 +28,7 @@ def base_env(path, pins, package_sha256, **overrides):
         'GITHUB_REF': 'refs/heads/main',
         'GITHUB_ACTOR_ID': b.OWNER_ID,
         'GITHUB_TRIGGERING_ACTOR': 'reihlinstinct',
+        'BROKER_FEATURE_FLAG': 'VALIDATE_ONLY',
         'BROKER_CONFIRM': b.VALIDATE_CONFIRM,
         'BROKER_PACKAGE_PATH': str(path),
         'BROKER_PACKAGE_SHA256': package_sha256,
@@ -60,7 +61,9 @@ class BrokerTests(unittest.TestCase):
         path, pins, sha = self.package(count=3)
         messages = []
         self.assertEqual(0, b.main(base_env(path, pins, sha), emit=messages.append))
-        self.assertEqual(['BROKER_VALIDATE_ONLY_OK_CASES_1_PHOTOS_3_NO_MUNICIPAL_REQUEST'], messages)
+        self.assertEqual(
+            ['BROKER_VALIDATE_ONLY_OK_CASES_1_PHOTOS_3_ORIGINALS_3_SUBJECT_7654321_NO_MUNICIPAL_REQUEST'],
+            messages)
 
     def test_gates_refuse_before_the_package_is_opened(self):
         path, pins, sha = self.package()
@@ -74,6 +77,8 @@ class BrokerTests(unittest.TestCase):
                 dict(GITHUB_EVENT_NAME='push'),
                 dict(BROKER_CONFIRM='SOMETHING_ELSE'),
                 dict(GITHUB_REPOSITORY_ID='999'),
+                dict(BROKER_FEATURE_FLAG=''),
+                dict(BROKER_FEATURE_FLAG='ENABLED'),
             ],
             'EXPIRY': [
                 dict(SUBMISSION_EXPIRES_AT=(datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()),

@@ -19,7 +19,7 @@ name: iOS bridge broker, validate only (default off)
         required: true
         type: string
       package_artifact_name:
-        description: Exact artifact name holding the iOS package zip
+        description: Exact artifact name; the artifact must contain ios-package.zip at its root
         required: true
         type: string
       package_sha256:
@@ -59,7 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch the exact iOS package artifact
-        uses: actions/download-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           run-id: ${{ inputs.package_artifact_run }}
           name: ${{ inputs.package_artifact_name }}
@@ -74,6 +74,7 @@ jobs:
           GITHUB_REF: ${{ github.ref }}
           GITHUB_ACTOR_ID: ${{ github.actor_id }}
           GITHUB_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          BROKER_FEATURE_FLAG: ${{ vars.IOS_BRIDGE_BROKER_ENABLED }}
           BROKER_CONFIRM: ${{ inputs.confirm }}
           BROKER_PACKAGE_PATH: ${{ runner.temp }}/ios-bridge/ios-package.zip
           BROKER_PACKAGE_SHA256: ${{ inputs.package_sha256 }}

@@ -6,7 +6,11 @@ Android lane already enforces (`approved_report.validate_package`), and only a
 separately enabled dispatch files it.
 
 This module implements the first half only: the dispatch gates and the offline
-package validation. It makes no municipal request, reads no credential and
+package validation. The package arrives as an artifact of a run in this
+repository, and the artifact must contain `ios-package.zip` at its root: the
+download step extracts the artifact into a directory and BROKER_PACKAGE_PATH
+names that file, so an artifact that is the zip itself would land as a
+directory member rather than the expected path. It makes no municipal request, reads no credential and
 writes no claim. The filing half is deliberately absent until the staged proof
 order reaches it (offline package validation, broker dry run, one real filing
 with the owner's explicit go).
@@ -61,6 +65,11 @@ def pin_inputs(env, now=None):
         refuse('GATES', 'broker dispatch on an approved filing ref required')
     if not (env.get('GITHUB_ACTOR_ID') == OWNER_ID and env.get('GITHUB_TRIGGERING_ACTOR') == 'reihlinstinct'):
         refuse('GATES', 'broker actor refused')
+    # Enforced here as well as in the job condition: the script is the last
+    # thing between a dispatch and the package, so it does not rely on the
+    # workflow for the feature flag.
+    if env.get('BROKER_FEATURE_FLAG') != 'VALIDATE_ONLY':
+        refuse('GATES', 'broker feature flag refused')
     confirm = env.get('BROKER_CONFIRM')
     if confirm not in {VALIDATE_CONFIRM, FILE_CONFIRM}:
         refuse('GATES', 'broker approval refused')
@@ -101,6 +110,9 @@ def validate_package(path, pins, expected_sha256):
         refuse('PACKAGE_SIZE', 'package size refused')
     if digest(path) != expected_sha256:
         refuse('PACKAGE_DIGEST', 'package digest mismatch')
+    # The digest above is computed by path and the contract re-opens the same
+    # path by name. Inside the per-job runner temp directory only this job
+    # writes there; a path outside it would need a descriptor-based read.
     try:
         manifest, outgoing = a.validate_package(path, pins)
     except Exception:
@@ -122,7 +134,8 @@ def main(env=None, emit=print):
     except Exception:
         emit('BROKER_REFUSED_INTERNAL_NO_MUNICIPAL_REQUEST')
         return 1
-    emit('BROKER_VALIDATE_ONLY_OK_CASES_{cases}_PHOTOS_{photos}_NO_MUNICIPAL_REQUEST'.format(**summary))
+    emit('BROKER_VALIDATE_ONLY_OK_CASES_{cases}_PHOTOS_{photos}_ORIGINALS_{originals}'
+         '_SUBJECT_{subject}_NO_MUNICIPAL_REQUEST'.format(**summary))
     return 0
 
 
