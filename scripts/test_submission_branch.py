@@ -99,6 +99,33 @@ class SourceTest(unittest.TestCase):
                        dict(total_count=1,statuses=[dict(context='another check',state='success')])]:
             with self.assertRaises(ValueError):self.guard(env,review=review)
 
+    def test_a_pending_review_gate_refuses_before_any_check_run_read(self):
+        # The doc says the bounded wait covers unfinished check runs only and never a pending
+        # explicit-source gate status. Pin the order, not just the refusal: the gate is read and
+        # refused before the guard ever asks for check-runs.
+        env = dict(self.env, SUBMISSION_SOURCE_SHA='a'*40)
+        for state in ('pending', 'failure', ''):
+            with self.subTest(state=state):
+                paths = []
+                with self.assertRaises(ValueError):
+                    self.guard(env, paths=paths,
+                               review=dict(total_count=1, statuses=[dict(context='Independent review gate', state=state)]))
+                self.assertIn('/commits/' + 'a'*40 + '/status?per_page=100', paths)
+                self.assertEqual([p for p in paths if '/check-runs' in p], [], paths)
+
+    def test_the_wait_scope_sentence_in_the_docs_matches_the_guard(self):
+        # #1159: the doc sentence and the guard must not drift apart again unnoticed.
+        from pathlib import Path as _Path
+        doc = _Path(__file__).resolve().parent.parent.joinpath('docs/SUBMISSION_BRANCH.md').read_text()
+        self.assertIn('SOURCE_PENDING_WAIT_SECONDS', doc)
+        self.assertIn('default 90', doc)
+        self.assertIn('MAX_WAIT_SECONDS` = 180', doc)
+        self.assertIn('only to unfinished check runs', doc)
+        self.assertIn('Independent review gate', doc)
+        # And the constant the sentence names is the one the guard uses.
+        import source_diagnostics as d
+        self.assertEqual(d.MAX_WAIT_SECONDS, 180)
+
     def test_combined_status_inventory_uses_full_explicit_page(self):
         paths=[]
         rows=[dict(context='other-'+str(i),state='failure') for i in range(40)]

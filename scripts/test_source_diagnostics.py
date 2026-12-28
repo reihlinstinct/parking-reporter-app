@@ -129,6 +129,16 @@ class GuardTests(unittest.TestCase):
                               lambda: next(clock), interval=10)
         self.assertLessEqual(sum(self.sleeps), d.MAX_WAIT_SECONDS)
 
+    def test_wait_below_the_cap_is_honoured_and_above_it_is_clamped(self):
+        for wait, budget in [(45, 45), (180, 180), (600, 180)]:
+            with self.subTest(wait=wait):
+                sleeps = []
+                clock = iter(range(0, 10000, 10))
+                with self.assertRaises(d.SourcePending):
+                    d.guard_with_wait(lambda: (_ for _ in ()).throw(d.SourcePending('x')), wait,
+                                      sleeps.append, lambda: next(clock), interval=10)
+                self.assertLessEqual(sum(sleeps), budget)
+
     def test_worker_main_source_only_prints_exact_lines(self):
         import io, sys, contextlib
         cases = [(None, 0, 'APPROVED_BATCH_SOURCE_VERIFIED\n'),
