@@ -17,6 +17,21 @@ transport, requires an acknowledgment bound to exact photo, issue, manifest and
 history snapshot, then checks review/history immediately before and after a durable
 create-only hold. Any failure keeps the hold. A second call never reaches transport.
 
+A mismatch found after the durable hold is permanent in this slice. The reservation
+store is create-only, there is no reset, retry or expiry path, and the only recovery
+is manual reconciliation of the stored reservation against the real history. The
+check sits in the short window after the hold on purpose: failing there blocks the
+report instead of risking a second send, and the alternative, clearing the hold
+automatically, would reopen exactly the double-send the hold exists to prevent.
+
+Vehicle evidence reuse is admitted with no person-facing Warning at all. `admit`
+returns no Warning for `Kind.VEHICLE` when the photo already belongs to another
+report, so one photo can back two different plates, while
+`ReuseWarningReview.acknowledge` refuses anything parking. Only the parking path
+shows a Warning in this slice. That asymmetry is recorded here rather than settled:
+whether the vehicle path should also ask the person is a product decision tracked
+separately, not something this slice has already answered.
+
 Actual local JVM tests: 16 pass, including the five existing identity tests, seven
 legacy resolver tests and four boundary tests. Tests use synthetic data only.
 
