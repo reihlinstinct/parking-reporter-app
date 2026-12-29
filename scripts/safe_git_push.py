@@ -28,7 +28,7 @@ CREDENTIAL_SECTIONS = tuple(x.encode() for x in (
 CREDENTIAL_SUFFIXES = tuple(x.encode() for x in ('.access', '.extraheader', '.proxy', '.pushurl'))
 # A URL with userinfo anywhere in the config is refused even under a key this module has not
 # enumerated, and so is a value that looks like a supported token family.
-USERINFO = re.compile(rb'https?://[^/\s]*@', re.IGNORECASE)
+USERINFO = re.compile(rb'(?:https?|ssh|git)://[^/\s]*@', re.IGNORECASE)
 TOKEN_VALUE = re.compile(rb'(?:' + b'|'.join(prefix.encode('ascii') for prefix in TOKEN_PREFIXES) + rb')')
 ASKPASS = '''#!/usr/bin/env python3
 import os
