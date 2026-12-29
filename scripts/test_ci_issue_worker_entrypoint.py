@@ -174,7 +174,9 @@ class EntryTests(unittest.TestCase):
     self.assertEqual(mode!='mixed-fresh',state['reused']);self.assertEqual(mode.startswith('recover'),state['sameIssueHeld'])
     from report_issue_identity import admit
     choice=admit(kind='nonvehicle',original_sha=sha,identity=a['issueIdentity'],manifest_sha=a['manifestSha256'],evidence_snapshot=state['snapshot'],evidence_reused=True,same_issue_held=False,acknowledgment=None)
-    self.assertFalse(choice['mayReserve'])
+    # Issue #1156: a non-vehicle reuse warns and still reserves; the binding cannot be
+    # computed before the run, so the acknowledgment is optional and a wrong one is refused.
+    self.assertTrue(choice['mayReserve']);self.assertEqual('warning',choice['outcome'])
     if kind=='nonvehicle' and not mode.startswith('recover'):
      a['acknowledgment']=warning(sha,a['issueIdentity'],a['manifestSha256'],state['snapshot'])
      self.assertEqual(choice['warning'],a['acknowledgment'])
@@ -289,7 +291,7 @@ class EntryTests(unittest.TestCase):
    if mode=='history-moved':heads[1]=['f'*40,snap.commit]
    output=io.StringIO()
    with patch.object(worker,'github_read',return_value=prior_run),patch('held_issue_recovery.IssueClaim',side_effect=claim),patch.object(worker,'history_snapshot',side_effect=history),patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker,'verified_ack_source',side_effect=ack_source),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=heads[0]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
-    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'history-moved','multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist','recover-bad-ack'} else 0,worker.main())
+    self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'history-moved','multi-fail','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist','recover-bad-ack'} else 0,worker.main())
    invocation='CREATE_BRIDGE_INVOKED'
    verified='CREATE_ACK_VERIFIED'
    unverified='CREATE_ACK_UNVERIFIED'
@@ -299,7 +301,7 @@ class EntryTests(unittest.TestCase):
        'mixed-ack-invalid':[invocation,unverified],
        'mixed-ack-persist':[invocation,verified,'CREATE_ACK_PERSIST_UNVERIFIED'],
        'mixed-create-failure':[invocation,verified,invocation,unverified],
-       'mixed-noack':[],
+       'mixed-noack':[invocation,verified,invocation,verified],
        'multi-fail':[invocation,verified],
        'mixed':[invocation,verified,invocation,verified],
    }
@@ -381,9 +383,12 @@ class EntryTests(unittest.TestCase):
     self.assertEqual('attaching',journal['state']);self.assertEqual('attached',journal['photos'][0]['state'])
     self.assertEqual('synthetic-1',journal['case']['WebCaseIdInCRM'])
     return
-   if mode in {'mixed-noack','mixed-cas-conflict'}:
+   if mode=='mixed-noack':
+    # Issue #1156: the unacknowledged member now files with the warning recorded, so the batch has
+    # receipts and municipal effects. The mismatched-acknowledgment mode below still refuses.
+    self.assertEqual(2,len(result['reports']));self.assertIn('create',events)
+   if mode=='mixed-cas-conflict':
     self.assertEqual([],result['reports']);self.assertNotIn('create',events)
-    if mode=='mixed-noack':self.assertEqual(['close'],events)
     if mode=='mixed-cas-conflict':
      # A later reservation conflict leaves the earlier reservation behind as a reserved
      # no-replay journal entry with no municipal effect, and a same-package retry then

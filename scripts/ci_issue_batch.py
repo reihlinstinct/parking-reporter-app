@@ -51,6 +51,7 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
         need(canonical([manifests,approvals])==frozen,'issue batch changed')
         guard();fence.check(*current_trees())
         need(canonical([manifests,approvals])==frozen,'issue batch changed during guard')
+    decisions=[]
     for m,a,state in zip(manifests,approvals,states):
         binding=a['admission']
         admission=admit(kind=a['kind'],original_sha=m['originals'][0]['sha256'],
@@ -59,6 +60,7 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
             same_issue_held=state['sameIssueHeld'],acknowledgment=binding.get('acknowledgment'))
         if not admission['mayReserve']:
             return dict(outcome='warning',warning=admission['warning'],completed=done)
+        decisions.append(admission)
     current_guard()
     api.preflight([copy.deepcopy(m['report']) for m in manifests])
     current_guard()
@@ -70,10 +72,15 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
         def create(self,report):return api.create(report)
         def attach(self,*args):return api.attach(*args)
     reserved=[]
-    for m,a,state in zip(manifests,approvals,states):
+    for m,a,state,admission in zip(manifests,approvals,states,decisions):
         identity=a['admission']['issueIdentity']
-        def factory(unused,identity=identity,a=a):
-            return IssueClaim(identity,token,password,dict(a['admission'],stableIssueId=a['stableIssueId'],keyId=key_id),
+        # A non-vehicle reuse is a Warning that reserves and files (issue #1156), so the claim record
+        # has to carry it: the journal entry is the only place the receipt can show why it was filed.
+        carried=dict(a['admission'],stableIssueId=a['stableIssueId'],keyId=key_id)
+        if admission['outcome'] in {'warning','acknowledged-warning'} and admission.get('warning'):
+            carried['reuseWarning']=admission['warning']
+        def factory(unused,identity=identity,carried=carried):
+            return IssueClaim(identity,token,password,carried,
                               opener=opener,acknowledged=fence.acknowledge)
         # Observe only claim persistence here: multi-original reservation can also
         # fail during history or guard checks, which are not claim-write failures.

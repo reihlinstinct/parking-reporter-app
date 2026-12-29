@@ -31,7 +31,8 @@ class ReservationTests(unittest.TestCase):
  def run_case(self):return execute(self.p.manifest,self.identity,self.admission,self.p.factory,self.p,self.p.guard,'synthetic-run',lambda *args:dict(self.evidence))
  def ack(self):self.admission['acknowledgment']=warning(self.p.manifest['originals'][0]['sha256'],self.identity,self.admission['manifestSha256'],self.evidence['snapshot'])
  def test_warning_without_reservation_or_municipal_calls(self):
-  r=self.run_case();self.assertEqual(r['outcome'],'warning');self.assertEqual(self.p.events,[]);self.assertFalse(self.p.slots)
+  # Issue #1156: non-vehicle reuse now reserves with the warning recorded instead of stopping.
+  r=self.run_case();self.assertEqual(r['state'],'complete');self.assertTrue(self.p.slots);self.assertTrue(self.p.events)
  def test_bound_acknowledgment_allows_one_issue(self):
   self.ack();r=self.run_case();self.assertEqual(r['state'],'complete');self.assertEqual(self.p.slots,{self.identity})
   with self.assertRaises(ValueError):self.run_case()
