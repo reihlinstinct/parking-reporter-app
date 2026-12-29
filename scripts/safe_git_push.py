@@ -1,4 +1,5 @@
 """Publish one commit to origin without exposing credentials or Git output."""
+# push-guard: detector - this module spells the token prefixes out on purpose.
 import argparse
 import os
 from pathlib import Path
