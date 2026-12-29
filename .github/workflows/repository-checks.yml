@@ -80,6 +80,18 @@ jobs:
           python3 scripts/run_unittest_file.py scripts/test_verify_preview_shortcuts.py
           python3 scripts/run_unittest_file.py scripts/test_dependency_caches.py
           python3 scripts/run_unittest_file.py scripts/test_live_batch_derive.py
+      # Issue #1084: these seven were the unwired baseline the guard was added with. They run
+      # offline and pass, so they are wired here and removed from the baseline. The two left in
+      # the baseline need a cached JetBrains artifact and cannot run in this step.
+      - name: Formerly unwired script suites (offline only)
+        run: |
+          python3 scripts/run_unittest_file.py scripts/test_address_display_coverage.py
+          python3 scripts/run_unittest_file.py scripts/test_build_adhoc_batch_package.py
+          python3 scripts/run_unittest_file.py scripts/test_checkout_annotations.py
+          python3 scripts/run_unittest_file.py scripts/test_diagnose_batch_input.py
+          python3 scripts/run_unittest_file.py scripts/test_native_intent_runner_import.py
+          python3 scripts/run_unittest_file.py scripts/test_review_main_confinement.py
+          python3 scripts/run_unittest_file.py scripts/test_stage_issue_ack_owner.py
       - name: Hybrid partition and write-boundary tests (offline only)
         run: |
           python3 scripts/test_live_batch_hybrid.py

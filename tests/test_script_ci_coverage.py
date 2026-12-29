@@ -14,18 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 RUN = re.compile(r"^( *)(?:- +)?run: *(.*)$")
 PYTHON = re.compile(r"(?:[^\s]+/)?python(?:3(?:\.\d+)?)?")
 
-# Already unwired on main when the guard was added. Don't silently add to this
-# baseline; remove entries as the suites are wired.
+# Still unwired on main. Both need exactly one cached org.jetbrains artifact to run at all,
+# so they cannot be wired into an offline step. Don't silently add to this baseline.
 LEGACY_UNWIRED = {
-    "test_address_display_coverage.py",
-    "test_build_adhoc_batch_package.py",
-    "test_checkout_annotations.py",
-    "test_diagnose_batch_input.py",
     "test_native_intent_contract.py",
-    "test_native_intent_runner_import.py",
     "test_native_wire_contract.py",
-    "test_review_main_confinement.py",
-    "test_stage_issue_ack_owner.py",
 }
 
 
