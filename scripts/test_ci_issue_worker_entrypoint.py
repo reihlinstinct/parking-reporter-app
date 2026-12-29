@@ -52,6 +52,9 @@ class EntryTests(unittest.TestCase):
  def test_history_moved_while_scanning_stops_before_bridge_or_reservation(self):
   self.exercise('history-moved')
  def test_legacy_ack_without_preselected_path_never_reserves(self):
+  # The cause is an acknowledgment digest mismatch: the legacy acknowledgment carries no
+  # approved transport path, so the rescan digest cannot match it. This is not a separate
+  # legacy-format rejection, and the test asserts that exact refusal (#1111).
   self.exercise('transport-old-ack')
  def test_wrong_ciphertext_digest_never_reserves(self):
   self.exercise('transport-wrong-digest')
@@ -60,8 +63,13 @@ class EntryTests(unittest.TestCase):
  def test_scoped_ack_survives_only_the_exact_carrier_commit(self):
   self.exercise('mixed-transport-exact')
  def test_scoped_worker_rejects_detached_carrier_before_any_case_effect(self):
+  # A readable detached carrier is not a substitute for the approved child of the archive head,
+  # so the package is refused before it is staged (#1111).
   self.exercise('transport-detached')
  def test_scoped_worker_rejects_ledger_move_before_any_case_effect(self):
+  # The worker refuses because the rescan digest no longer matches the approved acknowledgment
+  # once the ledger head moved; it does not reach the lineage helper's named ledger-revision
+  # branch. The refusal lines and the unreached staging call below pin that (#1111).
   self.exercise('transport-ledger-moved')
  def exercise(self,mode):
   old_umask=os.umask(0o077)
@@ -230,7 +238,8 @@ class EntryTests(unittest.TestCase):
     def close(self):events.append('close')
    real_path=Path
    def path(value):return work if value=='/tmp/approved-case-batch' else real_path(value)
-   def stage(destination,*args,**kwargs):destination.write_bytes(transport_bytes)
+   staged=[]
+   def stage(destination,*args,**kwargs):staged.append(Path(destination));destination.write_bytes(transport_bytes)
    real_run=subprocess.run
    def command(args,**kwargs):
     if args[0]=='git':
@@ -301,6 +310,22 @@ class EntryTests(unittest.TestCase):
     self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
     self.assertEqual([],durable);self.assertEqual([],writes)
     self.assertNotIn('APPROVED_ISSUE_EFFECT',log)
+    # Pin the refusal to its cause instead of accepting any failure at this point (#1111):
+    # these three modes refuse at execute, before the package is ever staged, and the worker
+    # prints no exception text, so the stage line plus an unreached staging call is the proof.
+    # The extra-archive-change mode is refused by the archive comparison (ValueError); the
+    # carrier, ledger and legacy-acknowledgment modes by the batch validation (InvalidBatch).
+    error='ValueError' if mode=='transport-extra-change' else 'InvalidBatch'
+    self.assertEqual(['APPROVED_BATCH_FAILURE phase=CONTROLLER reason=VALIDATION',
+                      'APPROVED_BATCH_STAGE stage=execute error='+error,
+                      'APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY'],
+                     [line for line in log.splitlines() if line.startswith(('APPROVED_BATCH_FAILURE',
+                                                                           'APPROVED_BATCH_STAGE',
+                                                                           'APPROVED_BATCH_STOPPED'))])
+    # The package is staged exactly once before the refusal, and nothing runs after it: an
+    # unrelated failure earlier in validation would leave this list empty, so the count is what
+    # ties the refusal to the transport cause rather than to any validation error (#1111).
+    self.assertEqual(1,len(staged),'the transport package is staged once, then refused')
     return
    if mode.startswith('recover'):
     journal=json.loads(decrypt_claim(written[target],pw))['record']

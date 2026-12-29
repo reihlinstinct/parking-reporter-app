@@ -150,13 +150,19 @@ acknowledgment immediately before dispatch. Stop and rebuild from current
 history if either head moved. Do not retry the stale package.
 
 The scoped-transport worker has a different contract. Use the reviewed owner
-staging helper: the preselected carrier path and its exact encrypted bytes must
-be the sole change in the verified direct child of the approved archive head,
-and the approved ledger head must still match. A readable detached carrier is
+staging helper, `scripts/stage_issue_ack_owner.py` (`stage_owner_upload(...)`,
+exercised by `scripts/test_stage_issue_ack_owner.py`): the preselected carrier
+path and its exact encrypted bytes must be the sole change in the verified
+direct child of the approved archive head, and the approved ledger head must
+still match. A readable detached carrier is
 not a substitute on this worker. The synthetic worker tests cover the exact
 carrier-only transition, refusal of a detached carrier or a moved ledger before
 preflight and reservations, and refusal of a legacy acknowledgment with no
-preselected path. See #1109 for the regression and #1068/#1069 for the staged
+preselected path. Those refusals are pinned to their stage (`stage=execute`,
+`reason=VALIDATION`, `STOPPED_RECONCILE_NO_REPLAY`) with the package staged
+exactly once, so an unrelated earlier validation error cannot stand in for them;
+the worker prints no exception text, so the stage and the staging count are the
+evidence rather than a message. See #1109 for the regression and #1068/#1069 for the staged
 transport contract.
 
 Neither procedure changes the exclusive-writer, same-issue or no-replay checks.
