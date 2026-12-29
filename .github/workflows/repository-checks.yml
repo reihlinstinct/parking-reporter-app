@@ -181,7 +181,11 @@ jobs:
       - name: Bounded recovery proof regression tests
         run: python3 -m unittest discover -s tests -p test_api29_recovery_proof.py -v
       - name: VPN login admission boundary tests (synthetic env, no network)
-        run: /tmp/venv/bin/python scripts/test_vpn_login_admission.py -v
+        # Captured to its own file and passed to the summary gate below: run_unittest_file.py
+        # rejects a zero-test or import-broken run, and pipefail keeps tee from hiding a failure.
+        run: |
+          set -o pipefail
+          /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_vpn_login_admission.py 2>&1 | tee /tmp/vpn-admission.txt
       - name: Weekly matrix failure reporter regression (mock gh, no network)
         run: python3 -m unittest discover -s tests -p 'test_weekly_matrix_reporter.py' -v
       - name: Emulator snapshot cache key, provenance and benchmark tests (offline)
@@ -206,7 +210,7 @@ jobs:
       - name: Python test summary
         if: always()
         # --check: fail the job on failed tests or a zero-test run.
-        run: python3 scripts/test_summary.py --title 'Python tooling smoke tests' --unittest /tmp/unittest.txt --check
+        run: python3 scripts/test_summary.py --title 'Python tooling smoke tests' --unittest /tmp/unittest.txt --unittest /tmp/vpn-admission.txt --check
 
   summary:
     permissions:
