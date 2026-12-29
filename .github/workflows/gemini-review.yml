@@ -19,10 +19,10 @@ jobs:
   gemini-review:
     # Same-repo PRs only (never forks), and never pull_request_target,
     # so the secret and the write token stay off untrusted code.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.event.pull_request.head.repo.full_name == github.repository) }}"
     permissions:
       contents: read
       pull-requests: write
-    uses: reihlinstinct/gemini-pr-review/.github/workflows/review-reusable.yml@d0e3c66f4724b5fb5a6e6133aae43c8adaedf277 # v1
+    uses: reihlinstinct/gemini-pr-review/.github/workflows/review-reusable.yml@a8f8085931011f0612a853d69a7d7ee8b137ed63 # v1
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

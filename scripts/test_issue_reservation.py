@@ -49,6 +49,27 @@ class ReservationTests(unittest.TestCase):
   with self.assertRaises(ValueError):self.run_case()
   self.assertEqual(self.p.events,[])
 
+class VehicleCategoryTests(unittest.TestCase):
+ def setUp(self):
+  self.p=Ports();self.p.manifest['report']['text']='Synthetic vehicle wording.';self.identity='d'*64
+  self.evidence=dict(snapshot='e'*64,reused=True,sameIssueHeld=False)
+ def _run(self,category):
+  self.p.manifest['report'].update(subjectCode=category,plate='1234567')
+  admission=dict(issueIdentity=self.identity,kind='vehicle',manifestSha256=hashlib.sha256(canonical(self.p.manifest).encode()).hexdigest())
+  return execute(self.p.manifest,self.identity,admission,self.p.factory,self.p,self.p.guard,'synthetic-run',lambda *args:dict(self.evidence))
+ def test_established_vehicle_categories_still_admitted(self):
+  for category in ('1144','1145'):
+   self.setUp();self.assertEqual(self._run(category)['state'],'complete',category)
+ def test_new_plated_categories_admitted(self):
+  for category in ('1068','4418'):
+   self.setUp();self.assertEqual(self._run(category)['state'],'complete',category)
+ def test_other_plated_categories_still_refused(self):
+  for category in ('1280','1015','9999'):
+   self.setUp()
+   with self.assertRaises(ValueError):
+    self._run(category)
+  self.assertEqual(self.p.events,[])
+
 class CanonicalReservationRegression(unittest.TestCase):
  def test_noncanonical_alias_refuses_all_ports_with_real_dependencies(self):
   for category in ['01144','001145','01280','0','00','١٢٨٠','1280\n']:

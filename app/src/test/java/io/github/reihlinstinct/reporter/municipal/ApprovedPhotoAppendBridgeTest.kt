@@ -25,6 +25,23 @@ class ApprovedPhotoAppendBridgeTest {
             assertEquals(listOf("login", "attach"), client.calls)
         } finally { root.deleteRecursively() }
     }
+    @Test fun twentyAdditionalBoundAndNoReplay() {
+        val root = Files.createTempDirectory("append-twenty-synthetic").toFile()
+        try {
+            val data = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 1)
+            val sha = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+            val client = Fake(); val bridge = ApprovedPhotoAppendBridge(client, root, true)
+            bridge.call(mapOf("operation" to "login"))
+            fun request(n: Int) = mapOf("operation" to "attach", "case" to mapOf("CaseIdInCRM" to "00000000-0000-0000-0000-000000000000", "WebCaseIdInCRM" to "11111111-1111-1111-1111-111111111111"), "photo" to mapOf("path" to "photos/$n.jpg", "sha256" to sha))
+            for (n in 1..20) {
+                val file = java.io.File(root, "photos/$n.jpg"); file.parentFile.mkdirs(); file.writeBytes(data)
+                bridge.call(request(n))
+            }
+            assertEquals(20, client.calls.count { it == "attach" })
+            assertThrows(Throwable::class.java) { bridge.call(request(20)) }
+            assertEquals(20, client.calls.count { it == "attach" })
+        } finally { root.deleteRecursively() }
+    }
     @Test fun creationPermanentlyPoisons() {
         val root = Files.createTempDirectory("append-synthetic").toFile()
         try {

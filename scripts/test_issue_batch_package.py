@@ -23,4 +23,25 @@ class PackageTests(unittest.TestCase):
    os.chmod(root,0o700);stage_photos(root,[m,second],[photos,photos])
    self.assertEqual((Path(root)/'reports'/m['report']['reportId']/'photos/approved-1.jpg').read_bytes(),
                     (Path(root)/'reports/second/photos/approved-1.jpg').read_bytes())
+class MixedEnvelopeTests(unittest.TestCase):
+ def test_vehicle_needs_explicit_kind_null_stable_id_and_real_plate(self):
+  import copy,hashlib
+  for kind,stable,plate,ok in [('vehicle',None,'1234567',True),('vehicle','invented','1234567',False),('nonvehicle','synthetic','1234567',False)]:
+   c=case(1,'1145',1);m,pin,files=c;m['report']['plate']=plate
+   raw=json.dumps(m).encode();pin['trialSha256']=hashlib.sha256(raw).hexdigest();files['trial.json']=raw
+   from bound_issue_input import bind
+   a=bind(m,key_id='synthetic',seed=bytes(range(32)),kind='vehicle')
+   def change(entries):
+    h=json.loads(entries['manifest.json']);h.update(schemaVersion=3,issueApprovals=[dict(kind=kind,stableIssueId=stable,admission=a)]);entries['manifest.json']=json.dumps(h).encode()
+   p=package([c],tamper=change)
+   try:
+    if ok:self.assertEqual('vehicle',validate(p)[4][0]['kind'])
+    elif kind=='vehicle':
+     with self.assertRaises(ValueError):validate(p)
+    else:
+     from bound_issue_input import verify
+     manifests,_,_,_,approvals=validate(p)
+     with self.assertRaises(ValueError):verify(manifests[0],approvals[0]['admission'],key_id='synthetic',seed=bytes(range(32)),kind=kind,stable_issue_id=stable)
+   finally:shutil.rmtree(p.parent)
+
 if __name__=='__main__':unittest.main()

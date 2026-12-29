@@ -73,4 +73,33 @@ class NestedAcceptedArchiveTests(AcceptedArchiveTests):
   changed=copy.deepcopy(self.report);changed['address']['location_description']='other'
   with self.assertRaises(ValueError):self.correlate(changed,self.receipt,self.receipt,self.sha)
 
+class MultiNestedAcceptedArchiveTests(unittest.TestCase):
+ def setUp(self):
+  helper=NestedAcceptedArchiveTests();helper.setUp()
+  self.report=helper.report;self.receipt=helper.receipt;self.correlate=helper.correlate
+  m=fixture(count=2,category='1280')[0];r=m['report']
+  self.receipt.update(manifest=m,photos=[dict(sha256=p['sha256'],state='attached') for p in r['photos']])
+  self.report.update(plate=r.get('plate'),subject_code=r['subjectCode'],approved_description=r['text'],
+      photo=m['originals'][0]['path'],originals=copy.deepcopy(m['originals']),photos=copy.deepcopy(r['photos']),
+      photo_sha256=m['originals'][0]['sha256'],outgoing_sha256=r['photos'][0]['sha256'],
+      address=dict(street=r['streetName'],house_number=r['houseNumber'],location_description=r['locationDescription']))
+ def test_every_original_exact_complete_nonvehicle_archive(self):
+  for original in self.receipt['manifest']['originals']:
+   self.assertEqual(original['sha256'],self.correlate(self.report,self.receipt,self.receipt,original['sha256'])['originalSha256'])
+ def test_missing_reordered_or_uncertain_progress_holds(self):
+  sha=self.receipt['manifest']['originals'][0]['sha256']
+  for photos in [self.receipt['photos'][:1],list(reversed(self.receipt['photos'])),[dict(p,state='pending') for p in self.receipt['photos']]]:
+   changed=dict(self.receipt,photos=photos)
+   with self.assertRaises(ValueError):self.correlate(self.report,changed,changed,sha)
+ def test_other_original_mutation_and_unknown_original_hold(self):
+  sha=self.receipt['manifest']['originals'][0]['sha256']
+  changed=copy.deepcopy(self.report);changed['originals'][1]['sha256']='a'*64
+  with self.assertRaises(ValueError):self.correlate(changed,self.receipt,self.receipt,sha)
+  with self.assertRaises(ValueError):self.correlate(self.report,self.receipt,self.receipt,'e'*64)
+ def test_flat_shape_and_multi_vehicle_remain_refused(self):
+  sha=self.receipt['manifest']['originals'][0]['sha256']
+  with self.assertRaises(ValueError):self.correlate(dict(self.report,status='filed_photo_attached'),self.receipt,self.receipt,sha)
+  changed=copy.deepcopy(self.receipt);changed['manifest']['report']['plate']='1234567'
+  with self.assertRaises(ValueError):self.correlate(dict(self.report,plate='1234567'),changed,changed,sha)
+
 if __name__=='__main__':unittest.main()

@@ -1,36 +1,56 @@
-"""Inactive actual-controller integration with immutable history and exact CAS write fence.
+"""Explicit issue batches with immutable history and exact CAS write fencing.
 
-Network, package approval/source validation and live tree retrieval remain explicit ports.
-No CLI or environment activation is provided by this slice.
+No CLI, source policy, approval inference or municipal transport lives here.
+All exact logical issues reserve before the first create, including mixed evidence reuse.
 """
 import copy
+from approved_report import canonical, normalize, reserve, perform
 from bound_issue_input import verify
-from ci_issue_controller import run
+from multi_original_issue import scan_manifest, reserve_one
 from issue_claim_store import IssueClaim
-from issue_history_snapshot import scan
 from issue_writer_fence import WriterFence
 from live_batch_input import need
 from report_issue_identity import admit
 
 
 def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,token,
-            api,guard,current_trees,run_id,opener=None,results=None):
+            api,guard,current_trees,run_id,opener=None,results=None,reuse_source=None,observer=None):
     need(len(manifests)==len(approvals) and 1<=len(manifests)<=10,'issue batch shape refused')
+    done=results if results is not None else []
+    need(done==[] and isinstance(run_id,str) and 0<len(run_id)<=100,'issue batch run refused')
+    manifests=[normalize(m)[0] for m in manifests]
+    approvals=copy.deepcopy(approvals)
+    frozen=canonical([manifests,approvals])
     trees=[{p:e[2] for p,e in s.entries.items()} for s in snapshots]
     need(len(trees)==2,'both snapshots required')
-    fence=WriterFence(*trees);states=[];seen=set()
-    # All identities and complete evidence snapshots checked before ANY case effects.
+    fence=WriterFence(*trees);states=[];seen=set();report_ids=set();stable_ids=set()
+    acknowledged_source=None
+    # Full package identity and history validation before any reservation or effects.
     for m,a in zip(manifests,approvals):
+        need(isinstance(a,dict) and set(a)=={'kind','stableIssueId','admission'},'issue approval envelope refused')
+        rid=m['report']['reportId'];need(rid not in report_ids,'duplicate batch report');report_ids.add(rid)
         binding=verify(m,a['admission'],key_id=key_id,seed=seed,kind=a['kind'],stable_issue_id=a['stableIssueId'])
         identity=binding['issueIdentity'];need(identity not in seen,'duplicate batch issue');seen.add(identity)
-        original=m['originals'][0]['sha256'];out=m['report']['photos'][0]['sha256']
-        state=scan(snapshots,original,out,identity,password,key_id=key_id,seed=seed,
-                   photo_oids={h:photo_oids[h] for h in {original,out}})
+        if a['kind']=='nonvehicle':
+            need(a['stableIssueId'] not in stable_ids,'duplicate stable nonvehicle issue')
+            stable_ids.add(a['stableIssueId'])
+        originals={x['sha256'] for x in m['originals']}
+        source, path = snapshots, None
+        if 'acknowledgment' in a['admission']:
+            need(callable(reuse_source), 'verified transport lineage required')
+            if acknowledged_source is None:
+                acknowledged_source=reuse_source()
+            source, path = acknowledged_source
+        state=scan_manifest(m, a, snapshots=source, photo_oids=photo_oids,
+            key_id=key_id, seed=seed, password=password, allow_unclaimed=True, transport_path=path)
+        # Same-package evidence reuse also needs the explicit nonvehicle Warning choice.
+        others=[x for x in manifests if x is not m]
+        state['reused']=state['reused'] or any(originals & {y['sha256'] for y in x['originals']} for x in others)
         states.append(state)
     def current_guard():
+        need(canonical([manifests,approvals])==frozen,'issue batch changed')
         guard();fence.check(*current_trees())
-    done=results if results is not None else []
-    # Do not partially file a batch whose later case still needs a conscious Warning choice.
+        need(canonical([manifests,approvals])==frozen,'issue batch changed during guard')
     for m,a,state in zip(manifests,approvals,states):
         binding=a['admission']
         admission=admit(kind=a['kind'],original_sha=m['originals'][0]['sha256'],
@@ -40,8 +60,7 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
         if not admission['mayReserve']:
             return dict(outcome='warning',warning=admission['warning'],completed=done)
     current_guard()
-    prepared=[copy.deepcopy(m['report']) for m in manifests]
-    api.preflight(copy.deepcopy(prepared))
+    api.preflight([copy.deepcopy(m['report']) for m in manifests])
     current_guard()
     class PreparedCaseApi:
         def __init__(self,report):self.report=copy.deepcopy(report)
@@ -50,11 +69,24 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
             current_guard()
         def create(self,report):return api.create(report)
         def attach(self,*args):return api.attach(*args)
+    reserved=[]
     for m,a,state in zip(manifests,approvals,states):
-        def factory(identity):
-            return IssueClaim(identity,token,password,dict(a['admission'],stableIssueId=a['stableIssueId'],keyId=key_id),opener=opener,acknowledged=fence.acknowledge)
-        result=run(m,a,key_id=key_id,seed=seed,history=lambda *args:copy.deepcopy(state),
-                   claim_factory=factory,api=PreparedCaseApi(m['report']),guard=current_guard,run_id=run_id)
-        if result.get('outcome')=='warning':return dict(outcome='warning',warning=result['warning'],completed=done)
-        done.append(result)
+        identity=a['admission']['issueIdentity']
+        def factory(unused,identity=identity,a=a):
+            return IssueClaim(identity,token,password,dict(a['admission'],stableIssueId=a['stableIssueId'],keyId=key_id),
+                              opener=opener,acknowledged=fence.acknowledge)
+        # Observe only claim persistence here: multi-original reservation can also
+        # fail during history or guard checks, which are not claim-write failures.
+        if len(m['originals'])>1:
+            # One logical issue journal owns every original; reserve it (no municipal effect) now.
+            r=reserve_one(m,a,key_id=key_id,seed=seed,history=lambda *args,state=state:copy.deepcopy(state),
+                claim_factory=factory,api=PreparedCaseApi(m['report']),guard=current_guard,run_id=run_id,
+                observer=observer)
+            if 'check' not in r:return dict(outcome='warning',warning=r['warning'],completed=done)
+            reserved.append((r['state'],r['check']))
+        else:
+            reserved.append((reserve(m,canonical(m),factory,run_id,observer=observer),current_guard))
+        current_guard()
+    for state,check in reserved:
+        done.append(perform(state,api,check,observer=observer))
     return dict(outcome='complete',completed=done)

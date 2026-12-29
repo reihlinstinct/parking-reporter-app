@@ -6,13 +6,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 class ReviewScreenshotLifecycleTest(unittest.TestCase):
-    def test_all_nine_fixed_outputs_have_explicit_retention(self):
+    def test_all_ten_fixed_outputs_have_explicit_retention(self):
         directory = ROOT / 'app/src/androidTest/java/io/github/reihlinstinct/reporter'
         outputs = set()
         for name in ('ReviewAddressTest.kt', 'ReviewRecreationTest.kt'):
             source = (directory / name).read_text()
             outputs.update(re.findall(r'"([^"/]+\.png)"', source))
-        self.assertEqual(9, len(outputs))
+        self.assertEqual(10, len(outputs))
         policy = (ROOT / 'docs/SYNTHETIC_SCREENSHOTS.md').read_text()
         for name in outputs:
             self.assertEqual(1, policy.count('- ' + name + '\n'), name)

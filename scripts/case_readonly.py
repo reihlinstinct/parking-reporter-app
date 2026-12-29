@@ -1,10 +1,12 @@
 """One bounded read of this reporter's explicitly selected current-day cases. No municipal write API."""
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
+import http.client
 import json
 import os
 from pathlib import Path
 import re
+import ssl
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -12,7 +14,6 @@ import urllib.error
 BASE = 'https://api.jerusalem.muni.il/CRMCityConnect/api/jerusalem/'
 MAX_BYTES = 16 * 1024 * 1024
 
-MAX_LOOKBACK_DAYS = 62
 MAX_CASE_NUMBERS = 5
 CASE_NUMBER = re.compile(r'[0-9]{4}-[0-9]{4,9}(?:/[0-9]{1,3})?')
 
@@ -30,7 +31,7 @@ class ReadFailure(ValueError):
         self.code = code if code in ERROR_CODES else 'INTERNAL'
         super().__init__(message)
 
-def safe_failure_code(error):
+def safe_failure_code(error, phase=None):
     """Never return exception text, URLs, payloads or arbitrary field names."""
     if isinstance(error, ReadFailure):
         return error.code if error.code in ERROR_CODES else 'INTERNAL'
@@ -38,23 +39,18 @@ def safe_failure_code(error):
         return 'HTTP_' + str(error.code) if type(error.code) is int and 300 <= error.code <= 599 else 'INTERNAL'
     if isinstance(error, json.JSONDecodeError): return 'INVALID_JSON'
     if isinstance(error, UnicodeError): return 'INVALID_ENCODING'
+    # A typed TLS failure is transport even if raised across the staging boundary.
+    if isinstance(error, ssl.SSLError): return 'TRANSPORT'
+    if phase == 'STAGING_WRITE' and isinstance(error, OSError): return 'LOCAL_IO'
     if isinstance(error, TimeoutError): return 'TIMEOUT'
     if isinstance(error, urllib.error.URLError): return 'TRANSPORT'
+    # Outside staging, recognized response-body I/O faults have fixed transport codes.
+    if isinstance(error, (http.client.IncompleteRead, http.client.RemoteDisconnected,
+                          ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
+        return 'TRANSPORT'
     if isinstance(error, KeyError): return 'CONFIG_MISSING'
     if isinstance(error, OSError): return 'LOCAL_IO'
     return 'INTERNAL'
-
-HEADER_NAME = re.compile(r'[A-Za-z][A-Za-z0-9-]{0,39}')
-
-def safe_header_names(error):
-    """Response header NAMES only, fixed charset and count. Never values."""
-    if not isinstance(error, urllib.error.HTTPError) or error.headers is None:
-        return ''
-    try:
-        names = {str(name).lower() for name in error.headers.keys()}
-    except Exception:
-        return ''
-    return ','.join(sorted(n for n in names if HEADER_NAME.fullmatch(n))[:30])
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -87,26 +83,49 @@ def assert_read_day(now=None, env=None):
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
         raise ReadFailure('DAY_SCOPE', 'current-day invocation scope refused') from None
 
-def assert_case_scope(day, env):
-    """Optional case-number lookup of this reporter's own cases, bounded and explicit.
+MAX_HISTORY_DAYS = 90
+# Upper bound: the GetContactCases API documents only the `from` lower bound, and
+# no upper-bound contract is verified, so none is sent. A response may therefore
+# hold records newer than the window (for example future-dated ones). They are
+# fetched in memory only; the exclusion loop drops records outside the day locally
+# before anything is staged, written or encrypted.
 
-    Needs READ_CASE_NUMBERS (1 to 5 case numbers, comma separated) and READ_FROM_DAY
-    (the case's creation day, at most 62 days before the read day). Returns None for the
-    ordinary current-day read, or (numbers, from_day). Scope only: not a grant of permission.
+def history_start(day, env=None):
+    """Optional READ_FROM: first Jerusalem day of a bounded history window ending on `day` (today)."""
+    env = os.environ if env is None else env
+    raw = env.get('READ_FROM')
+    if raw is None:
+        return day
+    try:
+        if not isinstance(raw, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw):
+            raise ValueError()
+        start = date.fromisoformat(raw)
+        if start > day or (day - start).days > MAX_HISTORY_DAYS:
+            raise ValueError()
+        return start
+    except (ValueError, TypeError, OverflowError):
+        raise ReadFailure('DAY_SCOPE', 'history window refused') from None
+
+def assert_case_scope(env):
+    """Optional case-number lookup over the same bounded window as an ordinary read.
+
+    Needs READ_CASE_NUMBERS (1 to 5 case numbers, comma separated) and the READ_FROM
+    window that bounds the request; the window itself is validated by history_start.
+    Returns None for the ordinary current-day read, or the requested numbers.
+    Scope only: not a grant of permission.
     """
     raw = env.get('READ_CASE_NUMBERS')
-    if not raw and not env.get('READ_FROM_DAY'):
-        return None  # Both blank, as an unset workflow input arrives: the ordinary current-day read.
+    if not raw:
+        return None  # Unset workflow input arrives blank: the ordinary current-day read.
     try:
-        if not isinstance(raw, str) or not raw: raise ValueError()
+        if not isinstance(raw, str) or not env.get('READ_FROM'):
+            raise ValueError()
         numbers = [part.strip() for part in raw.split(',')]
-        if not 1 <= len(numbers) <= MAX_CASE_NUMBERS or len(set(numbers)) != len(numbers): raise ValueError()
-        if any(not CASE_NUMBER.fullmatch(number) for number in numbers): raise ValueError()
-        raw_from = env['READ_FROM_DAY']
-        if not isinstance(raw_from, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw_from): raise ValueError()
-        from_day = date.fromisoformat(raw_from)
-        if not 0 <= (day - from_day).days <= MAX_LOOKBACK_DAYS: raise ValueError()
-        return numbers, from_day
+        if not 1 <= len(numbers) <= MAX_CASE_NUMBERS or len(set(numbers)) != len(numbers):
+            raise ValueError()
+        if any(not CASE_NUMBER.fullmatch(number) for number in numbers):
+            raise ValueError()
+        return numbers
     except (KeyError, ValueError, TypeError):
         raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
 
@@ -130,44 +149,61 @@ def is_ambiguous(record):
     return len(set(case_values(record))) > 1
 
 def mentions_case_number(record, numbers):
-    # Top-level allowlisted fields only, exact match after strip. The offline evidence names
-    # `case_number`; a miss still returns field_names so a live shape can be compared.
-    # Fail closed on ambiguity: when both candidate fields hold non-blank strings that disagree,
-    # the record's identity is unknown, so it is never selected.
+    # Top-level allowlisted fields only, exact match after strip. Fail closed on ambiguity: when both
+    # candidate fields hold non-blank strings that disagree, the record's identity is unknown, so it is
+    # never selected.
     if not isinstance(record, dict):
         return False
-    values = [record[field].strip() for field in CASE_NUMBER_FIELDS
-              if isinstance(record.get(field), str) and record[field].strip()]
+    values = case_values(record)
     if len(set(values)) > 1:
         return False
     return any(value in numbers for value in values)
 
-def on_authorized_day(record, day):
-    # The established app history contract uses createdon. Unzoned provider
-    # timestamps have no proven zone. Keep only dates that agree under both
-    # UTC and Jerusalem interpretations; explicit offsets are converted.
+def exclusion_reason(record, day, start=None):
+    # Same fail-closed filter as before, now with the exclusion class reported.
+    # Returns None when the record is kept. Counts only; no record content.
+    value = record.get('createdon')
+    if not isinstance(value, str) or not re.fullmatch(
+            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?', value):
+        return 'malformed_timestamp'
+    try:
+        stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        if stamp.tzinfo is None:
+            utc_day = stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date()
+            utc_in = (start or day) <= utc_day <= day
+            local = stamp.replace(tzinfo=ZoneInfo('Asia/Jerusalem')).date()
+            local_in = (start or day) <= local <= day
+            if utc_in and local_in:
+                return None
+            return 'ambiguous_timezone' if utc_in != local_in else 'outside_authorized_day'
+        local = stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date()
+        return None if (start or day) <= local <= day else 'outside_authorized_day'
+    except (ValueError, OverflowError):
+        return 'malformed_timestamp'
+
+def later_than_day(record, day):
+    # main's reader never keeps a record that provably belongs to a later day. A record with no usable
+    # createdon cannot be shown to be later, so it stays selectable by exact case number.
     value = record.get('createdon')
     if not isinstance(value, str) or not re.fullmatch(
             r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?', value):
         return False
     try:
         stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
-        if stamp.tzinfo is None:
-            if stamp.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Asia/Jerusalem')).date() != day:
-                return False
-            stamp = stamp.replace(tzinfo=ZoneInfo('Asia/Jerusalem'))
-        return stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() == day
     except (ValueError, OverflowError):
         return False
+    local = stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() if stamp.tzinfo is not None else stamp.date()
+    return local > day
 
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))
     day = assert_read_day(clock(), env)
-    lookup = assert_case_scope(day, env)
+    start = history_start(day, env)
+    lookup = assert_case_scope(env)
     identity = env['REPORTER_ID_NUMBER']
     if not re.fullmatch(r'[0-9]{9}', identity):
         raise ReadFailure('IDENTITY', 'identity refused')
-    headers = {'Content-Type':'text/plain; charset=utf-8','User-Agent':'App 106',
+    headers = {'Content-Type':'text/plain','User-Agent':'App 106',
                'Ocp-Apim-Subscription-Key':env['J106_SUBSCRIPTION_KEY']}
     request = urllib.request.Request(BASE+'Login', method='POST', headers=headers,
         data=json.dumps({'UserName':env['J106_APP_USERNAME'],
@@ -188,8 +224,8 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('LOGIN_RESULT', 'login refused')
     if not isinstance(token,str) or not token or len(token)>4096:
         raise ReadFailure('LOGIN_TOKEN', 'login refused')
-    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from='+(lookup[1] if lookup else day).isoformat()+'&caseType=2'
-    request = urllib.request.Request(endpoint, method='GET', headers=dict(headers, **{'Content-Type':'text/plain'}))
+    endpoint = BASE+'GetContactCases/'+urllib.parse.quote(token,safe='')+'/100000000/'+identity+'?from='+start.isoformat()+'&caseType=2'
+    request = urllib.request.Request(endpoint, method='GET', headers=headers)
     # Recheck after Login as well: even that request may cross midnight.
     assert_read_day(clock(), env)
     phase('CASES_REQUEST')
@@ -216,32 +252,41 @@ def run(env, opener, clock=None, phase=lambda value: None):
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
     if lookup:
-        # day_records keeps its name for the downstream matcher; in lookup mode it holds case-number
-        # matches and createdon is intentionally not applied (the request is bounded by from_day).
-        found = [record for record in incidents if mentions_case_number(record, lookup[0])]
+        # The request is bounded by the same READ_FROM window as an ordinary read and matching is by
+        # exact case number only, so createdon is not applied as a day filter here. A record that is
+        # provably dated after the read day is still never kept.
+        found = [record for record in incidents
+                 if mentions_case_number(record, lookup) and not later_than_day(record, day)]
         # Fail closed on an unverified schema (issue 950). A miss NEVER proves that a case does not
-        # exist: the live list schema, number format (e.g. a "/NNN" suffix) and paging are unverified,
-        # and the list is bounded by from_day. list_readable_for_lookup only says the response looked
-        # usable for this lookup: some record (over ALL records) has a non-blank string in an
-        # allowlisted case-number field and no record was withheld as ambiguous. Callers must not
-        # report "not found" from it alone.
-        # It is deliberately weak: a single record with a non-blank string in either field is enough,
-        # even if that value is not in case-number format. It is a readability hint, not a schema check.
-        # field_names lists the keys of only the first FIELD_NAME_SAMPLE records, so a key that appears
-        # only later in the list is not shown; treat it as a sample, not the full schema.
+        # exist: the live list schema, number format (e.g. a "/NNN" suffix) and paging are unverified.
+        # list_readable_for_lookup only says the response looked usable for this lookup. Callers must
+        # not report "not found" from it alone. It is deliberately weak: one record with a non-blank
+        # string in an allowlisted field is enough, even if that value is not in case-number format.
+        # field_names lists the keys of only the first FIELD_NAME_SAMPLE records: treat it as a sample.
         recognized = any(isinstance(record.get(field), str) and record[field].strip()
                          for record in incidents for field in CASE_NUMBER_FIELDS)
         ambiguous = sum(1 for record in incidents if is_ambiguous(record))
-        matched = sorted({value for record in found for value in case_values(record) if value in lookup[0]})
-        return {'schema_recognized':recognized, 'ambiguous_records':ambiguous,
+        matched = sorted({value for record in found for value in case_values(record) if value in lookup})
+        return {'date':day.isoformat(), 'from':start.isoformat(), 'case_numbers':lookup,
+                'matched_numbers':matched, 'unmatched_numbers':sorted(n for n in lookup if n not in matched),
+                'schema_recognized':recognized, 'ambiguous_records':ambiguous,
                 'list_readable_for_lookup':recognized and ambiguous == 0,
-                'matched_numbers':matched, 'unmatched_numbers':sorted(n for n in lookup[0] if n not in matched),
-                'date':day.isoformat(), 'from':lookup[1].isoformat(), 'case_numbers':lookup[0],
-                'day_records':found, 'total_records':len(incidents), 'excluded_records':len(incidents)-len(found),
+                'day_records':found, 'total_records':len(incidents),
+                'excluded_records':len(incidents)-len(found),
                 'field_names':sorted({key for record in incidents[:FIELD_NAME_SAMPLE] for key in record})}
-    day_records = [record for record in incidents if on_authorized_day(record, day)]
-    return {'date':day.isoformat(), 'day_records':day_records,
-            'total_records':len(incidents), 'excluded_records':len(incidents)-len(day_records)}
+    kept = []
+    excluded = {'malformed_timestamp': 0, 'ambiguous_timezone': 0, 'outside_authorized_day': 0}
+    for record in incidents:
+        reason = exclusion_reason(record, day, start)
+        if reason is None:
+            kept.append(record)
+        else:
+            excluded[reason] += 1
+    return {'date':day.isoformat(), 'from':start.isoformat(), 'day_records':kept,
+            'total_records':len(incidents), 'excluded_records':len(incidents)-len(kept),
+            'excluded_malformed_timestamps':excluded['malformed_timestamp'],
+            'excluded_ambiguous_timezone':excluded['ambiguous_timezone'],
+            'excluded_outside_authorized_day':excluded['outside_authorized_day']}
 
 def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-readonly')):
     # The only public diagnostic is a pair of fixed enum values. In particular,
@@ -261,10 +306,7 @@ def main(env=None, opener=None, clock=None, emit=print, staging=Path('/tmp/city-
         emit('READ_ONLY_COMPLETE_PRIVATE_ARTIFACT')
         return 0
     except Exception as error:
-        emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error) + '_NO_CASE_WRITES')
-        names = safe_header_names(error)
-        if names:
-            emit('READ_ONLY_HTTP_HEADER_NAMES_' + names)
+        emit('READ_ONLY_FAILED_' + current_phase + '_' + safe_failure_code(error, current_phase) + '_NO_CASE_WRITES')
         return 1
 
 if __name__=='__main__':

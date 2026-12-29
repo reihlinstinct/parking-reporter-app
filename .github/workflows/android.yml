@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   changes:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.filter.outputs.code }}
@@ -49,7 +50,7 @@ jobs:
           fi
   build:
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (needs.changes.outputs.code == 'true') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -60,20 +61,34 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Restore exact dependency-only cache
+      - name: Compute dependency-only cache identity
+        id: dependency-identity
+        run: python3 scripts/dependency_cache_identity.py
+      - name: Restore exact or compatible trusted dependency-only cache
         id: dependency-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
             !~/.gradle/caches/modules-2/**/*.lock
-          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v1-${{ hashFiles('settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-${{ steps.dependency-identity.outputs.exact }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-
       - run: sh scripts/prepare_wrapper.sh
       - name: Warm pinned plugins before build or emulator tests
         run: python3 scripts/warm_gradle_plugins.py
+      # Ubuntu provides python3. testDebugUnitTest includes real HTTP client
+      # and submission-state tests that own a shared Python server child process
+      # on an ephemeral loopback port. No external network or credentials.
       - name: Build debug and verify release code generation
         run: |
           sh gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest compileReleaseKotlin
+      - name: Publish compiler-generated Room schemas
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: room-schemas
+          path: app/schemas/
       - name: Retain generated assistant diagnostics
         if: always()
         run: |
@@ -123,11 +138,11 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2
             !~/.gradle/caches/modules-2/**/*.lock
-          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v1-${{ hashFiles('settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-${{ steps.dependency-identity.outputs.exact }}
   emulator-matrix:
     name: emulator (${{ matrix.api }})
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (needs.changes.outputs.code == 'true') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
@@ -147,14 +162,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Restore exact dependency-only cache
+      - name: Compute dependency-only cache identity
+        id: dependency-identity
+        run: python3 scripts/dependency_cache_identity.py
+      - name: Restore exact or compatible trusted dependency-only cache
         id: dependency-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
             !~/.gradle/caches/modules-2/**/*.lock
-          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v1-${{ hashFiles('settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-${{ steps.dependency-identity.outputs.exact }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-
       - run: sh scripts/prepare_wrapper.sh
       - name: Warm pinned plugins before build or emulator tests
         run: python3 scripts/warm_gradle_plugins.py
@@ -242,7 +262,7 @@ jobs:
   # Preserve the existing branch-protection context without changing settings.
   emulator:
     name: emulator
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [changes, emulator-matrix]
     runs-on: ubuntu-24.04
     steps:
@@ -264,7 +284,7 @@ jobs:
     permissions:
       contents: read
     name: Run summary
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [changes, build, emulator-matrix, emulator]
     runs-on: ubuntu-24.04
     steps:

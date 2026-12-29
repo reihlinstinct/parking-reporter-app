@@ -64,7 +64,10 @@ class MarkerTest(unittest.TestCase):
                     'rootProject.name="MunicipalApiBridge"')
         self.assertEqual(expected, compact)
         workflow = (ROOT / '.github/workflows/api-bridge.yml').read_text()
-        self.assertIn('--dependency-verification strict', workflow)
+        # Strict verification lives in the retry helper, which the workflow calls for every Gradle run.
+        self.assertIn('scripts/gradle_bridge_compile.sh', workflow)
+        self.assertNotIn('sh gradlew', workflow)
+        self.assertIn('--dependency-verification strict', (ROOT / 'scripts/gradle_bridge_compile.sh').read_text())
 
     def test_configuration_trust_exception_trips_guard(self):
         metadata = ET.parse(ROOT / 'api-bridge/gradle/verification-metadata.xml').getroot()

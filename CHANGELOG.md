@@ -6,6 +6,469 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-27
+
+### Features
+
+- feat(core): description-language provenance and whole-text ownership (7532a5f)
+
+### Fixes
+
+- fix(batch): distinguish read-only bridge failure phases (0d7738b)
+- fix(ci): distinguish rendering test limits from reviewer independence (3dcaede)
+- fix: separate approved submission execution from development source (28913ef)
+- fix(privacy): vendor inactive scanner with separate source digests (#1072) (aa07e24)
+- fix: preserve fixed diagnostic for invalid preflight encoding (dff4fcf)
+- fix(a11y): name photo removal buttons by displayed position (5dd3d9a)
+- fix(review): distinguish address data unavailable from no unique match (refs #661) (121539e)
+- fix(readonly): classify response-read interruptions as transport (refs #597) (4add2cd)
+- fix(privacy): vendor inactive scanner and independent source pins (0e95bb5)
+- fix(ci): preserve digest retries on diagnostic stream errors (84084b5)
+- fix(ci): paginate check runs in the batch source guard (49d941e)
+- fix(batch): strict plate forms and per-path attribution in history guard (e4d460a)
+- fix(batch): align photo dedup with the photo+plate guard identity (afa35ee)
+- fix(photo): apply EXIF orientation before the bridge compression (72e893a)
+- fix: never call fact-blanked frozen text engine-owned (#779 re-review) (c8093ab)
+- fix: catalog-sourced codes, safe edit/recovery stamping, blank guard (#779 review) (bc017a0)
+
+### Other changes
+
+- Merge main into release/v0.63.1 (3b96c0d)
+- Merge pull request #1073 from reihlinstinct/fix/v2-explicit-photo-optional-policy (a41ac17)
+- Merge pull request #1088 from reihlinstinct/fix/launcher-vector-separators (9ffb401)
+- Merge pull request #1147 from reihlinstinct/fix/android-issue-1127 (b37f350)
+- Merge pull request #1154 from reihlinstinct/fix/review-rendering-scope-note (eafa051)
+- Merge pull request #1155 from reihlinstinct/fix/1121-class-only-orphan-sweep (a76131f)
+- Merge pull request #1157 from reihlinstinct/fix/case-readonly-ref-permitted-ancestor-guard (0eedb5b)
+- Case-readonly: derive protected paths from the reader imports (f7aefb6)
+- Case-readonly: run on the refs the environment permits, bind an unchanged reader (0d9961f)
+- Merge pull request #1158 from reihlinstinct/docs/source-guard-wait-cap-180 (b41f283)
+- Merge pull request #1041 from reihlinstinct/fix/batch-bridge-phase-987 (9fe6de6)
+- docs: align source-guard wait cap and scope with implementation (refs #724) (20329b4)
+- Log startup orphan sweep failures without exception details (3523989)
+- Merge pull request #1070 from reihlinstinct/fix/review-gate-provenance-revocation (12fca6d)
+- Merge pull request #1152 from reihlinstinct/fix/city-read-filing-pin-20261226 (4a7f4ef)
+- Check the reviewed filing-head city probe under the main gate (c14769c)
+- Merge pull request #1144 from reihlinstinct/feat/shortcut-private-candidate-intake (4988098)
+- Sync main and retain both offline CI suites (ad669b7)
+- Merge pull request #1149 from reihlinstinct/fix/android-issue-1124 (d15bed1)
+- Merge pull request #1148 from reihlinstinct/fix/android-issue-1126 (6141159)
+- Merge pull request #1150 from reihlinstinct/fix/android-issue-1122 (41548b2)
+- Merge pull request #1146 from reihlinstinct/fix/android-issue-1132 (7391483)
+- Keep wrapper pin enforcement and test download cleanup in CI (1e78753)
+-  (4f803b8)
+-  (a1f5ede)
+-  (f2a5a22)
+- Document vendored privacy scanner provenance and limits (0fab920)
+- Pin isolation test inventory and source ref clauses (5bb1291)
+- Merge pull request #1143 from reihlinstinct/fix/batch-case-number-list (6d34c2b)
+- Conform intake layout and enforce supported originals (86ea98b)
+- Add inactive private queue for Shortcut photo candidates (74df36a)
+- Preserve ordered private case lists for approved photo batches (91ac922)
+- Merge pull request #1142 from reihlinstinct/fix/1139-direct-writer-claims (0421c0f)
+- Reserve fallback originals on the fenced private ledger (7b67757)
+- Merge pull request #1140 from reihlinstinct/fix/1139-shared-report-holds (37df039)
+- Merge pull request #1141 from reihlinstinct/fix/refresh-city-catalog-20261225 (3a02da9)
+- Refresh municipal subject baseline from verified December catalog (689c01f)
+- Merge pull request #1138 from reihlinstinct/fix/1137-city-catalog-diagnostic (c45dbc4)
+- Merge pull request #1136 from reihlinstinct/fix/1134-workflow-quota (f613ff4)
+- Keep the unique-object byte budget for shared holds (a5d0911)
+- Validate every shared hold path without double-counting blobs (8dbe709)
+- Merge pull request #1135 from reihlinstinct/fix/1133-safe-git-push (2978ca2)
+- Honor shared original holds across report admission paths (7966b4e)
+- Keep dashboard isolation guard in the canonical form (4b4a62f)
+- Classify city catalog failures without logging responses (06a3697)
+- Coalesce dashboard refreshes and bound release label reads (2f146cf)
+- Block credential-bearing branch pushes and keep Git diagnostics private (8066ad2)
+- Merge pull request #1131 from reihlinstinct/fix/org-execution-isolation-recut (18f616c)
+- docs: state that submission execution stays original-only (33eecf0)
+- Qualify one-case CI recovery after confirmed non-intake (#1061) (fe0ca99)
+- ci: run VPN login admission boundary tests in repository checks (#1081) (5c40337)
+- Qualify defensive held-issue recovery offline (063cf93)
+- test(ci): drop VPN admission from the unwired baseline now that it runs (cf8f60a)
+- test(vpn-admission): cover valid-SHA mismatch refusal (refs #1052) (deec1aa)
+- ci: run VPN login admission boundary tests in repository checks (refs #1052) (5ffe6f7)
+- Add inactive issue successor storage verification and tests (#1087) (d7e50ff)
+- Retry the pinned OCR model and wrapper downloads (#1125) (eec2959)
+- Retry the pinned OCR model and wrapper downloads (4188232)
+- Merge pull request #779 from reihlinstinct/feat/android-description-language-prep (c5eaf09)
+- Merge pull request #1090 from dani1291/test/ci-script-coverage-1084 (5d54a51)
+- Merge pull request #1120 from reihlinstinct/fix/1119-ledger-session-lifetime (8168627)
+- Make the removal-boundary test a top-level case (#1120) (21d8b89)
+- Keep the released original's delete inside the admitted region (#1119, #1120) (a92bc6f)
+- Fix the ledger session review findings (#1119, #1120) (5466d28)
+- Own the ledger database lifetime explicitly (#1119) (463005b)
+- Merge pull request #1118: Close outgoing photo compressor resources explicitly (04d6ec7)
+- Close outgoing photo compressor resources explicitly (6e1d67f)
+- Merge pull request #1117: Run compressor orientation tests in hosted Python CI (56e2da8)
+- Run compressor orientation tests in hosted Python CI (1aefeec)
+- Merge pull request #1042: Apply EXIF orientation before photo compression (2e803a6)
+- Merge pull request #1114: Diagnose invalid municipal response JSON (5782c4f)
+- Merge pull request #1115: Document the Stable writer coordination proposal (7dc3e08)
+- Document proposed Stable writer coordination (aa0964d)
+- Diagnose malformed GitHub source reads during batch admission (5030964)
+- Merge pull request #1112: Retry transient README dashboard API reads (24e73df)
+- Retry transient dashboard reads and label API failures (6d6037c)
+- Merge pull request #1110 from reihlinstinct/stable-staging-regression (0234609)
+- test: guard evidence-reuse staging across worker versions (ca4e1d3)
+- Merge pull request #1107 from reihlinstinct/test/topic-picker-bootstrap-1022 (4d024bb)
+- Merge pull request #1108 from reihlinstinct/fix/offline-preflight-encoding-899 (6b5dd53)
+- Merge pull request #1106 from reihlinstinct/test/mock-municipal-redirect-931 (6fc908c)
+- Merge pull request #1105 from reihlinstinct/fix/he-language-guide-1103 (6c07d68)
+- test: check visible phases of Android topic picker bootstrap (7da7572)
+- test: verify mock redirect refusal and strict attachment lifetime (fa70a64)
+- docs: clarify Android display-language choices (2a3d00e)
+- Merge pull request #1104 from reihlinstinct/fix/history-refusal-diagnostics (fe7d3aa)
+- Distinguish safe parking history refusal reasons (6ba8811)
+- Merge pull request #1094: document Android display languages (f924584)
+- Merge pull request #1076: use fictional case references in local municipal fixtures (9a451fa)
+- Merge pull request #1062: document coordinator review finding records (34a3400)
+- Merge pull request #1063: assert exact language refusal reasons (c3cdf45)
+- Merge pull request #1082: settle draft-save test before retrying (549354f)
+- Guard the synthetic draft-save retry at the timeout boundary (fbca6b8)
+- Merge pull request #1102: approved issue create diagnostics (8ae0f1c)
+- Diagnose approved issue create outcomes without exposing report data (8c2c8e8)
+- Merge pull request #1075 from reihlinstinct/fix/retire-legacy-manual-trial-lanes (6a4b6c4)
+- Merge branch 'main' into fix/retire-legacy-manual-trial-lanes (7a3d996)
+- Merge pull request #1101 from reihlinstinct/test/full-flow-compose-v2-api30 (ee260f8)
+- test(android): use the Compose v2 rule for synthetic full-flow tests (b9fc649)
+- Merge pull request #1100 from reihlinstinct/docs/1099-approved-batch-route-wording (b8f082e)
+- Merge branch 'main' into fix/retire-legacy-manual-trial-lanes (a3002f7)
+- docs: clarify approved batch route names (0680cbe)
+- Merge pull request #1098 from reihlinstinct/docs/architecture-current-2026-12-21 (bef2646)
+- docs: retain weekly emulator caveats and clarify stale workflow wording (39fbdb8)
+- docs: update Android architecture and preview status (15279a4)
+- Merge pull request #1095 from reihlinstinct/fix/780-photo-remove-accessible-ordinal (2da0611)
+- Merge pull request #1079 from reihlinstinct/fix/661-lookup-states (7f23faf)
+- Merge pull request #1078 from reihlinstinct/fix/597-read-diagnostics (d636756)
+- Preserve restored addresses across lookup availability changes (14499e2)
+- Keep fixed-day TLS errors distinct from staging I/O (b870ebd)
+- Merge pull request #1096 from reihlinstinct/ci/1089-test-only-qualification (1d6324d)
+- ci: qualify the exact offline #1089 test ref (7450ead)
+- docs(android): explain display languages in the Hebrew guides (9e4bbfe)
+- ci: run the Python script wiring guard (9e896b8)
+- test: detect unwired Python script suites (68642cc)
+- Merge pull request #1089 from reihlinstinct/fix/issue-vehicle-categories (edc6562)
+- Admit plated 1068/4418 reports on the approved issue route (74a9bc0)
+- Merge pull request #1077: release waits for a bumped version tag (af6b250)
+- Let a merged version bump wait for its tag without failing the release check (2434157)
+- Normalize launcher vector coordinate separators (928ac9e)
+- Add inactive successor storage verification and composed tests (7a36c60)
+- Remove unused boolean wrapper from fixed-day reader (7740fad)
+- Keep review address lookup single-flight across readiness changes (89d2b3c)
+- Isolate address lookup state across data availability changes (6d012d6)
+- Preserve a useful test failure when the draft record is missing (473b9fb)
+- Keep crossing failure guidance specific to the active lookup (e71043e)
+- Verify the persisted revision after the status wait (f842c08)
+- Separate missing lookup and typed address no-match feedback (971d98b)
+- Keep local staging I/O distinct from transport faults (5384930)
+- test(review): poll the saved confirmation instead of runBlocking in waitUntil (refs #1034) (0d3e6eb)
+- Prepare Android release candidates without writing main (44f4612)
+- Use explicit fictional mock case references (e3dfda5)
+- Remove retired submit controls from login-only trial (5b91d63)
+- Retire the legacy manual trial filing lanes (b10a4c7)
+- Harden vendored privacy coverage and checkout isolation (380528d)
+- Require explicit topic policy for photo-free V2 preparation (ab4826e)
+- Merge pull request #1069: Harden pre-intake issue recovery (e890e83)
+- Reject invalid or dismissed native review evidence (a918e87)
+- Exercise the exact transport pin in synthetic worker entrypoint tests (bb84fbc)
+- Verify owner staging readback before emitting acknowledgment transport pins (67a8bc3)
+- Prepare acknowledged reuse package with a preselected transport path (19a5ea5)
+- Require exact archive transport lineage and ledger revision for reuse (abe38e9)
+- Keep evidence reuse acknowledgments bound across package transport (d5879fc)
+- Merge pull request #1067 from reihlinstinct/docs/nonvehicle-claims-preflight (db12faa)
+- Document nonvehicle fields and live claims preflight (14fa133)
+- Assert language refusal reasons in translation vectors (1a7e038)
+- Record the coordinator review disposition boundary (fc4786d)
+- Merge PR #1059: Record coarse metadata for approved batch digest failures (e7e3ddd)
+- test(ci): keep digest and transient retry tests separate (70f22ef)
+- chore(ci): report coarse metadata for batch digest failures (dfeff66)
+- Merge pull request #1058 from reihlinstinct/fix/batch-source-check-pagination (9df1c25)
+- Give offline source diagnostics realistic check-run IDs (a7a06bc)
+- Validate check-run IDs on single-page responses too (28f0592)
+- Merge pull request #1055 from reihlinstinct/fix/photo-plate-guard-history (3afbbbf)
+- Require canonical archive evidence for completed streetlight claims (9abd6cb)
+- Use the keyed issue reservation for verified legacy streetlight evidence (a9d2e70)
+- Require positive history attribution before shared-photo admission (567ff40)
+- Merge pull request #1053 from reihlinstinct/fix/compact-template-warning (12ab765)
+- Explain how to edit a template description manually (bf076bd)
+- test(photo): synthetic EXIF-orientation regression tests for the compressor (317ff5f)
+- Merge current main into description-language provenance preparation (4b00f73)
+
+### Fixes
+
+- Identify the GitHub read that refused a malformed source response without printing its body or weakening batch admission (#1113).
+
+## [0.63.0] - 2026-12-11
+
+### Features
+
+- feat(photos): stage reviewed multi-photo bytes for offline recovery (f36cd73)
+- feat(history): search sent identifiers and copy exact city case number (bec8721)
+
+### Fixes
+
+- fix(submission): respect Unicode boundaries around displayed plates (eb07e8a)
+- fix(submission): normalize regular plate text before required preflight (9226c57)
+- fix(security): finish owned cleanup after malformed inventory (a6a2042)
+
+### Other changes
+
+- Merge pull request #937 from reihlinstinct/fix/808-cleanup-followup (12c6ea6)
+- Merge pull request #788 from reihlinstinct/security/config-storage-784 (4f73037)
+- Merge pull request #1051 from reihlinstinct/ci/review-disclaimer-context (6a95553)
+- ci: handle colon-separated test execution explanations (fdbe45c)
+- Merge pull request #1049 from reihlinstinct/ci/stable-city-probe-parity (33330ff)
+- ci: distinguish test execution limits from review disclaimers (00555b7)
+- ci: verify Stable city probe parity on the approved carrier (c1ba412)
+- Merge pull request #1046 from reihlinstinct/feat/offline-reviewed-attachment-recovery (b12bb0b)
+- test: initialize fresh-install directory for synthetic attachment restart (24b7b6a)
+- Merge pull request #1044 from reihlinstinct/fix/approved-batch-plate-preflight (52fb373)
+- Merge pull request #1045 from reihlinstinct/feat/local-history-search-copy (81a36b8)
+- test(photos): keep synthetic restart out of instrumentation arguments (17c2d23)
+- Merge pull request #1040 from reihlinstinct/deps/filelock-4.3.3 (f7b59de)
+- build(deps): bump filelock to 4.3.3 (symlink security fix) (635e92a)
+- Merge current qualified main into credential-safe preparation and cleanup (af794ce)
+- Merge current qualified main into credential-safe preparation and cleanup (d82f0b6)
+- Avoid plaintext prepared JSON and use keyed VPN cleanup tags (38613b1)
+
+## [0.62.0] - 2026-12-09
+
+### Features
+
+- feat(issue): reviewed builder for the bound REUSED_PHOTO acknowledgment from the run's exact snapshot (#954) (f911f11)
+
+### Fixes
+
+- fix(issue): refuse a manifest without usable originals in the acknowledgment builder (9d32d82)
+- fix(issue): deep-copy approvals in the acknowledgment builder; test that inputs are not mutated (32acfce)
+
+### Other changes
+
+- Merge pull request #1039 from reihlinstinct/submission/stable-main-20261209 (4a46bda)
+- docs: note stable submission refresh (37cbea1)
+- Merge pull request #993 from reihlinstinct/docs/stabilization-20261203 (b96dbba)
+- docs: use repository-relative script paths; mark the saved-route gate owner/path as unconfirmed (review 6258939317) (5109ab2)
+- Merge pull request #984 from reihlinstinct/feat/954-reused-photo-ack-builder (50813dc)
+- docs: stabilization plan from the 2026-12-03 filing incident (c0024c4)
+
+## [0.61.1] - 2026-12-08
+
+### Fixes
+
+- fix(ci): the task-graph dry run also goes through the retry helper (6cf4071)
+- fix(ci): api-bridge compile uses the offline-first retry helper (45f3d4e)
+- fix(batch): compile offline from the restored cache first, then online with retries (62fed3e)
+- fix(batch): submit job restores the exact dependency cache instead of a cold resolve (4a378f5)
+- fix(batch): release route uses its own source guard in the submit path (ef29f1d)
+
+### Other changes
+
+- Merge pull request #1038 from reihlinstinct/ci/weekly-37-nonblocking (e92066d)
+- ci: make the experimental API 37.0 weekly probe non-blocking (48f9413)
+- Merge pull request #1036 from reihlinstinct/test/932-screenshot-inventory (264c399)
+- Merge pull request #1035 from reihlinstinct/ci/helper-remaining-gradle (9f0f019)
+- test(docs): inventory all ten synthetic review screenshots (5539932)
+- ci: route the remaining online bridge gradle calls through the retry helper (9c042db)
+- Merge pull request #1031 from reihlinstinct/fix/api-bridge-compile-retry (173dab1)
+- Merge pull request #1033 from reihlinstinct/fix/review-recreation-flake (bca6f0e)
+- test: use waitUntil for the save retry instead of a sleep loop (96e81ae)
+- test: wait for idle before reading the busy/failed status (61db145)
+- test: ReviewRecreationTest retries save only on the busy refusal and names the visible status on failure (feb327a)
+- test(ci): bridge integrity tripwire accepts the strict flag inside the retry helper (a7ef65a)
+- test(ci): kotlin plugin marker test follows the strict flag into the retry helper (c507cdb)
+- Merge pull request #1030 from reihlinstinct/ci/codeql-on-push-main (cb13fcf)
+- ci(codeql): also run on every push to main (589ef3a)
+- Merge pull request #1029 from reihlinstinct/fix/batch-bridge-dependency-cache (0820cbf)
+- Merge pull request #1028 from reihlinstinct/fix/release-route-source-guard (22f3cac)
+- Merge pull request #1025 from reihl-tab/warm-budget-996 (1206e36)
+- Enforce explicit warm-step budget in warm_gradle_plugins (76abf61)
+- test(ci): assert the warm step worst-case time budget (#1018) (4cb0c3c)
+- docs(gradle): describe the Central mirror as GCS-hosted, not official (#1017) (3a078a6)
+- ci: pin wrapper-validation to the peeled v4.4.3 commit (#1016) (190ef08)
+- test(batch): rename the admission diagnostics test class for all-phase coverage (#1019) (792e6ec)
+- test(batch): pin abort-signal propagation and temp cleanup in the ad hoc builder (#1015) (f1b2427)
+- test(android): tighten fresh-empty request-text oracle and clarify visibility checks (#1020) (0b29539)
+
+## [0.61.0] - 2026-12-04
+
+### Features
+
+- feat(readonly): optional bounded history window for own-case read (GET only), refs #1009 (32436ec)
+- feat(parking): ad-hoc batch builder for mixed category submissions (#998) (36405a1)
+- feat(fetch): bounded retry on transient fetch failures (#993 item 4) (e2a3245)
+- feat(fetch): distinct fetch-reason tokens (#993 item 3) (76bff19)
+- feat(batch): canonical ad-hoc batch builder (#993 item 2) (06b3627)
+- feat(submission): frozen green submission branch as filing lane (32f4de8)
+- feat(submission): owner-approved claim release route (RELEASE_HELD_CLAIM) (ad098be)
+
+### Fixes
+
+- fix(batch): refuse outgoing photos over the bridge size, side and pixel limits at build time; add compress helper (acb45a0)
+- fix(ci): route the review gate through GraphQL check runs (#1001) (f8f6a68)
+- fix(review-gate): import time for the rate-limit backoff, with retry tests (5423e9d)
+- fix(review-gate): guard backward pagination with hasPreviousPage (0c54efb)
+- fix(adhoc-batch): stage output and atomically rename so hard links cannot truncate inputs (028b3e3)
+- fix(review-gate): sweep via GraphQL to stop exhausting the REST rate limit (7377065)
+- fix: pin builder inputs to regular files under base (e479106)
+- fix(saved-route): paginate check-run reads (#993 item 1) (b969298)
+- fix(submission): late-bind the guard pin so the frozen-clock tests patch it (6be9181)
+- fix: compile Compose 1.13 against Android API 37.1 (fafa12f)
+
+### Other changes
+
+- Merge pull request #1012 from reihlinstinct/fix/test-summary-cleanup (0f0f39a)
+- test_summary: drop vestigial class= branch (Gemini low note on #1012) (b9d8289)
+- test_summary: close log handles explicitly and drop unused started binding (fixes #775) (ee31d58)
+- Merge pull request #1010 from reihlinstinct/feat/case-history-read (9444797)
+- docs+test(readonly): no upper-bound contract; future records dropped locally; result adds only 'from' (review 6175546093) (07fd6d5)
+- Merge pull request #1006 from reihlinstinct/fix/ksp-central-mirror (f7f1194)
+- Merge pull request #1007 from reihlinstinct/fix/outgoing-photo-bridge-limits (cbdd41c)
+- Merge pull request #1005 from reihlinstinct/feat/claims-release-tests (9039a25)
+- test(batch): synthetic preflight fixtures use the photo_check hook (581039e)
+- build: mirror KSP in both scopes, jitpack-exclusive tesseract, probe mirror (673d076)
+- Merge pull request #1000 from reihlinstinct/feat/fetch-bounded-retry (a00f933)
+- build: route general plugin resolution through the Central mirror too (7f9c61f)
+- build: resolve Central artifacts through Google-hosted mirror first (a6a5168)
+- Merge pull request #999 from reihlinstinct/feat/fetch-reason-tokens (2fbcaf9)
+- Merge pull request #884 from reihlinstinct/dependabot/gradle/androidx.compose-compose-bom-2026.11.01 (96de322)
+- test(claims): owner-approved claim release path coverage (plan 993 item 5) (8316230)
+- test(review-gate): adapt decision-writer tests to the snapshot flow; head check before lazy reads (fd27ab9)
+- test(review-gate): move GraphQL sweep into canonical source and adapt update tests (a82e46c)
+- Merge pull request #997 from reihlinstinct/fix/saved-route-check-run-pagination (c6c4e40)
+- Merge remote-tracking branch 'origin/main' into bump-884 (80e1842)
+- Merge pull request #983 from reihlinstinct/test/issue-979-entrypoint-sys-path (f96ae1a)
+- Merge pull request #972 from reihlinstinct/ci/ksp-warm-backoff (0486a6a)
+- Merge pull request #985 from reihlinstinct/review-gate-log-403-endpoint (f4014b0)
+- Merge current main into compose-bom 2026.11.01 update; keep both changelog sections (62463e2)
+- Merge pull request #994 from reihlinstinct/feat/claim-release-path (f2b70d0)
+- Merge pull request #995 from reihlinstinct/fix/review-gate-trigger (e2db6f3)
+- ci(review-gate): migrate off pull_request_target to unprivileged ping + workflow_run (92ad35f)
+- ci(review-gate): log the failing API endpoint and message on HTTP errors (a5cb333)
+- ci: rerun emulator (29) after a single EntryPointsTest Compose timeout (f7ee85b)
+- test(issue): put the repository root on the path so the entrypoint tests can patch trial.l2tp (#979) (6d7558b)
+- Merge main into compose-bom 2026.11.01 update; pin test follows the BOM bump (c323de3)
+- ci: back off longer on pinned KSP resolution failures (Maven Central 429) (3c1bc81)
+- Merge current main into Compose BOM update (697d12b)
+- build(deps): bump androidx.compose:compose-bom (997cfe0)
+
+### Build
+- Compile against Android API 37.1 for Compose BOM 2026.11.01. Runtime target/minimum remain API 37/26; device acceptance is checked separately.
+## [0.60.1] - 2026-12-03
+
+### Fixes
+
+- fix: preserve safe batch failure phase and fetch status (#890) (5b3026a)
+
+### Other changes
+
+- Merge pull request #891 from reihlinstinct/preserve-batch-failure-phase (8850989)
+- Merge pull request #986 from reihlinstinct/revert957 (d9885e1)
+- Revert "Merge pull request #957 from reihlinstinct/feat/passport-derived-id-20261130" (6f87ccb)
+- Merge main into closed batch failure phase: keep both the phase-based failure token and main's stage tokens (9ab4da7)
+- Merge pull request #973 from reihlinstinct/bump-caller-pin-a8f80859 (6b95dda)
+- ci: bump gemini-review caller pin to a8f808593101 (1eb4a71)
+- Merge qualified main into closed batch diagnostics (2c67f13)
+## [0.60.0] - 2026-12-01
+
+### Features
+
+- feat: passport ID v5, ASCII-only normalization, shared vectors, offline safeguard text (#958 #959 #960 #961) (229fad3)
+- feat: passport ID review follow-ups (6418ab9)
+- feat: passport ID scheme v4, first digit always 5 to 9 (15221c8)
+- feat: passport ID scheme v3, first digit never 2 or 3 (81ed706)
+- feat: passport ID scheme v2, 8 hash digits plus Israeli check digit (438a0d2)
+- feat: derive passport-holder city ID from a hash of the passport number (d3ddc02)
+- feat(review): prepare authenticated email evidence verifier without activation (7a1b16c)
+- feat(issue): bind and submit complete multi-original nonvehicle evidence (d569b22)
+- feat: add inactive native batch intent contract (#922) (de7ea01)
+- feat: add inactive once-only bollard evidence followup core (78a2637)
+
+### Fixes
+
+- fix: move shared passport vectors to test resources (layout contract) (f153d0b)
+- fix(ci): warm pinned plugins before snapshot APK build (fb295ed)
+- fix(review): bind stable facts author identities and source base (766b5ef)
+- fix(issue): authenticate every nested accepted archive evidence pair (2e1fef2)
+- fix(issue): refuse cross-shape stable identity duplicates before effects (c7daa0b)
+- fix(native): accept canonical CRM-only municipal receipts (053ea0b)
+- fix(ci): stable release-independent dependency cache and bounded fallback (#816) (eea5fd9)
+
+### Other changes
+
+- Merge pull request #935 from reihlinstinct/feat/authenticated-review-import (d3a47f9)
+- Merge pull request #934 from reihlinstinct/feat/multi-original-nonvehicle-issues (146c654)
+- ci: retrigger after Maven Central 429 on pinned KSP resolution (7887e4d)
+- Merge pull request #822 from reihlinstinct/infrastructure-evidence-core (4ef0a8d)
+- Merge main into multi-original issues: fit multi-original execution to reserve-all-before-create batch flow (10c6f08)
+- Merge main into branch; keep both test lists (a2705a5)
+- Merge main into branch; keep both test lists (b8738bf)
+- Merge pull request #918 from reihlinstinct/feat/mixed-issue-batch-20261126 (59a282c)
+- Merge pull request #817 from reihlinstinct/fix/android-dependency-cache-identity (5503c04)
+- Merge pull request #871 from reihlinstinct/feat/bounded-photo-append (7f83abf)
+- Merge pull request #746 from reihlinstinct/test/shared-municipal-http (7c1f108)
+- Merge pull request #923 from reihlinstinct/feat/native-batch-intent-contract (0d98d74)
+- Merge pull request #938 from reihlinstinct/fix/snapshot-plugin-warm-preflight (13fbf56)
+- Merge pull request #878 from reihlinstinct/dependabot/gradle/androidx.camera-camera-view-1.7.0 (f9f7088)
+- Merge pull request #876 from reihlinstinct/dependabot/gradle/androidx.camera-camera-camera2-1.7.0 (e99f069)
+- Merge pull request #967: relax review gate to any qualifying review (7ec2d12)
+- ci: retrigger after transient KSP dependency resolution failure in display job (c21c013)
+- ci(review-gate): pass the review statuses when any qualifying review exists (f985387)
+- Merge pull request #957 from reihlinstinct/feat/passport-derived-id-20261130 (952a37e)
+- docs: drop ID-shaped literal from passport note (privacy scan) (5c7de45)
+- test(review): run import and decision adversarial suites in CI (0b0849d)
+- test: compare request counters with Android-compatible JSON APIs (ec91422)
+- Merge current main and adapt shared synthetic HTTP tests (4e1f2b3)
+- Merge current main into release-stable dependency cache identity (4c1a0e0)
+- PR918 follow-up: reservation residue test, vehicle Warning-boundary doc, unrelated-journal alias negative test (da5f38e)
+- Support explicit same-original mixed issue batches with all-case reservation (cecd052)
+- chore(deps): integrate current qualified main into CameraX PR878 (f01a26d)
+- chore(deps): integrate current qualified main into CameraX PR876 (9194337)
+- Merge qualified main preserving bounded append and private boundary checks (aac24cd)
+- build(deps): bump androidx.camera:camera-view from 1.4.2 to 1.7.0 (4c55f1a)
+- build(deps): bump androidx.camera:camera-camera2 from 1.4.2 to 1.7.0 (b47fcb1)
+- Anchor actual-worker test imports to repository root (23207d2)
+- Cover full bounded worker and real CAS provenance boundaries (0dc485e)
+- Run bounded image tests in pinned dependency environment (f05512d)
+- Add explicit bounded twenty-photo append continuation (1d79664)
+- docs: separate simulator provenance from unverified case-read admission (96bedbe)
+- test: cover documented queued-case receipt and exact attachment identifier pair (5671d81)
+- test: isolate invalid success flags from unrelated missing-field failures (b770ca2)
+- docs: describe shared HTTP contract coverage and native verification limits (0cb7c93)
+- test: run bounded reader against shared HTTP success and failure cases in CI (a1679d1)
+- test: exercise real Android transport and submission state over shared HTTP (7d85908)
+- test: extend shared municipal server for bounded case reads and client faults (fb92fff)
+
+## [0.59.0] - 2026-11-30
+
+### Features
+
+- feat(native): prepare inactive versioned wire intent journal (29b0ef8)
+
+### Other changes
+
+- Merge pull request #926 from reihlinstinct/feat/native-wire-durable-inactive (c798a29)
+- Merge main into feat/native-wire-durable-inactive (d336300)
+- Merge pull request #930 from reihlinstinct/review/qualified-review-and-reasoned-decision (5229124)
+- ci: run the v2 decision-gate suite in hosted repository checks (92a9507)
+- Merge pull request #946 from reihlinstinct/fix/batch-worker-stage-log (608561d)
+- Merge pull request #945 from reihlinstinct/fix/diagnose-report-batch-reader (69daf86)
+- test: locate the general-route call, not its definition, in the stage order check (97a091c)
+- approved batch worker: label bridge and execute stages after the guard (48206f9)
+- diagnose-batch-input: refuse unsupported package kinds, offer only issue and report kinds (2390a33)
+- approved batch worker: log stage token and exception class on refusal (217c678)
+- diagnose-batch-input: read general report batches with the report reader (466ac76)
+- ci: separate qualified review from reasoned finding disposition (3e7e777)
+- Merge pull request #928: recognize approved N9 native reviewer (cd8deaa)
+- ci: recognize approved N9 native reviewer without weakening gate (70c1f82)
+- Merge pull request #879 from reihlinstinct/dependabot/github_actions/actions/setup-java-6.3.0 (9bb160b)
+- Merge pull request #874 from reihlinstinct/dependabot/pip/certifi-2026.11.20 (d1173d3)
+- Merge qualified current main into dependency PR874 (1a5fec9)
+- Merge current main into dependency PR874 qualification (36d0bbe)
+- Merge current main into setup-java dependency update (459f3a4)
+- build(deps): bump actions/setup-java from 6.2.0 to 6.3.0 (091b92f)
+- build(deps): bump certifi from 2026.10.23 to 2026.11.20 (5bc3af7)
+
 ## [0.58.2] - 2026-11-26
 
 ### Fixes
@@ -2094,3 +2557,5 @@ Every release gets a `v<version>` git tag, a matching entry here, and release no
 ### Notes
 
 - Development preview only: no live transport, no municipal endpoint or credentials in the client, no production keys.
+
+<!-- stable submission refresh 2026-12-09 -->

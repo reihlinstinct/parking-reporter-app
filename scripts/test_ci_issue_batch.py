@@ -38,8 +38,13 @@ class BatchTests(unittest.TestCase):
    args=dict(snapshots=[snap,snap],photo_oids=oids,key_id='synthetic',seed=seed,password=pw,token='synthetic',api=p,guard=p.guard,current_trees=lambda:trees,run_id='synthetic',opener=Open())
    result=execute([p.manifest],[approval],**args)
    self.assertEqual('warning',result['outcome']);self.assertNotIn('preflight',p.events)
-   state=scan([snap,snap],sha,out,a['issueIdentity'],pw,key_id='synthetic',seed=seed,photo_oids=oids)
+   path='batches/synthetic/input.zip.enc'
+   state=scan([snap,snap],sha,out,a['issueIdentity'],pw,key_id='synthetic',seed=seed,photo_oids=oids,transport_path=path)
    a['acknowledgment']=warning(sha,a['issueIdentity'],a['manifestSha256'],state['snapshot'])
+   with self.assertRaisesRegex(ValueError,'lineage required'):
+    execute([p.manifest],[approval],**args)
+   self.assertNotIn('preflight',p.events)
+   args['reuse_source']=lambda: ([snap,snap],path)
    original_preflight=p.preflight
    preflights=[]
    def strict_preflight(reports):
@@ -48,7 +53,7 @@ class BatchTests(unittest.TestCase):
    p.preflight=strict_preflight
    second=json.loads(json.dumps(p.manifest));second['report']['reportId']='synthetic-second'
    b=bind(second,key_id='synthetic',seed=seed,kind='nonvehicle',stable_issue_id='synthetic-second')
-   state2=scan([snap,snap],sha,out,b['issueIdentity'],pw,key_id='synthetic',seed=seed,photo_oids=oids)
+   state2=scan([snap,snap],sha,out,b['issueIdentity'],pw,key_id='synthetic',seed=seed,photo_oids=oids,transport_path=path)
    b['acknowledgment']=warning(sha,b['issueIdentity'],b['manifestSha256'],state2['snapshot'])
    approval2=dict(kind='nonvehicle',stableIssueId='synthetic-second',admission=b)
    result=execute([p.manifest,second],[approval,approval2],**args)

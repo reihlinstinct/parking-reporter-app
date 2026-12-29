@@ -2,7 +2,7 @@
 """Generate trusted workflow code from the standalone review gate, never at runtime.
 
 The checked-in workflow remains checkout-free. This developer-side renderer is not
-executed in the privileged pull_request_target job and never reads PR event data.
+executed in the privileged workflow_run job and never reads PR event data.
 """
 from pathlib import Path
 import argparse

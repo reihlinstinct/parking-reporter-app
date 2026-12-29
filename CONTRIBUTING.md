@@ -21,7 +21,7 @@
 ## Versioning
 
 - Semantic Versioning, derived from conventional commit subjects: `fix` bumps PATCH, `feat` bumps MINOR, a breaking change (`BREAKING CHANGE` or `!:`) bumps MAJOR.
-- Releases are automated and lightweight: `.github/workflows/release.yml` runs `scripts/release.py` only when the merged PR has the `release` label, once a day if a feat/fix/perf/revert/breaking commit landed since the last release, or on demand (workflow_dispatch). It bumps `versionName`/`versionCode`, adds the CHANGELOG.md entry, tags `v<version>` and creates the GitHub release with notes in Hebrew and English (commit subjects stay in English). Merges without the label do not release by themselves.
+- The release workflow prepares a version patch and notes on qualifying main events. Reuse or open one signed, reviewed release PR with the normal protected-main gates. Tagging and publication are a separate authorized step after the exact release commit lands; see [release preparation](docs/WRITE_GRANTS.md#release).
 - Every bug fix ships with a regression test.
 - The version is visible in the app (Settings screen).
 - No distribution outside this repository (APK, stores, municipality) without explicit owner approval.
@@ -113,8 +113,44 @@ and discards child output on failure. It is not a general publishing interface.
 Existing ad hoc publishing tools must adopt equivalent protections; adding this
 helper does not prove those tools have migrated.
 
-Run `python3 scripts/test_runtime_secret_boundaries.py` before changing a
-credential-bearing boundary. The tests assemble synthetic sentinels, inject
+For a branch push from a local publishing checkout, use
+`python3 scripts/safe_git_push.py --repo <checkout> --origin <clean-https-origin>
+--branch-ref refs/heads/<branch> --credential-file <private-file>`. Create and
+sign the commit first. This helper publishes exactly that `HEAD`, uses no force
+or upstream options, and leaves the regular GitHub review and CI gates in place.
+It refuses credential-bearing config, rewrites, and an unexpected fetch or push
+origin. The refusal is value-based and not limited to remote URLs: a URL with
+userinfo (http, https, ssh or git) or a supported token family is refused under
+any key, which is also how a credential-bearing submodule URL is caught. On top
+of that, whole key classes are refused by name: `credential.*`, `core.sshCommand`,
+`lfs.*`, `include.*`, `includeif.*`, `url.*`, `http.*.extraheader`,
+`http.*.proxy`, `remote.*.pushurl` and `remote.*.proxy`. No refusal message
+repeats the rejected value.
+
+The by-name refusals are deliberately wider than credentials: `credential.useHttpPath`,
+`lfs.locksverify` and a credential-free `remote.*.pushurl` also stop a local
+publish. That is the cost of failing closed, and it is the intended direction:
+a publishing checkout with those settings needs a separate, reviewed route
+rather than a quiet exception.
+
+Hosted workflows follow the same rule: a run block must not build a
+credential-bearing URL, because the URL becomes `remote.origin.url` of the
+clone it pushes from. `wiki-sync.yml` authenticates through a `credential.helper`
+that reads the token from the environment, so the token never appears in a URL,
+an argument or a config file. An isolated Git context prevents local configuration from redirecting
+the push. It discards subprocess output on success and failure. Verify the
+remote branch by a separate authenticated read; don't retry failures based only
+on the local exit status. Do not use this helper for repositories with required
+client-side hooks: the isolated publishing context does not use checkout hooks.
+
+Run `python3 scripts/test_runtime_secret_boundaries.py`,
+`python3 scripts/test_safe_git_push.py` and
+`python3 -m unittest discover -s tests -p test_git_push_call_sites.py` before
+changing a credential-bearing boundary. The last one is the inventory guard: it
+fails if a push line carries credential material, if any workflow or non-test
+script builds a credential-bearing URL, if a workflow pushes anything other than
+a bare remote name, or if a script pushes without going through the guarded
+helper. The tests assemble synthetic sentinels, inject
 failures, and check the complete rendered exception output. Never use a real
 credential in a regression test. Code/history scanning and error-path tests
 cover different failure modes; neither proves that a credential never leaked.

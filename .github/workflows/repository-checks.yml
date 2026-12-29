@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   scaffold:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Scaffolding and policy checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -24,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate tracked Gradle wrapper against official checksums
-        uses: gradle/actions/wrapper-validation@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+        uses: gradle/actions/wrapper-validation@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           min-wrapper-count: 1
           allow-snapshots: false
@@ -32,11 +33,27 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_address_shards.py' -v
           python3 -m unittest discover -s tests -p 'test_address_online_contract.py' -v
+      - name: Check the installed identity survives the source namespace rename
+        run: python3 -m unittest discover -s tests -p 'test_source_namespace.py' -v
       - name: Check repository foundation
         run: python3 scripts/check_repository.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - name: Shortcut private intake tests (SQLite, offline)
+        run: node --test tools/shortcut-intake/test/*.test.mjs
+      - name: Check pinned build-download failure and recovery (offline)
+        run: python3 scripts/test_prepare_build_downloads.py
+      - name: Check Python script suite CI wiring (offline)
+        run: python3 -m unittest discover -s tests -p test_script_ci_coverage.py -v
+      - name: Check Git push call sites stay credential-free (offline)
+        run: python3 -m unittest discover -s tests -p test_git_push_call_sites.py -v
+      - name: Check compile SDK minor-level contract (offline)
+        run: python3 -m unittest discover -s tests -p test_compile_sdk_minor.py -v
       # Android build, unit and emulator/e2e jobs belong to M1.
       # This workflow never uses secrets or calls the municipal API.
   staging-regression:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Live staging regression (first-install files dir)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -47,10 +64,6 @@ jobs:
           persist-credentials: false
       # Reproduces the fresh-install device state (no files/ dir) with a mock
       # adb; guards the fix for run 42755730613's pre-launch staging failure.
-      - name: Run the staging regression test
-        run: bash scripts/test-stage-live-files.sh
-      - name: Test encrypted live process diagnostics (mock adb only)
-        run: python3 scripts/test_live_instrumentation_capture.py
       - name: Minimal batch manifest derivation tests (offline only)
         run: |
           python3 scripts/test_case_readonly.py
@@ -62,12 +75,25 @@ jobs:
           python3 scripts/run_unittest_file.py scripts/test_history_audit.py
           python3 scripts/run_unittest_file.py scripts/test_prepare_hybrid_batch.py
           python3 scripts/run_unittest_file.py scripts/test_run_unittest_file.py
+          python3 scripts/run_unittest_file.py scripts/test_issue_ack_builder.py
           python3 scripts/run_unittest_file.py scripts/test_api29_boot_probe.py
           python3 scripts/run_unittest_file.py scripts/test_api29_memory_diagnostic.py
           python3 scripts/run_unittest_file.py scripts/test_warm_gradle_plugins.py
           python3 scripts/run_unittest_file.py scripts/test_verify_preview_shortcuts.py
           python3 scripts/run_unittest_file.py scripts/test_dependency_caches.py
           python3 scripts/run_unittest_file.py scripts/test_live_batch_derive.py
+      # Issue #1084: these seven were the unwired baseline the guard was added with. They run
+      # offline and pass, so they are wired here and removed from the baseline. The two left in
+      # the baseline need a cached JetBrains artifact and cannot run in this step.
+      - name: Formerly unwired script suites (offline only)
+        run: |
+          python3 scripts/run_unittest_file.py scripts/test_address_display_coverage.py
+          python3 scripts/run_unittest_file.py scripts/test_build_adhoc_batch_package.py
+          python3 scripts/run_unittest_file.py scripts/test_checkout_annotations.py
+          python3 scripts/run_unittest_file.py scripts/test_diagnose_batch_input.py
+          python3 scripts/run_unittest_file.py scripts/test_native_intent_runner_import.py
+          python3 scripts/run_unittest_file.py scripts/test_review_main_confinement.py
+          python3 scripts/run_unittest_file.py scripts/test_stage_issue_ack_owner.py
       - name: Hybrid partition and write-boundary tests (offline only)
         run: |
           python3 scripts/test_live_batch_hybrid.py
@@ -84,14 +110,10 @@ jobs:
           java-version: '17'
       - name: Private bridge subprocess timeout and death tests (synthetic only)
         run: python3 scripts/test_batch_bridge_process.py
-      - name: Test pre-start proof through encryption and shredding
-        run: |
-          python3 scripts/test_live_prestart_proof.py
-          python3 scripts/run_unittest_file.py scripts/test_prove_live_pre_case_retry.py
-          python3 scripts/run_unittest_file.py scripts/test_live_retry_workflow_guard.py
       - name: Private live photo staging safety tests
         run: python3 scripts/test_fetch_live_photo.py
   python-smoke:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: Python tooling smoke test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -104,6 +126,10 @@ jobs:
         run: |
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install --require-hashes -r requirements-lock.txt
+      - name: Synthetic photo compression EXIF orientation tests
+        run: |
+          /tmp/venv/bin/python -c 'from PIL import Image'
+          /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_compress_outgoing_photo.py
       - name: Encrypted durable journal CAS and bounded capacity tests (no network)
         run: |
           /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_live_batch_persistence.py
@@ -113,15 +139,24 @@ jobs:
           /tmp/venv/bin/python scripts/test_approved_case_batch.py
           /tmp/venv/bin/python scripts/test_approved_batch_package.py
           /tmp/venv/bin/python scripts/test_approved_batch_history.py
+          /tmp/venv/bin/python scripts/test_infrastructure_followup.py
           /tmp/venv/bin/python scripts/test_report_issue_identity.py
           /tmp/venv/bin/python scripts/test_issue_reservation.py
           /tmp/venv/bin/python -m unittest discover -s scripts -p 'test_issue_*.py'
           /tmp/venv/bin/python -m unittest discover -s scripts -p 'test_ci_issue*.py'
+          /tmp/venv/bin/python scripts/test_multi_original_issue.py
           /tmp/venv/bin/python scripts/test_bound_issue_input.py
           /tmp/venv/bin/python scripts/test_approved_batch_worker.py
+          /tmp/venv/bin/python scripts/test_fenced_direct_case.py
+          /tmp/venv/bin/python scripts/test_shortcut_intake_receipts.py
+          /tmp/venv/bin/python scripts/test_bounded_photo_append.py
+          /tmp/venv/bin/python scripts/test_bounded_append_context.py
           /tmp/venv/bin/python scripts/test_private_tree_read.py
           /tmp/venv/bin/python scripts/test_issue_precreate_boundary.py
           /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_api_intake_journal_contract.py
+          /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_ios_bridge_broker.py
+      - name: Organization execution isolation tests (offline)
+        run: python3 -m unittest discover -s scripts -p 'test_org_*.py' -v
       - name: Approved batch archive inventory and failure cleanup (synthetic only)
         run: python3 -m unittest discover -s tests -p 'test_approved_batch_evidence_archive.py' -v
       - name: Regression test test summaries and strict installed-upgrade gates
@@ -137,31 +172,34 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_bridge_integrity.py' -v
           python3 -m unittest discover -s tests -p 'test_trial_evidence_lifecycle.py' -v
       - name: Independent review verifier regression tests
-        run: python3 -m unittest discover -s tests -p 'test_review_gate.py' -v
+        run: |
+          python3 -m unittest discover -s tests -p 'test_review_gate.py' -v
+          python3 -m unittest discover -s tests -p 'test_review_decision.py' -v
+          python3 -m unittest discover -s tests -p 'test_authenticated_review_import.py' -v
       - name: Architecture documentation source-map checks
         run: python3 -m unittest discover -s tests -p 'test_architecture_docs.py' -v
-      - name: Encrypted live input bundle regression tests
-        run: python3 -m unittest discover -s tests -p 'test_live_bundle.py' -v
       - name: Native ELF alignment inspector regressions (synthetic APKs only)
         run: python3 -m unittest discover -s tests -p 'test_native_alignment.py' -v
       - name: Mock municipal API server tests
         run: python3 -m unittest discover -s tests -p 'test_mock_municipal.py' -v
+      - name: Shared municipal HTTP reader integration (synthetic loopback only)
+        run: python3 -m unittest discover -s tests -p 'test_shared_municipal_reader.py' -v
       - name: PRPKG2 contract schema and golden values
         run: python3 -m unittest discover -s tests -p 'test_prpkg2_spec.py' -v
       - name: Disability tag vector parity and contrast tests
         run: python3 -m unittest discover -s tests -p 'test_disability_tag_vectors.py' -v
-      - name: Live emulator API and predownload regression tests
-        run: python3 -m unittest discover -s tests -p 'test_live_emulator_api.py' -v
       - name: Emulator health gate regression tests
         run: python3 -m unittest discover -s tests -p test_emulator_preflight.py
       - name: API29 actual heap preflight regression tests
         run: python3 -m unittest discover -s tests -p test_api29_heap_preflight.py -v
       - name: Bounded recovery proof regression tests
         run: python3 -m unittest discover -s tests -p test_api29_recovery_proof.py -v
-      - name: Offline submit preflight and VPN regression tests
+      - name: VPN login admission boundary tests (synthetic env, no network)
+        # Captured to its own file and passed to the summary gate below: run_unittest_file.py
+        # rejects a zero-test or import-broken run, and pipefail keeps tee from hiding a failure.
         run: |
-          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_trial_submit_preflight.py' -v
-          /tmp/venv/bin/python -m unittest discover -s tests -p 'test_vpn_submit.py' -v
+          set -o pipefail
+          /tmp/venv/bin/python scripts/run_unittest_file.py scripts/test_vpn_login_admission.py 2>&1 | tee /tmp/vpn-admission.txt
       - name: Weekly matrix failure reporter regression (mock gh, no network)
         run: python3 -m unittest discover -s tests -p 'test_weekly_matrix_reporter.py' -v
       - name: Emulator snapshot cache key, provenance and benchmark tests (offline)
@@ -176,6 +214,8 @@ jobs:
           python3 scripts/test_live_batch_input.py -v
           python3 scripts/test_live_batch_journal.py -v
           python3 scripts/test_fetch_live_batch.py -v
+      - name: Offline standalone photo-case contract tests
+        run: python3 scripts/test_standalone_photo_case.py -v
       - name: Run synthetic intake smoke tests
         # pipefail: without it a failing or crashing test run still exits 0 through tee.
         run: |
@@ -184,13 +224,13 @@ jobs:
       - name: Python test summary
         if: always()
         # --check: fail the job on failed tests or a zero-test run.
-        run: python3 scripts/test_summary.py --title 'Python tooling smoke tests' --unittest /tmp/unittest.txt --check
+        run: python3 scripts/test_summary.py --title 'Python tooling smoke tests' --unittest /tmp/unittest.txt --unittest /tmp/vpn-admission.txt --check
 
   summary:
     permissions:
       contents: read
     name: Run summary
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     needs: [scaffold, python-smoke]
     runs-on: ubuntu-24.04
     steps:

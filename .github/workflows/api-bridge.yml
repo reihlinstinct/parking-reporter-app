@@ -1,8 +1,17 @@
 name: Standalone API bridge (offline tests)
 on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full SHA of the non-live qualification candidate
+        required: true
+        type: string
   pull_request:
     paths:
       - 'api-bridge/**'
+      - 'tools/mock_municipal/**'
+      - 'tests/test_mock_municipal.py'
+      - 'tests/test_shared_municipal_reader.py'
       - 'scripts/dependency_cache_size.py'
       - 'scripts/test_dependency_caches.py'
       - 'app/src/main/java/io/github/reihlinstinct/reporter/municipal/**'
@@ -54,12 +63,22 @@ permissions:
   contents: read
 jobs:
   standalone:
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/qualification/1089-test-only') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify exact qualification checkout
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -77,7 +96,7 @@ jobs:
           set -euo pipefail
           python3 scripts/test_kotlin_plugin_marker.py
           sh scripts/verify_bridge_wrapper.sh
-          sh gradlew -p api-bridge --no-daemon --dependency-verification strict --info test writeBatchBridgeClasspath
+          sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath
           python3 scripts/test_submission_branch.py
           python3 scripts/test_source_diagnostics.py
           python3 scripts/test_approved_report.py
@@ -95,7 +114,7 @@ jobs:
           test -s app/build/batch-bridge/classpath.txt
           # No credentials: prove the actual main class loads and fails closed.
           java -cp "$(cat app/build/batch-bridge/classpath.txt)" io.github.reihlinstinct.reporter.municipal.SupervisedApiTrialBridge | grep -Fx '{"success":false,"error":"SUPERVISED_TRIAL_UNAVAILABLE"}'
-          sh gradlew -p api-bridge --no-daemon --dependency-verification strict writeBatchBridgeClasspath --dry-run > /tmp/bridge-task-graph.txt
+          sh scripts/gradle_bridge_compile.sh writeBatchBridgeClasspath --dry-run > /tmp/bridge-task-graph.txt
           if grep -E ':app:|Android|ksp|compose|OCR' /tmp/bridge-task-graph.txt; then exit 1; fi
           # Positive control: the same expression must detect a synthetic app task.
           printf '%s\n' ':app:compileDebugKotlin' > /tmp/bridge-positive-task.txt

@@ -1,22 +1,26 @@
-name: Approved multi-case batch, one main-only run (default off)
+name: Approved multi-case batch, one run on main or a dated Stable filing branch (default off)
 'on':
   workflow_dispatch:
     inputs:
       confirm:
-        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, or FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals)
+        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, FILE_FENCED_DIRECT_CASE_ONCE (separately enabled, main only), FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals), RELEASE_HELD_CLAIM (legacy release), or RECOVER_RECONCILED_ISSUE_ONCE (separately enabled, exact private package)
         required: true
         type: string
       private_ref:
-        description: Immutable encrypted batch commit
-        required: true
+        description: Immutable encrypted batch commit (batch routes only)
+        required: false
         type: string
       private_path:
-        description: Opaque encrypted batch path
-        required: true
+        description: Opaque encrypted batch path (batch routes only)
+        required: false
         type: string
       outer_sha256:
-        description: Exact encrypted batch SHA256
-        required: true
+        description: Exact encrypted batch SHA256 (batch routes only)
+        required: false
+        type: string
+      release_identity:
+        description: Exact held claim SHA256 (RELEASE_HELD_CLAIM only)
+        required: false
         type: string
       expires_at:
         description: Approval expiry with timezone, at most six hours
@@ -29,15 +33,14 @@ name: Approved multi-case batch, one main-only run (default off)
 permissions:
   contents: read
   checks: read
+  actions: read
 concurrency:
   group: live-emulator-e2e
   cancel-in-progress: false
 jobs:
   batch-source:
     name: batch-source
-    if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.ref == 'refs/heads/main'
-      && github.run_attempt == 1 }}
+    if: "${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && ((github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') || (github.repository == 'civic-form-tools/parking-reporter-app' && github.repository_id == '1475764912')) && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/submission/stable-main-')) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -53,9 +56,13 @@ jobs:
         SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
         TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
+        RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: python3 scripts/approved_batch_worker.py --source-only
   submit-batch:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: submit-batch
     needs: batch-source
     environment: submission-no-review
@@ -69,11 +76,17 @@ jobs:
       with:
         distribution: temurin
         java-version: '17'
-        cache: gradle
+    - name: Restore exact dependency-only cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.gradle/caches/modules-2
+          !~/.gradle/caches/modules-2/**/*.lock
+        key: ${{ runner.os }}-${{ runner.arch }}-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}
     - name: Compile strict production bridge and locked tooling only (no test matrix)
       run: 'sh scripts/verify_bridge_wrapper.sh
 
-        sh gradlew -p api-bridge --no-daemon --dependency-verification strict writeBatchBridgeClasspath
+        sh scripts/gradle_bridge_compile.sh
 
         python3 -m venv /tmp/api-trial-venv
 
@@ -112,7 +125,10 @@ jobs:
         REPORTER_ID_NUMBER: ${{ secrets.REPORTER_ID_NUMBER }}
         REPORTER_EMAIL: ${{ secrets.REPORTER_EMAIL }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
+        RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py
     - name: Encrypt all private diagnostics even on refusal or uncertainty
       if: always()

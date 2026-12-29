@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from approved_batch_history import reconcile
+from unittest.mock import patch
+from approved_batch_history import HistoryReason, HistoryRefusal, reconcile
 from audit_legacy_history import Snapshot
 from approved_case_batch import prepare
 from supervised_api_trial import encrypt_record
@@ -27,7 +28,7 @@ class HistoryTest(unittest.TestCase):
     def write(self,path,raw):
         p=self.root/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
     def scan(self):
-        self.git('add','.');self.git('-c','commit.gpgsign=false','commit','-qm','synthetic')
+        self.git('add','.');self.git('-c','commit.gpgsign=false','commit','--allow-empty','-qm','synthetic')
         snap=Snapshot(self.root,self.git('rev-parse','HEAD'))
         return reconcile([snap,snap],self.trials,self.password,self.oids)
 
@@ -70,6 +71,120 @@ class HistoryTest(unittest.TestCase):
                          ('journal/live-batch.sqlite.aesgcm',b'bad')]:
             self.write(path,raw)
             with self.assertRaises(ValueError):self.scan()
+
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_released_claim_lifts_exactly_its_own_hold(self):
+        identity=self.trials[0]['originalSha256']
+        release=dict(schemaVersion=1,kind='claim-release',claimSha256=identity,runId='synthetic-run')
+        self.write('api-trials/'+identity+'.aesgcm',b'opaque')
+        self.write('api-trials/'+identity+'.release.aesgcm',encrypt_record(release,self.password))
+        result=self.scan();self.assertGreater(result['checkedObjects'],0)
+
+    def test_held_but_not_released_claim_still_refuses(self):
+        identity=self.trials[0]['originalSha256']
+        self.write('api-trials/'+identity+'.aesgcm',b'opaque')
+        with self.assertRaises(ValueError):self.scan()
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_release_for_another_claim_leaves_this_hold(self):
+        identity=self.trials[0]['originalSha256']
+        other='d'*64
+        release=dict(schemaVersion=1,kind='claim-release',claimSha256=other,runId='synthetic-run')
+        self.write('api-trials/'+identity+'.aesgcm',b'opaque')
+        self.write('api-trials/'+other+'.release.aesgcm',encrypt_record(release,self.password))
+        with self.assertRaises(ValueError):self.scan()
+
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'), 'crypto coverage runs in pinned Python smoke environment')
+    def test_malformed_or_mismatched_release_refuses(self):
+        identity=self.trials[0]['originalSha256']
+        good=dict(schemaVersion=1,kind='claim-release',claimSha256=identity,runId='synthetic-run')
+        cases=[('api-trials/zz.release.aesgcm',b'opaque'),
+               ('api-trials/'+identity+'.release.aesgcm',b'corrupt'),
+               ('api-trials/'+identity+'.release.aesgcm',encrypt_record(dict(good,kind='claim-hold'),self.password)),
+               ('api-trials/'+identity+'.release.aesgcm',encrypt_record(dict(good,claimSha256='e'*64),self.password)),
+               ('api-trials/'+identity+'.release.aesgcm',encrypt_record(dict(good,extra=1),self.password)),
+               ('api-trials/'+identity+'.release.aesgcm',encrypt_record(dict(good,runId=''),self.password))]
+        for path,raw in cases:
+            self.write(path,raw)
+            with self.assertRaises(ValueError):self.scan()
+            (self.root/path).unlink()
+
+    def test_reason_preserves_json_alias_hold_without_exposing_content(self):
+        self.write('app-reservations/held.json', json.dumps({
+            'syntheticAlias': self.trials[0]['report']['text'],
+        }).encode())
+        with self.assertRaises(HistoryRefusal) as caught:
+            self.scan()
+        self.assertIs(caught.exception.reason, HistoryReason.HELD)
+        self.assertEqual(str(caught.exception),
+                         'historical document unavailable or conflicting; reconcile without replay')
+
+    def test_invalid_json_is_not_reported_as_a_hold(self):
+        self.write('reports/old/report.json', b'{')
+        with self.assertRaises(HistoryRefusal) as caught:
+            self.scan()
+        self.assertIs(caught.exception.reason, HistoryReason.INVALID_EVIDENCE)
+
+    def test_capacity_refusal_keeps_the_same_limit(self):
+        with patch('approved_batch_history.MAX_TOTAL', 0), self.assertRaises(HistoryRefusal) as caught:
+            self.scan()
+        self.assertIs(caught.exception.reason, HistoryReason.CAPACITY)
+
+    def test_shared_source_hold_blocks_changed_rendition_before_external_effect(self):
+        from shared_original_hold import original_hold
+        digest=self.trials[0]['originalSha256']
+        path,record=original_hold(digest)
+        self.write(path,json.dumps(record).encode())
+        self.trials[0]['outgoingSha256']='e'*64
+        self.oids={t[k]:'c'*40 for t in self.trials for k in ('originalSha256','outgoingSha256')}
+        effects=[]
+        def admit_then_create():
+            self.scan()
+            effects.append('create')
+            effects.append('upload')
+        with self.assertRaisesRegex(ValueError,'shared original already held'):
+            admit_then_create()
+        self.assertEqual(effects,[])
+        self.trials[0]['originalSha256']='d'*64
+        self.oids={t[k]:'c'*40 for t in self.trials for k in ('originalSha256','outgoingSha256')}
+        admit_then_create()
+        self.assertEqual(effects,['create','upload'])
+
+    def test_shared_hold_path_binding_and_no_replay_are_not_optional(self):
+        from shared_original_hold import original_hold
+        path,record=original_hold('d'*64)
+        self.write(path,json.dumps(dict(record,noReplay=False)).encode())
+        with self.assertRaisesRegex(ValueError,'shared original hold record refused'):
+            self.scan()
+        (self.root/path).unlink()
+        self.write(path,json.dumps(dict(record,originalSha256='e'*64)).encode())
+        with self.assertRaisesRegex(ValueError,'shared original hold record refused'):
+            self.scan()
+        (self.root/path).unlink()
+        self.write(path.removesuffix('.json'),json.dumps(record).encode())
+        with self.assertRaisesRegex(ValueError,'shared original hold path refused'):
+            self.scan()
+
+    def test_same_blob_must_match_each_hold_path(self):
+        from shared_original_hold import original_hold
+        good,record=original_hold('d'*64)
+        wrong,_=original_hold('e'*64)
+        raw=json.dumps(record).encode()
+        self.write(good,raw)
+        self.write(wrong,raw)
+        with self.assertRaisesRegex(ValueError,'shared original hold record refused'):
+            self.scan()
+
+    def test_shared_hold_across_two_refs_counts_one_unique_blob(self):
+        from shared_original_hold import original_hold
+        from unittest.mock import patch
+        cap=self.scan()['checkedBytes']
+        path,record=original_hold('d'*64)
+        raw=json.dumps(record).encode()
+        self.write(path,raw)
+        with patch('approved_batch_history.MAX_TOTAL',cap+len(raw)):
+            self.assertEqual(self.scan()['checkedBytes'],cap+len(raw))
 
     def test_missing_ledger_never_means_empty(self):
         (self.root/'ledger.json').unlink()

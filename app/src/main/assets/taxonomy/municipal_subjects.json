@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "captured_at": "2026-10-05",
-  "verified_live_at": "2026-11-08",
-  "source": "GetSubjectCategories captured response (parking-report-helper configs/subjects.json), verified identical to the live catalog on 2026-11-08. Not a live catalog.",
-  "fingerprint_sha256": "77613b820e657c43c7df6558a5f1d24c3a4bcd1ea7d691bb4bb55db2607c66ab",
+  "captured_at": "2026-12-25",
+  "verified_live_at": "2026-12-25",
+  "source": "GetSubjectCategories normalized capture, matched to read-only workflow run 51724175910. Not a live catalog.",
+  "fingerprint_sha256": "23c3bd02c32a9287cff7b5a22825fdd874df6a50dd8bafdf5f2fde93b5fbc67b",
   "fingerprint_rule": "sha256 of newline-joined sorted json.dumps([code, name, path], ensure_ascii=False) rows (parking-report-helper subjects.catalog_fingerprint)",
   "subjects": [
     {
@@ -395,11 +395,11 @@
     },
     {
       "code": "1291",
-      "name": "ענפי עצים נמוכים במדרכה ומפריעים לשדה ראייה במדרכה ולשלטים - דרוש גיזום",
+      "name": "ענפי עצים נמוכים במדרכה ומפריעים לשדה ראייה במדרכה ולשלטים  - דרוש גיזום",
       "path": [
         "גינון ונוף",
         "גיזום עצים",
-        "ענפי עצים נמוכים במדרכה ומפריעים לשדה ראייה במדרכה ולשלטים - דרוש גיזום"
+        "ענפי עצים נמוכים במדרכה ומפריעים לשדה ראייה במדרכה ולשלטים  - דרוש גיזום"
       ]
     },
     {
@@ -637,6 +637,24 @@
       "path": [
         "עבודות הרכבת- הקו הכחול",
         "סימון כבישים/תמרורים"
+      ]
+    },
+    {
+      "code": "5550",
+      "name": "פגיעה / עקירה של עץ - פרטי",
+      "path": [
+        "גינון ונוף",
+        "פגיעה / עקירה של עץ",
+        "פגיעה / עקירה של עץ - פרטי"
+      ]
+    },
+    {
+      "code": "5552",
+      "name": "פגיעה / עקירה של עץ - ציבורי",
+      "path": [
+        "גינון ונוף",
+        "פגיעה / עקירה של עץ",
+        "פגיעה / עקירה של עץ - ציבורי"
       ]
     },
     {

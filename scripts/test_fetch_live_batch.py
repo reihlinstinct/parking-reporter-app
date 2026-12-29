@@ -128,6 +128,135 @@ class FetchTest(unittest.TestCase):
             stage(self.dest, self.env, Opener())
         self.assertFalse((actual / 'not-created').exists())
 
+    def test_fetch_reason_tokens_split_validation(self):
+        from fetch_live_batch import BatchFetchFailure
+        # Redirect refused -> REDIRECT.
+        redirect = Opener(error=ValueError('batch redirects are forbidden'))
+        with self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, redirect, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'REDIRECT')
+        # Byte-count/sha mismatch, including a silent short read -> DIGEST.
+        for payload in (b'wrong', b'', b'synthetic zip'):
+            with self.subTest(payload=payload):
+                with self.assertRaises(BatchFetchFailure) as caught:
+                    stage(self.dest, self.env, Opener(payload), encrypted_only=False)
+                self.assertEqual(caught.exception.reason, 'DIGEST')
+        # Over limit -> SIZE.
+        with patch('fetch_live_batch.MAX_BYTES', 2), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, Opener(), encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'SIZE')
+        # Transport faults keep their own tokens; an opaque ValueError stays VALIDATION.
+        with self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, Opener(error=ValueError('unexpected synthetic')), encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'VALIDATION')
+
+    def test_digest_metadata_is_bounded_and_does_not_change_admission(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+        class Response(io.BytesIO):
+            headers = {'Content-Type': 'application/json; secret-media-canary',
+                       'Content-Encoding': 'secret-encoding-canary',
+                       'Content-Length': '999'}
+        class Fixture(Opener):
+            def open(self, request, timeout):
+                self.calls.append((request, timeout))
+                return Response(b'secret-body-canary')
+        out=io.StringIO();opener=Fixture()
+        with redirect_stdout(out), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest,self.env,opener,encrypted_only=False)
+        self.assertEqual(caught.exception.reason,'DIGEST')
+        self.assertEqual(len(opener.calls),3);self.assertFalse(self.dest.exists())
+        self.assertEqual(out.getvalue().splitlines(),[
+            f'BATCH_FETCH_DIGEST attempt={i} bytes=PRESENT media=JSON encoding=OTHER declared_length=MISMATCH'
+            for i in range(1,4)])
+
+    def test_closed_diagnostic_output_retains_digest_refusal_and_retries(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+        output = io.StringIO()
+        output.close()
+        opener = Opener(payload=b'wrong synthetic fixture')
+        with redirect_stdout(output), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'DIGEST')
+        self.assertEqual(len(opener.calls), 3)
+        self.assertFalse(self.dest.exists())
+
+    def test_unexpected_diagnostic_stream_error_keeps_digest_and_retries(self):
+        from contextlib import redirect_stdout
+        from fetch_live_batch import BatchFetchFailure
+
+        class FailingStream(io.StringIO):
+            def write(self, text):
+                raise RuntimeError('synthetic output failure')
+
+        opener = Opener(payload=b'wrong synthetic fixture')
+        with redirect_stdout(FailingStream()), self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'DIGEST')
+        self.assertEqual(len(opener.calls), 3)
+        self.assertFalse(self.dest.exists())
+
+    def test_bounded_retry_on_transient_failures(self):
+        import urllib.error
+        good = b'synthetic zip bytes'
+        class Flaky:
+            def __init__(self, failures):
+                self.failures = list(failures); self.calls = 0
+            def open(self, request, timeout):
+                self.calls += 1
+                if self.failures:
+                    raise self.failures.pop(0)
+                return io.BytesIO(good)
+        # Fails once (TRANSPORT) then succeeds: two attempts, digest re-verified.
+        opener = Flaky([urllib.error.URLError('synthetic')])
+        stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(opener.calls, 2)
+        self.assertEqual(self.dest.read_bytes(), good)
+        # Fails twice (HTTP_500, then a silent short read -> DIGEST) then succeeds.
+        self.dest.unlink()
+        class TwiceFlaky:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout):
+                self.calls += 1
+                if self.calls == 1:
+                    raise urllib.error.HTTPError('https://fixed.invalid/', 500, 'x', {}, None)
+                if self.calls == 2:
+                    return io.BytesIO(b'short')
+                return io.BytesIO(good)
+        opener = TwiceFlaky()
+        stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(opener.calls, 3)
+        self.assertEqual(self.dest.read_bytes(), good)  # Partial bytes never landed.
+
+    def test_refusal_classes_and_budget_never_exceeded(self):
+        import urllib.error
+        class Always:
+            def __init__(self, error): self.error = error; self.calls = 0
+            def open(self, request, timeout):
+                self.calls += 1
+                raise self.error
+        from fetch_live_batch import BatchFetchFailure
+        # Never retried: REDIRECT, HTTP_4xx, and (via a tiny limit) SIZE.
+        for error in (ValueError('batch redirects are forbidden'),
+                      urllib.error.HTTPError('https://fixed.invalid/', 403, 'x', {}, None)):
+            opener = Always(error)
+            with self.assertRaises(BatchFetchFailure):
+                stage(self.dest, self.env, opener, encrypted_only=False)
+            self.assertEqual(opener.calls, 1)
+        with patch('fetch_live_batch.MAX_BYTES', 2):
+            opener = Always(AssertionError('unused'))  # limit trips inside the loop
+            with self.assertRaises(BatchFetchFailure) as caught:
+                stage(self.dest, self.env, Opener(), encrypted_only=False)
+            self.assertEqual(caught.exception.reason, 'SIZE')
+        # Budget: a persistently failing transport is attempted exactly 3 times.
+        opener = Always(urllib.error.URLError('synthetic'))
+        with self.assertRaises(BatchFetchFailure) as caught:
+            stage(self.dest, self.env, opener, encrypted_only=False)
+        self.assertEqual(caught.exception.reason, 'TRANSPORT')
+        self.assertEqual(opener.calls, 3)
+        self.assertFalse(self.dest.exists())
+
     def test_no_auth_redirect(self):
         with self.assertRaisesRegex(ValueError, 'redirects are forbidden'):
             NoRedirect().redirect_request(None, None, 302, '', {}, 'https://other.invalid/')

@@ -8,7 +8,7 @@ class AndroidDesignContractTest {
     @Test fun minSdkAndStableBomAndExplicitEdgeToEdgeRemainPinned() {
         val build = I18nTestFiles.moduleFile("build.gradle.kts").readText()
         assertTrue(build.contains("minSdk = 26"))
-        assertTrue(build.contains("compose-bom:2026.09.00"))
+        assertTrue(build.contains("compose-bom:2026.11.01"))
         val activity = I18nTestFiles.moduleFile("src/main/java/io/github/reihlinstinct/reporter/MainActivity.kt").readText()
         assertEquals(1, activity.split("enableEdgeToEdge()").size - 1)
     }

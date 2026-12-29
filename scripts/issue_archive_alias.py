@@ -50,8 +50,10 @@ def correlate_accepted_archive(report, receipt, authenticated_record, original_s
     need(isinstance(report,dict) and set(report)<=allowed and
          type(report.get('schema_version')) is int and report['schema_version']==1 and
          isinstance(report.get('id'),str) and bool(report['id']) and
-         len(originals)==1 and originals[0]['sha256']==original_sha and len(photos)==1 and
-         report.get('photo_sha256')==original_sha and
+         ((len(originals)==1 and len(photos)==1) or
+          (nested and len(originals)>1 and len(originals)==len(photos) and not r.get('plate'))) and
+         any(o['sha256']==original_sha for o in originals) and
+         report.get('photo_sha256')==originals[0]['sha256'] and
          report.get('outgoing_sha256')==photos[0]['sha256'] and
          report.get('plate')==r.get('plate') and report.get('subject_code')==r['subjectCode'] and
          report.get('approved_description')==r['text'] and
@@ -62,7 +64,7 @@ def correlate_accepted_archive(report, receipt, authenticated_record, original_s
          authenticated_record.get('schemaVersion')==1 and authenticated_record.get('noReplay') is True and
          authenticated_record.get('state')=='complete' and authenticated_record.get('municipalCreateAccepted') is True and
          authenticated_record.get('photosAttached') is True and
-         authenticated_record.get('photos')==[dict(sha256=photos[0]['sha256'],state='attached')] and
+         authenticated_record.get('photos')==[dict(sha256=p['sha256'],state='attached') for p in photos] and
          attachable_receipt(case) and bool(case.get('WebCaseIdInCRM')) and
          report.get('web_case_id')==case['WebCaseIdInCRM'] and
          report.get('municipal_case_id')==case.get('CaseIdInCRM') and

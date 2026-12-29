@@ -5,7 +5,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.reihlinstinct.reporter.core.Evidence
@@ -57,6 +59,7 @@ class PhotoStripTest {
         compose.onNodeWithText("הוסף תמונות מהגלריה").assertIsNotEnabled()
         compose.onNodeWithText("צלם תמונה נוספת").assertIsNotEnabled()
         compose.onNodeWithText("הסר").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("הסר תמונה \u20662\u2069").assertIsNotEnabled()
     }
 
     @Test fun addButtonsAndRemoveReportTheRightActionWithTheStableId() {
@@ -66,6 +69,17 @@ class PhotoStripTest {
         compose.onNodeWithText("צלם תמונה נוספת").performClick()
         compose.onAllNodesWithText("הסר")[1].performClick()
         compose.runOnIdle { assertEquals(1, gallery); assertEquals(1, camera); assertEquals(listOf("p3"), removed) }
+    }
+
+    @Test fun removeButtonsHaveDistinctAccessibleNamesAndKeepTheirTargets() {
+        val removed = mutableListOf<String>()
+        show(draft(2), onRemove = { removed += it })
+        compose.onAllNodesWithContentDescription("הסר תמונה \u20661\u2069").assertCountEquals(0)
+        compose.onAllNodesWithContentDescription("הסר תמונה \u20662\u2069").assertCountEquals(1)
+        compose.onAllNodesWithContentDescription("הסר תמונה \u20663\u2069").assertCountEquals(1)
+        compose.onNodeWithContentDescription("הסר תמונה \u20663\u2069").performClick()
+        compose.onNodeWithContentDescription("הסר תמונה \u20662\u2069").performClick()
+        compose.runOnIdle { assertEquals(listOf("p3", "p2"), removed) }
     }
 
     @Test fun extraPhotoWithoutAnOutgoingPreviewIsListedAsUnavailableAndStaysPending() {

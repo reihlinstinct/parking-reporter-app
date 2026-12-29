@@ -1,6 +1,7 @@
 """Synthetic only: package builder round-trip and end-to-end history check over a real Git snapshot."""
 import hashlib, json, subprocess, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import approved_report_batch as b
 import build_report_batch_package as build
@@ -32,7 +33,19 @@ class PackageTests(unittest.TestCase):
 
     def make(self, spec=None):
         out = self.root / f'package-{len(list(self.root.glob("package-*")))}.zip'
-        return build.build(spec or self.spec, out, self.root, preflight=lambda reports: None)
+        with patch.object(build, 'validate_reports'), patch.object(build, 'check_bridge_limits'):
+            return build.build(spec or self.spec, out, self.root)
+
+    def test_plate_normalization_keeps_unicode_embedded_mentions_verbatim(self):
+        paired = ("רכב12-345-67", "12-345-67רכב", "٣12-345-67", "12-345-67４",
+                  "ב\u05b012-345-67", "12-345-67\u0301", "А023-45-678", "023-45-678ش")
+        for text in paired:
+            with self.subTest(text=text):
+                plate = "02345678" if "023-45-678" in text else "1234567"
+                display = "023-45-678" if len(plate) == 8 else "12-345-67"
+                report = {"plate": plate, "text": f"{text}, standalone: {display}."}
+                build._normalize_regular_plate_mention(report)
+                self.assertEqual(report["text"], f"{text}, standalone: {plate}.")
 
     def test_round_trip_through_the_worker_validator(self):
         result = self.make()
@@ -55,7 +68,9 @@ class PackageTests(unittest.TestCase):
         bad = json.loads(json.dumps(self.spec)); bad['cases'][0]['report']['photos'] = []
         with self.assertRaises(ValueError): self.make(bad)
         out = self.root / 'exists.zip'; out.write_bytes(b'x')
-        with self.assertRaises(ValueError): build.build(self.spec, out, self.root, preflight=lambda reports: None)
+        with patch.object(build, 'validate_reports'), patch.object(build, 'check_bridge_limits'):
+            with self.assertRaisesRegex(ValueError, 'refusing to overwrite'):
+                build.build(self.spec, out, self.root)
         self.assertEqual(out.read_bytes(), b'x')
 
     def snapshot_scan(self, history_files, spec=None):
@@ -165,6 +180,38 @@ class PackageTests(unittest.TestCase):
             self.make(dict(self.shared_spec(shared_outgoing=True),
                            sharedOriginals=[dict(originalSha256=hashlib.sha256(self.SHARED).hexdigest(),
                                                  cases=[0, 1])]))
+
+
+def jpeg(width, height, pad=0):
+    sof = b'\xff\xc0' + (17).to_bytes(2, 'big') + b'\x08' + height.to_bytes(2, 'big') + width.to_bytes(2, 'big') + b'\x03' + b'\x01\x11\x00\x02\x11\x01\x03\x11\x01'
+    return b'\xff\xd8' + sof + b'\xff\xda' + bytes(pad)
+
+
+class BridgePhotoLimitTests(unittest.TestCase):
+    def test_limits_match_the_bridge(self):
+        from outgoing_photo_limits import check_bridge_limits
+        self.assertEqual(check_bridge_limits(jpeg(1500, 2000)), (1500, 2000))  # 3.0M px
+        self.assertEqual(check_bridge_limits(jpeg(2000, 2000)), (2000, 2000))  # exactly 4.0M px
+        for bad in (jpeg(1920, 2560),            # 4.9M px: the real failure of 2026-12-03
+                    jpeg(2561, 100),             # side over 2560
+                    jpeg(1000, 1000, pad=1100000),  # over 1.1 MB
+                    b'\xff\xd8junk', b'GIF89a'):
+            with self.assertRaises(ValueError):
+                check_bridge_limits(bad)
+
+    def test_builder_refuses_oversize_photo_by_default(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'o.jpg').write_bytes(b'\xff\xd8original')
+            (root / 'p.jpg').write_bytes(jpeg(1920, 2560))
+            spec = dict(cases=[dict(report=dict(reportId='big', text='Synthetic.', subjectCode='1280', streetCode='',
+                streetName='', houseNumber='', locationDescription='Synthetic', coordinateX=220001, coordinateY=630000),
+                originals=['o.jpg'], outgoing=['p.jpg'])])
+            with patch.object(build, 'validate_reports') as preflight:
+                with self.assertRaisesRegex(ValueError, 'pixel limit'):
+                    build.build(spec, root / 'out.zip', root)
+                preflight.assert_not_called()
+            self.assertFalse((root / 'out.zip').exists())
 
 
 if __name__ == '__main__': unittest.main()

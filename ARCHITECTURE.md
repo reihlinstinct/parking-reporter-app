@@ -1,6 +1,6 @@
 # Architecture
 
-Development preview, not a production-readiness claim. This is the current Android runtime map, checked against source on 2026-11-16. Implementation status must be rechecked when code changes. The [design notes](docs/DESIGN.md), [preview status](M1_STATUS.md) and [live-test gates](docs/LIVE_E2E.md) add detail.
+Development preview, not a production-readiness claim. This is the current Android runtime map, checked against source on 2026-11-16; the CI route list and the active Room schema were rechecked on 2026-12-28. Implementation status must be rechecked when code changes. The [design notes](docs/DESIGN.md), [preview status](M1_STATUS.md) and [live-test gates](trial/README.md) add detail.
 
 Solid arrows below describe active paths. Dashed arrows describe inactive or proposed work, not hidden runtime transport. No diagram authorizes a live municipal case.
 
@@ -74,7 +74,7 @@ Paths in this table are relative to `app/src/main/java/io/github/reihlinstinct/r
 
 ```mermaid
 flowchart LR
-    active[("Active Room v1 ledger")]
+    active[("Active Room schema 3 ledger")]
     encryption["Inactive field-encryption components<br/>key custody, codec, encrypted repository"]
     activation["Planned factory/lifecycle activation<br/>migration proof and review gates"]
     demo["Synthetic PRPKG2 diagnostic<br/>signed/encrypted packages"]
@@ -101,14 +101,15 @@ flowchart TB
     live --> records["Encrypted evidence/run records<br/>uncertain outcomes require reconciliation"]
 ```
 
-Ordinary CI does not stage a live case. Manual `workflow_dispatch` workflows differ in effect and gates and are not interchangeable. `city-readonly-checks.yml` reads data; `live-emulator-e2e.yml` has its own [live E2E](docs/LIVE_E2E.md) opt-in chain. Encrypted-package submission routes are separate:
+Ordinary CI does not stage a live case. Manual `workflow_dispatch` workflows differ in effect and gates and are not interchangeable. `city-readonly-checks.yml` reads catalog data. `case-readonly.yml` reads the owner's own current-day case records once through the city API, with no contact or filing call, behind an independent review of the executing source, the owner and first-attempt gate, the owner-operated VPN and a six-hour expiry, and uploads only encrypted evidence. The legacy `live-emulator-e2e` UI lane, the m0 submit phase and the trial-data rotation workflow were retired 2026-12-15 (owner decision); the m0 `login-only` diagnostic remains. Encrypted-package submission routes are separate:
 
 - `submission-branch.yml` accepts one approved case from a `submission/` branch. Its source guard checks the owner account, first run attempt, exact current-main (or explicitly approved, review-gated) source, green source checks, an unexpired approval of at most six hours, and well-formed input hash pins before execution secrets. The pins are matched against package bytes after staging in the secret-bearing job.
-- `approved-case-batch.yml` accepts one or more approved cases in one main-only run. It is skipped unless `APPROVED_BATCH_ROUTE_ENABLED` equals `APPROVED_BATCH_V1`; its dispatch guard checks the owner account, first attempt, exact green main, expiry and a well-formed encrypted input hash pin. That pin is matched against package bytes after staging in the secret-bearing job. The variable's current value is not asserted here.
+- `approved-case-batch.yml` accepts one or more approved cases in one run from `main` or a dated `submission/stable-main-YYYYMMDD` filing branch. It is skipped unless `APPROVED_BATCH_ROUTE_ENABLED` equals `APPROVED_BATCH_V1`; its dispatch guard checks the owner account, first attempt, exact current head of the selected filing branch, required green checks, expiry and a well-formed encrypted input hash pin. The secret-bearing job matches that pin against the staged bytes and requires the reporting VPN before any municipal request. This does not assert the variable's current value or live VPN availability. The workflow display name and the worker docstring still say "main-only"; the ref guards define the supported branches.
+- `ios-bridge-broker.yml` validates an iOS-produced approved package against the same pinned contract the Android lane enforces and files nothing. It is validate-only by design and stays off unless the repository variable `IOS_BRIDGE_BROKER_ENABLED` equals `VALIDATE_ONLY`; it requires the owner account, first run attempt, current `main` or a dated `submission/stable-main-YYYYMMDD` branch, an expiry of at most six hours and exact hash pins, and makes no municipal request, uses no municipal credential and connects no VPN.
 - `supervised-api-trial.yml` and `two-car-ci.yml` are older fixed-incident routes, not general submission entry points. They use pinned activation data and expiry checks. Their dispatch boundaries differ from the two general routes and should not be treated as equivalent owner/source guards.
 
 These submission workflows share the `live-emulator-e2e` concurrency group. `live-batch-hybrid.yml` is hard-disabled (`if: false`) and files nothing. See [submission branch](docs/SUBMISSION_BRANCH.md) and [live batch input](docs/LIVE_BATCH_INPUT.md). This description does not dispatch a workflow, grant filing authority, claim a recent passing run, or establish physical-device validation.
 
 ## Platform roadmap
 
-Android first, then port the design and screens to iOS. There is no simultaneous shared-UI implementation implied here. Keep feature names, locale strings and entry contracts portable while separating report-flow logic from Compose UI.
+Android first, then port the design and screens to iOS. There is no simultaneous shared-UI implementation implied here; the iOS bridge route above is a validate-only package check, not a shared UI and not an iOS filing path. Keep feature names, locale strings and entry contracts portable while separating report-flow logic from Compose UI.

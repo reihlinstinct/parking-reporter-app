@@ -6,6 +6,22 @@ from supervised_api_trial import encrypt_record
 from test_approved_report import fixture
 
 class SnapshotTests(unittest.TestCase):
+ def test_shared_source_hold_cannot_be_acknowledged_as_reuse(self):
+  from shared_original_hold import original_hold
+  with tempfile.TemporaryDirectory() as td:
+   subprocess.run(['git','init','-q',td],check=True)
+   root=Path(td);sha='a'*64;out='b'*64
+   path,record=original_hold(sha);target=root/path;target.parent.mkdir(parents=True)
+   target.write_text(json.dumps(record))
+   (root/'ledger.json').write_text(json.dumps(dict(version=1,reports={},photos={})))
+   subprocess.run(['git','-C',td,'add','.'],check=True)
+   subprocess.run(['git','-C',td,'-c','user.name=Synthetic','-c','user.email=test@example.invalid','commit','-qm','synthetic'],check=True)
+   v=Snapshot(root,subprocess.check_output(['git','-C',td,'rev-parse','HEAD'],text=True).strip())
+   args=dict(key_id='synthetic',seed=bytes(32),photo_oids={sha:'c'*40,out:'d'*40})
+   for fresh in (False,True):
+    with self.subTest(fresh=fresh), self.assertRaisesRegex(ValueError,'shared original already held'):
+     scan([v,v],sha,out,'e'*64,b'dummy',allow_unclaimed=fresh,**args)
+
  def test_issue_only_history_binds_original_and_keeps_same_issue_held(self):
   from bound_issue_input import bind
   with tempfile.TemporaryDirectory() as td:
@@ -24,6 +40,12 @@ class SnapshotTests(unittest.TestCase):
    unrelated='c'*64
    with self.assertRaisesRegex(ValueError,'authenticated original claim missing'):
     scan([snap,snap],unrelated,out,'f'*64,pw,**dict(args,photo_oids={unrelated:'c'*40,out:'b'*40}))
+   # A fresh original whose hash appears in an unrelated issue journal only as that
+   # journal's outgoing photo is an unmatched evidence alias, not a fresh issue: refuse
+   # in default mode and in fresh-issue mode alike.
+   for extra in ({},dict(allow_unclaimed=True)):
+    with self.assertRaisesRegex(ValueError,'authenticated original claim missing: unmatched issue evidence alias'):
+     scan([snap,snap],out,out,'f'*64,pw,**dict(args,photo_oids={out:'b'*40},**extra))
  def test_complete_pair_and_unknown_alias_refuses(self):
   with tempfile.TemporaryDirectory() as root:
    root=Path(root);subprocess.run(['git','init','-q',str(root)],check=True)

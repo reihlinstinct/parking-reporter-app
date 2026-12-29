@@ -45,8 +45,9 @@ class PrivateTrialClaim:
     Any failure poisons this instance. Existing records refuse, never auto-resume.
     A timeout can mean the claim landed; it must not be repeated automatically.
     """
-    def __init__(self, original_hash, token, password, opener=None):
+    def __init__(self, original_hash, token, password, opener=None, *, acknowledged=None):
         need(re.fullmatch('[0-9a-f]{64}', original_hash or ''), 'invalid original identity')
+        self.identity, self.acknowledged = original_hash, acknowledged
         need(isinstance(token, str) and bool(token.strip()), 'trial private credential unavailable')
         self.url = 'https://api.github.com/repos/' + FIXED_REPOSITORY + '/contents/api-trials/' + original_hash + '.aesgcm'
         self.token, self.password, self.revision, self.poisoned = token, password, None, False
@@ -71,10 +72,57 @@ class PrivateTrialClaim:
                 result = json.loads(raw)
             expected = hashlib.sha1(b'blob ' + str(len(blob)).encode() + b'\x00' + blob).hexdigest()
             need(result.get('content', {}).get('sha') == expected, 'trial persistence not acknowledged')
+            if self.acknowledged is not None:
+                self.acknowledged(self.identity, self.revision, expected)
             self.revision = expected
         except BaseException:
             self.poisoned = True
             raise ValueError('trial claim unavailable or already held; reconcile before continuing') from None
+
+
+class PrivateTrialRelease:
+    """Create-only release marker for one held claim. Never updated, never auto-resumed.
+
+    A release says the owner reconciled the held claim out of band and lifts its
+    hold exactly once; the claim record itself stays untouched. Any persistence
+    uncertainty poisons this instance, like the claim it refers to.
+    """
+    KEYS = {'schemaVersion', 'kind', 'claimSha256', 'runId'}
+
+    def __init__(self, claim_sha256, token, password, opener=None):
+        need(re.fullmatch('[0-9a-f]{64}', claim_sha256 or ''), 'invalid claim identity')
+        need(isinstance(token, str) and bool(token.strip()), 'trial private credential unavailable')
+        self.claim = claim_sha256
+        self.url = ('https://api.github.com/repos/' + FIXED_REPOSITORY +
+                    '/contents/api-trials/' + claim_sha256 + '.release.aesgcm')
+        self.token, self.password, self.done, self.poisoned = token, password, False, False
+        self.opener = opener or urllib.request.build_opener(NoRedirect())
+
+    def save(self, record):
+        need(not self.poisoned, 'trial release held after uncertain persistence')
+        need(not self.done, 'trial release already persisted')
+        need(isinstance(record, dict) and set(record) == self.KEYS and
+             record.get('schemaVersion') == 1 and record.get('kind') == 'claim-release' and
+             record.get('claimSha256') == self.claim and
+             isinstance(record.get('runId'), str) and bool(record['runId'].strip()),
+             'release record does not match its claim')
+        try:
+            blob = encrypt_record(record, self.password)
+            payload = dict(message='Persist encrypted claim release [skip ci]', branch='main',
+                           content=base64.b64encode(blob).decode())
+            request = urllib.request.Request(self.url, data=json.dumps(payload).encode(), method='PUT', headers={
+                'Authorization': 'Bearer ' + self.token, 'Accept': 'application/vnd.github+json',
+                'Content-Type': 'application/json', 'X-GitHub-Api-Version': '2022-11-28'})
+            with self.opener.open(request, timeout=45) as response:
+                raw = response.read(MAX_RECORD + 1)
+                need(len(raw) <= MAX_RECORD, 'trial acknowledgement too large')
+                result = json.loads(raw)
+            expected = hashlib.sha1(b'blob ' + str(len(blob)).encode() + b'\x00' + blob).hexdigest()
+            need(result.get('content', {}).get('sha') == expected, 'release persistence not acknowledged')
+            self.done = True
+        except BaseException:
+            self.poisoned = True
+            raise ValueError('trial release unavailable or already held; reconcile before continuing') from None
 
 
 def attachable_receipt(case):

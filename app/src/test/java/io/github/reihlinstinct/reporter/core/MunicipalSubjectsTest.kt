@@ -24,17 +24,46 @@ class MunicipalSubjectsTest {
     @Test
     fun assetParsesWithExpectedShape() {
         val catalog = loadCatalog()
-        assertEquals("2026-10-05", catalog.capturedAt)
-        assertEquals("2026-11-08", catalog.verifiedLiveAt)
-        assertEquals(86, catalog.subjects.size)
+        assertEquals("2026-12-25", catalog.capturedAt)
+        assertEquals("2026-12-25", catalog.verifiedLiveAt)
+        assertEquals(88, catalog.subjects.size)
         assertTrue(catalog.subjects.all { it.code.isNotEmpty() && it.name.isNotBlank() && it.path.isNotEmpty() })
+    }
+
+    @Test
+    fun catalogRefreshPreservesExactTreeDamagePathsAndSpacing() {
+        val catalog = loadCatalog()
+        assertEquals(
+            listOf(
+                "גינון ונוף",
+                "פגיעה / עקירה של עץ",
+                "פגיעה / עקירה של עץ - פרטי",
+            ),
+            catalog.byCode("5550").single().path,
+        )
+        assertEquals(
+            listOf(
+                "גינון ונוף",
+                "פגיעה / עקירה של עץ",
+                "פגיעה / עקירה של עץ - ציבורי",
+            ),
+            catalog.byCode("5552").single().path,
+        )
+        assertEquals(
+            listOf(
+                "גינון ונוף",
+                "גיזום עצים",
+                "ענפי עצים נמוכים במדרכה ומפריעים לשדה ראייה במדרכה ולשלטים  - דרוש גיזום",
+            ),
+            catalog.byCode("1291").single().path,
+        )
     }
 
     @Test
     fun fingerprintMatchesEmbeddedValue() {
         val catalog = loadCatalog()
         assertEquals(
-            "77613b820e657c43c7df6558a5f1d24c3a4bcd1ea7d691bb4bb55db2607c66ab",
+            "23c3bd02c32a9287cff7b5a22825fdd874df6a50dd8bafdf5f2fde93b5fbc67b",
             catalog.fingerprintSha256,
         )
         assertEquals(catalog.fingerprintSha256, catalog.computedFingerprint())

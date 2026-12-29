@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated semantic release from conventional commits.
+"""Prepare semantic release candidates from conventional commits.
 
 Computes the next version from commit subjects since the last v* tag
 (breaking -> major, feat -> minor, anything else -> patch), updates
@@ -40,18 +40,44 @@ def emit(name: str, value: str) -> None:
             handle.write(f"{name}={value}\n")
 
 
+def _is_prepared_ahead(current: str, published: str, changelog: str) -> bool:
+    """True only for a strictly newer plain version that already has its changelog entry."""
+    plain = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+    if not plain.match(current) or not plain.match(published):
+        return False
+    as_tuple = lambda value: tuple(int(part) for part in value.split("."))
+    return as_tuple(current) > as_tuple(published) and f"## [{current}]" in changelog
+
+
 def main() -> int:
     tag = last_tag()
     if not tag:
         print("No baseline v* tag exists; skipping automated release.")
-        emit("released", "false")
+        emit("prepared", "false")
         return 0
+    gradle = GRADLE.read_text(encoding="utf-8")
+    name_match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
+    code_match = re.search(r"versionCode\s*=\s*(\d+)", gradle)
+    if not name_match or not code_match:
+        print("app/build.gradle.kts missing versionName/versionCode", file=sys.stderr)
+        return 1
+    current, published = name_match.group(1), tag.removeprefix("v")
+    if current != published:
+        # A version bump merged through its own PR waits for its tag. That is
+        # an expected, harmless state: prepare nothing until the tag exists.
+        if _is_prepared_ahead(current, published, CHANGELOG.read_text(encoding="utf-8")):
+            print(f"Version {current} is already prepared on main and awaits tag v{current}; preparing nothing until it exists.")
+            emit("prepared", "false")
+            return 0
+        print("Source version differs from its last published tag. Reconcile the existing version before preparing another.", file=sys.stderr)
+        return 1
+
     log = git("log", f"{tag}..HEAD", "--pretty=%H%x00%s")
     commits = [line.split("\x00", 1) for line in log.splitlines() if "\x00" in line]
     subjects = [(sha[:7], subject) for sha, subject in commits if not subject.startswith(RELEASE_COMMIT_PREFIX)]
     if not subjects:
         print(f"Nothing release-worthy since {tag}; skipping.")
-        emit("released", "false")
+        emit("prepared", "false")
         return 0
     texts = [subject for _, subject in subjects]
     breaking = any(re.match(r"^[A-Za-z]+(\([^)]*\))?!:", s) or "BREAKING CHANGE" in s for s in texts)
@@ -59,7 +85,7 @@ def main() -> int:
     fix = any(re.match(r"^(fix|perf|revert)(\([^)]*\))?:", s) for s in texts)
     if os.environ.get("RELEASE_REQUIRE_FEAT_OR_FIX") and not (breaking or feat or fix):
         print(f"Daily run: no feat/fix/perf/revert/breaking commit since {tag}; skipping.")
-        emit("released", "false")
+        emit("prepared", "false")
         return 0
     kind = "major" if breaking else "minor" if feat else "patch"
     version = tag.lstrip("v")
@@ -105,19 +131,13 @@ def main() -> int:
     changelog = changelog.replace(anchor, anchor + "\n\n" + section.rstrip(), 1)
     CHANGELOG.write_text(changelog, encoding="utf-8")
 
-    gradle = GRADLE.read_text(encoding="utf-8")
-    name_match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
-    code_match = re.search(r"versionCode\s*=\s*(\d+)", gradle)
-    if not name_match or not code_match:
-        print("app/build.gradle.kts missing versionName/versionCode", file=sys.stderr)
-        return 1
     gradle = gradle.replace(name_match.group(0), f'versionName = "{new_version}"', 1)
     gradle = gradle.replace(code_match.group(0), f"versionCode = {int(code_match.group(1)) + 1}", 1)
     GRADLE.write_text(gradle, encoding="utf-8")
 
     notes_path = Path(os.environ.get("RELEASE_NOTES_PATH", ROOT / "release_notes.md"))
     notes_path.write_text(notes, encoding="utf-8")
-    emit("released", "true")
+    emit("prepared", "true")
     emit("new_version", new_version)
     emit("notes_path", str(notes_path))
     print(f"Prepared release v{new_version} ({kind}) from {len(subjects)} commits since {tag}.")

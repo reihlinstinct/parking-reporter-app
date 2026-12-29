@@ -21,11 +21,11 @@ decrypt, publish or submit any report. The current work is limited to this
 public, non-identifying preparation document. No environment or workflow changes
 are included.
 
-The repository documents multiple historical input mechanisms. The current
-protected encrypted-bundle mechanism is in `LIVE_ENCRYPTED_BUNDLE.md`; its
-historical public publication contract is superseded for future real inputs.
-This does not retire the implemented validation mechanism or supply the
-separately reviewed private-binding implementation. The older
+The repository documents multiple historical input mechanisms. The legacy
+encrypted-bundle workflow was retired on 2026-12-15. Its historical public
+publication contract no longer applies to future live inputs. The files were
+removed from the current tree, not from Git history. This change neither
+supplies a new private-binding implementation nor changes key custody. The older
 private-photo reference route is described in `LIVE_PRIVATE_PHOTO_STAGING.md`.
 Do not assume that either document proves the current active route. Before an
 actual update, re-read the owning workflow and source at its exact approved

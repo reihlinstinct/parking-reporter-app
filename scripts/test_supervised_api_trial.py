@@ -215,6 +215,45 @@ class TrialTest(unittest.TestCase):
         self.assertTrue(claim.poisoned)
         self.assertIsNone(claim.revision)
 
+
+    def test_release_http_is_create_only_and_never_updates(self):
+        from supervised_api_trial import PrivateTrialRelease
+        requests = []
+        class Opener:
+            def open(self, request, timeout):
+                requests.append(request)
+                content = base64.b64decode(json.loads(request.data)['content'])
+                sha = hashlib.sha1(b'blob ' + str(len(content)).encode() + b'\x00' + content).hexdigest()
+                return io.BytesIO(json.dumps(dict(content=dict(sha=sha))).encode())
+        record = dict(schemaVersion=1, kind='claim-release', claimSha256='a' * 64, runId='synthetic-run')
+        with patch.object(trial, 'encrypt_record', side_effect=[b'release-bytes']):
+            release = PrivateTrialRelease('a' * 64, 'synthetic-token', b'synthetic-key-at-least16', Opener())
+            release.save(record)
+        self.assertEqual(1, len(requests))
+        self.assertNotIn('sha', json.loads(requests[0].data))
+        self.assertTrue(requests[0].full_url.endswith('/api-trials/' + 'a' * 64 + '.release.aesgcm'))
+        self.assertTrue(release.done)
+        for again in (record, dict(record, runId='other')):
+            with self.assertRaises(ValueError): release.save(again)
+        self.assertEqual(1, len(requests))
+        self.assertFalse(release.poisoned)
+        class Never:
+            def open(self, *args, **kwargs):
+                raise AssertionError('invalid release must not reach a transport')
+        fresh = PrivateTrialRelease('a' * 64, 'synthetic-token', b'synthetic-key-at-least16', Never())
+        for bad in (dict(record, kind='claim-hold'), dict(record, claimSha256='b' * 64),
+                    dict(record, extra=1), dict(record, runId='')):
+            with self.assertRaises(ValueError): fresh.save(bad)
+        self.assertFalse(fresh.done)
+        class Refuse:
+            def open(self, *args, **kwargs): raise ValueError('synthetic existing release')
+        refused = PrivateTrialRelease('a' * 64, 'synthetic-token', b'synthetic-key-at-least16', Refuse())
+        with patch.object(trial, 'encrypt_record', return_value=b'opaque') as enc:
+            with self.assertRaises(ValueError): refused.save(record)
+            with self.assertRaises(ValueError): refused.save(record)
+            self.assertEqual(1, enc.call_count)
+        self.assertTrue(refused.poisoned)
+
     def test_activation_refuses_wrong_package_expiry_and_coordinate_envelope(self):
         from datetime import datetime, timezone
         config = json.loads((Path(trial.__file__).parent / 'supervised_trial_activation.json').read_text())

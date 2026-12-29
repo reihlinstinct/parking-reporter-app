@@ -31,7 +31,9 @@ class GuardTests(unittest.TestCase):
                 moved = getattr(self, 'move_main_at', None) == state['attempt']
                 return {'object': {'sha': 'f' * 40 if moved else 'a' * 40}}
             rows = script[min(state['attempt'], len(script) - 1)]
-            return dict(total_count=len(rows), check_runs=rows)
+            # GitHub assigns a unique positive ID to each returned check run.
+            inventory = [dict(row, id=i) for i, row in enumerate(rows, 1)]
+            return dict(total_count=len(inventory), check_runs=inventory)
         return read
 
     def run_guard(self, script, wait):
@@ -68,7 +70,7 @@ class GuardTests(unittest.TestCase):
     def test_main_moving_while_waiting_refuses(self):
         self.move_main_at = 1
         with self.assertRaises(InvalidBatch) as caught: self.run_guard([self.pending(), self.green], 90)
-        self.assertEqual(d.reason(caught.exception), 'reason=BATCH_SOURCE_IS_NOT_EXACT_CURRENT_MAIN')
+        self.assertEqual(d.reason(caught.exception), 'reason=BATCH_SOURCE_IS_NOT_THE_EXACT_CURRENT_FILING_BRANCH_HEAD')
         self.assertEqual(len(self.sleeps), 1)
 
     def test_expiry_while_waiting_refuses(self):
@@ -100,6 +102,21 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(d.reason(ValueError('private /tmp/path secret=1')), 'reason=UNEXPECTED_ValueError')
         self.assertEqual(d.reason(InvalidBatch('contains /private path or digits 123')), 'reason=UNEXPECTED_InvalidBatch')
 
+    def test_a_transport_refusal_names_its_class_in_the_guard_vocabulary(self):
+        import http.client
+        import urllib.error
+        for error in [ConnectionResetError('synthetic'), TimeoutError('synthetic'),
+                      urllib.error.URLError('synthetic'), http.client.RemoteDisconnected('synthetic'),
+                      http.client.IncompleteRead(b''), BrokenPipeError('synthetic')]:
+            with self.subTest(cls=type(error).__name__):
+                self.assertEqual(d.reason(error), 'reason=TRANSPORT_' + type(error).__name__)
+        self.assertEqual(d.reason(ValueError('private /tmp/path secret=1')), 'reason=UNEXPECTED_ValueError')
+
+    def test_a_lookalike_class_name_cannot_choose_the_transport_token(self):
+        # Built with type() so the name matches without shadowing the builtin in this scope.
+        lookalike = type('ConnectionResetError', (Exception,), {})
+        self.assertEqual(d.reason(lookalike('synthetic')), 'reason=UNEXPECTED_ConnectionResetError')
+
     def test_adversarial_structured_attrs_are_not_trusted(self):
         for token, detail in [('CHECKS_PENDING\nprivate-canary', 'pending=1 names=gate'),
                               ('CHECKS_PENDING', 'pending=1 names=gate\nprivate-canary'),
@@ -126,6 +143,23 @@ class GuardTests(unittest.TestCase):
             d.guard_with_wait(lambda: (_ for _ in ()).throw(d.SourcePending('x')), 600, self.sleeps.append,
                               lambda: next(clock), interval=10)
         self.assertLessEqual(sum(self.sleeps), d.MAX_WAIT_SECONDS)
+
+    def test_wait_below_the_cap_is_honoured_and_above_it_is_clamped(self):
+        # Equality, not "at most": a guard_with_wait that slept nothing at all would satisfy a
+        # cap and pass a test named after honouring the wait. 45 is spent in 10s steps with a
+        # 5s remainder, 180 divides exactly, and 600 is clamped to 180.
+        for wait, budget in [(45, 45), (180, 180), (600, 180)]:
+            with self.subTest(wait=wait):
+                sleeps = []
+                clock = iter(range(0, 10000, 10))
+                with self.assertRaises(d.SourcePending):
+                    d.guard_with_wait(lambda: (_ for _ in ()).throw(d.SourcePending('x')), wait,
+                                      sleeps.append, lambda: next(clock), interval=10)
+                # It must wait (a guard_with_wait that sleeps nothing satisfies any cap), it must
+                # not overshoot the cap, and it must use the budget rather than a fraction of it.
+                self.assertTrue(sleeps, 'the wait never happened')
+                self.assertLessEqual(sum(sleeps), budget)
+                self.assertGreaterEqual(sum(sleeps), budget - 10)
 
     def test_worker_main_source_only_prints_exact_lines(self):
         import io, sys, contextlib

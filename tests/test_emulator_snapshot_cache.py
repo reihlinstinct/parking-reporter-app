@@ -447,6 +447,24 @@ class WorkflowBoundaryTest(unittest.TestCase):
                 with self.subTest(rel=rel, bad=bad):
                     self.assertNotIn(bad, t.replace('secrets.GITHUB_TOKEN', ''))
 
+    def test_producer_warms_pinned_plugins_before_apks_only_on_cache_miss(self):
+        text = self.text('.github/workflows/emulator-snapshot-producer.yml')
+        block = text.split('- name: Build app and test APKs (no secrets in this job)', 1)[1].split('- name:', 1)[0]
+        self.assertIn("if: steps.exists.outputs.cache-hit != 'true'", block)
+        self.assertNotIn('continue-on-error', block)
+        commands = [line.strip() for line in block.split('run: |', 1)[1].splitlines() if line.strip()]
+        self.assertEqual(commands, [
+            'sh scripts/prepare_wrapper.sh',
+            'python3 scripts/warm_gradle_plugins.py',
+            'sh gradlew --no-daemon assembleDebug assembleDebugAndroidTest',
+        ])
+        self.assertEqual(1, text.count('python3 scripts/warm_gradle_plugins.py'))
+        # The reused helper only configures plugins, never submissions or APK tasks.
+        helper = self.text('scripts/warm_gradle_plugins.py')
+        self.assertIn("command.append('help')", helper)
+        for forbidden in ('assembleDebug', 'connectedDebugAndroidTest', 'supervised_api_trial', 'live_batch', 'TRIAL_DATA_KEY'):
+            self.assertNotIn(forbidden, helper)
+
     def test_restore_is_exact_key_only(self):
         for rel in self.files:
             self.assertNotIn('restore-keys', self.text(rel))
@@ -468,10 +486,6 @@ class WorkflowBoundaryTest(unittest.TestCase):
         t = self.text('.github/workflows/emulator-snapshot-producer.yml')
         self.assertIn("github.ref == 'refs/heads/main' || inputs.allow-trial-ref == true", t)
         self.assertIn('contents: read', t)
-
-    def test_live_workflow_not_referencing_the_cache(self):
-        t = self.text('.github/workflows/live-emulator-e2e.yml')
-        self.assertNotIn('snapshot', t.lower())
 
 
 if __name__ == '__main__':

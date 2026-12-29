@@ -23,7 +23,12 @@ if (persistentPreviewSigning) {
 
 android {
     namespace = "io.github.reihlinstinct.reporter"
-    compileSdk = 37
+    // Compose 1.13 AAR metadata requires API 37.1. Runtime targeting stays 37.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     defaultConfig {
         // Installed identity stays stable across the source namespace rename.
         applicationId = "il.sidewalks.reporter"
@@ -32,8 +37,8 @@ android {
         minSdk = 26
         targetSdk = 37
         if (providers.gradleProperty("previewArm64").isPresent) { ndk { abiFilters += "arm64-v8a" } }
-        versionCode = 207
-        versionName = "0.58.2"
+        versionCode = 215
+        versionName = "0.64.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
@@ -55,7 +60,11 @@ android {
             // The committed public vectors are the test input, never a copied fixture.
             resources.srcDir("../docs/prpkg2-spec")
         }
-        getByName("androidTest") { assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile) }
+        getByName("androidTest") {
+            assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile)
+            // Room MigrationTestHelper reads the compiler-exported schemas as assets.
+            assets.srcDir("schemas")
+        }
     }
     signingConfigs {
         if (persistentPreviewSigning) {
@@ -81,6 +90,14 @@ android {
             isTestCoverageEnabled = true
         }
     }
+}
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    // The real-client integration tests must rerun when the shared Python
+    // server changes, even if Kotlin sources did not change.
+    val sharedMunicipalServer = rootProject.file("tools/mock_municipal/server.py")
+    inputs.file(sharedMunicipalServer)
+    systemProperty("municipal.mock.server", sharedMunicipalServer.absolutePath)
 }
 
 tasks.matching { it.name == "preBuild" }.configureEach {
@@ -127,14 +144,23 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     kspAndroidTest("androidx.room:room-compiler:2.8.5")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
+    // room-testing's MigrationTestHelper parses the exported schema JSON with kotlinx.serialization,
+    // and the serializers it ships call GeneratedSerializer.typeParametersSerializers(). The
+    // serialization runtime compose and savedstate pull in is 1.7.3, which does not declare that
+    // method, so the v1 upgrade test dies with AbstractMethodError on API 30. Raise the core runtime
+    // the app already carries to the floor room-testing needs, and match the test-only json module to
+    // it. Adding json here rather than to the app keeps it out of the APK.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.9.0")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.9.1")
-    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.7.0")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
-    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.camera:camera-view:1.7.0")
     implementation("androidx.activity:activity-compose:1.10.1")
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.material3:material3")
     // Material3 no longer transitively supplies the navigation icon set.
     implementation("androidx.compose.material:material-icons-core")
@@ -144,7 +170,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     testImplementation("org.json:json:20260814")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     // Issue #297: compose ui-test idles through espresso, whose pre-3.7.0

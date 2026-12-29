@@ -1,8 +1,17 @@
 package io.github.reihlinstinct.reporter
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +29,9 @@ import java.io.File
 
 /** Synthetic inputs only. A source-name rename must remain visible without bypassing the guard. */
 class TemplateReviewNoticeTest {
+    private companion object {
+        const val SIDEWALK_REQUEST = "אבקש לשלוח פקח לבדיקת החניה האסורה ולאכיפה בהתאם לדין."
+    }
     @get:Rule val compose = createComposeRule()
     private lateinit var labels: Strings
     private fun show(content: @Composable () -> Unit) {
@@ -44,11 +56,68 @@ class TemplateReviewNoticeTest {
         show { ReviewScreen(draft(), null, { saved = it }, {},
             topicSnapshot = renamed(), topicsAvailable = true) }
         compose.onNodeWithTag("template-needs-review").performScrollTo().assertIsDisplayed()
-            .assertTextEquals(labels.t("review.template.needs_review"))
+            .assertTextEquals(expectedNotice(labels))
         screenshot("template-review-renamed-synthetic.png")
         compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("", saved!!.exactHebrewText); assertEquals("municipal:1145", saved!!.subject) }
     }
+    private fun expectedNotice(strings: Strings): String {
+        val reason = strings.t("review.template.needs_review")
+        val hint = strings.t("review.template.write_manually", mapOf("edit" to strings.t("review.edit.start")))
+        return "$reason $hint"
+    }
+
+    @Test fun compactHebrewWarningShowsEntireManualHintInRtl() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val catalog = AppCatalog.get(context)
+        val hebrew = catalog.languages.single { it.nativeName == "עברית" }
+        val strings = Strings(catalog, hebrew.code)
+        val edit = strings.t("review.edit.start")
+        val initial = draft().let { it.copy(evidence = it.evidence.copy(stableId = "template-compact-synthetic")) }
+        val topics = renamed()
+        val viewportTag = "template-compact-hebrew-viewport"
+        val file = File(context.filesDir, "template-review-hebrew-compact-synthetic.png")
+        if (file.exists()) assertTrue(file.delete())
+        compose.setContent {
+            ProvideStrings(catalog, hebrew) {
+                AppTheme {
+                    Box(Modifier.size(320.dp, 480.dp).clipToBounds().testTag(viewportTag)) {
+                        ReviewScreen(initial, null, {}, {}, onSubmit = null,
+                            topicSnapshot = topics, topicsAvailable = true)
+                    }
+                }
+            }
+        }
+        val viewport = compose.onNodeWithTag(viewportTag)
+        viewport.assertWidthIsEqualTo(320.dp).assertHeightIsEqualTo(480.dp)
+        val warning = compose.onNodeWithTag("template-needs-review", useUnmergedTree = true)
+        val notice = expectedNotice(strings)
+        warning.performScrollTo().assertIsDisplayed().assertTextEquals(notice)
+        assertTrue("Warning names the localized Edit action", notice.contains(edit))
+        val layouts = mutableListOf<TextLayoutResult>()
+        warning.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertEquals(LayoutDirection.Rtl, layout.layoutInput.layoutDirection)
+        assertFalse("Entire warning should fit and wrap", layout.hasVisualOverflow)
+        for (i in layout.layoutInput.text.indices) {
+            val char = layout.layoutInput.text[i]
+            if (char.isWhitespace() || Character.isIdentifierIgnorable(char)) continue
+            val bounds = layout.getBoundingBox(i)
+            assertTrue("Warning glyph $i crosses the text boundary",
+                bounds.left >= -0.5f && bounds.right <= layout.size.width + 0.5f &&
+                    bounds.top >= -0.5f && bounds.bottom <= layout.size.height + 0.5f)
+        }
+        val bounds = warning.fetchSemanticsNode().boundsInRoot
+        val frame = viewport.fetchSemanticsNode().boundsInRoot
+        assertTrue("The compact viewport must show the entire warning", bounds.width >= layout.size.width - 1f &&
+            bounds.height >= layout.size.height - 1f && bounds.left >= frame.left && bounds.right <= frame.right &&
+            bounds.top >= frame.top && bounds.bottom <= frame.bottom)
+        val bitmap = viewport.captureToImage().asAndroidBitmap()
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        assertTrue("Screenshot must not be empty", file.length() > 0)
+        compose.onNodeWithText(edit).performScrollTo().assertHasClickAction()
+    }
+
     @Test fun originalMappedCategoryFillsUntouchedDescriptionWithoutWarning() {
         var saved: ReviewDraft? = null
         show { ReviewScreen(draft(), null, { saved = it }, {},
@@ -92,14 +161,16 @@ class TemplateReviewNoticeTest {
         compose.onNodeWithTag("picker-search-input").performTextInput("1145")
         compose.onNodeWithText(sidewalk.name).performClick()
         compose.onNodeWithTag("template-needs-review").assertDoesNotExist()
-        compose.onNodeWithText("אבקש לשלוח פקח", substring = true).performScrollTo().assertIsDisplayed()
+        // The sidewalk and red-white templates share this exact request sentence; the generic and
+        // disabled-bay templates word it differently. The subject assertion below keeps the category identity.
+        compose.onNodeWithText(SIDEWALK_REQUEST, substring = true).performScrollTo().assertIsDisplayed()
         screenshot("template-fresh-empty-synthetic.png")
         compose.onNodeWithText(labels.t("review.save_draft")).performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals("municipal:1145", saved!!.subject)
             assertEquals("", saved!!.plate)
             assertEquals("", saved!!.address)
-            assertTrue(saved!!.exactHebrewText.contains("אבקש לשלוח פקח"))
+            assertTrue(saved!!.exactHebrewText.contains(SIDEWALK_REQUEST))
             assertFalse(saved!!.exactHebrewText.contains("1234567"))
             assertFalse(saved!!.exactHebrewText.contains("{"))
         }
@@ -157,7 +228,9 @@ class TemplateReviewNoticeTest {
         compose.onNodeWithText(sidewalk.name).performScrollTo().performClick()
         compose.onNodeWithTag("picker-search-input").performTextInput("1144")
         compose.onNodeWithText(curb.name).performClick()
-        // Capture the regenerated description, not only the newly chosen category.
+        // Capture the regenerated description, not only the newly chosen category. The licence-number
+        // prefix is visibility evidence for the description line; the red-white marker is the
+        // category-specific text check.
         compose.onNode(hasText("מספר רישוי", substring = true) and hasText("אדום-לבן", substring = true))
             .performScrollTo().assertIsDisplayed()
         screenshot("template-reopen-category-change-synthetic.png")

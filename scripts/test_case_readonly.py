@@ -36,174 +36,30 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(got['date'],'2026-11-25')
         self.assertEqual(got['day_records'],[dict(createdon='2026-11-25T10:00:00+02:00')])
         self.assertIn('?from=2026-11-25&caseType=2',transport.calls[1].full_url)
-    def lookup_env(self,**extra):
-        return dict(self.env,READ_CASE_NUMBERS='2610-0000001',READ_FROM_DAY='2026-10-27',**extra)
-    def test_case_lookup_reads_from_the_given_day_and_keeps_only_requested_numbers(self):
-        x=self.fake([dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
-                     dict(CaseNumberInCRM='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
-                     dict(note='mentions 2610-0000001 only inside a sentence')])
-        got=self.read(self.lookup_env(),x)
-        self.assertEqual(got['day_records'],[dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
-        self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
-        self.assertEqual([c.method for c in x.calls],['POST','GET'])
-        self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
-    def test_case_lookup_matches_only_allowlisted_top_level_fields_and_reports_field_names(self):
-        n='2610-0000001'
-        x=self.fake([dict(CaseNumberInCRM=n,s='a'),dict(WebCaseIdInCRM=' '+n+' '),dict(meta=dict(CaseNumberInCRM=n)),
-                     dict(note=n),dict(other=n),dict(CaseNumberInCRM=n+'9'),dict(CaseNumberInCRM=[n])])
-        got=self.read(self.lookup_env(),x)
-        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['excluded_records'],5)
-        self.assertEqual(got['field_names'],['CaseNumberInCRM','WebCaseIdInCRM','meta','note','other','s'])
-    def test_case_lookup_matches_case_number_field_named_by_offline_schema(self):
-        # Synthetic key-only fixture. Field names follow the offline schema evidence for the list route
-        # (case_number, createdon, statusname, streetname, hasFiles); it is not a live response.
-        n='2610-0000001'
-        x=self.fake([dict(case_number=n,createdon='2026-10-27T10:00:00',statusname='synthetic',streetname='synthetic',hasFiles=True),
-                     dict(case_number=' '+n+' '),dict(case_number='2610-0000002'),dict(case_number=[n]),dict(meta=dict(case_number=n))])
-        got=self.read(self.lookup_env(),x)
-        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['matched_numbers'],[n]);self.assertEqual(got['unmatched_numbers'],[])
-        self.assertTrue(got['schema_recognized']);self.assertEqual(got['ambiguous_records'],0);self.assertTrue(got['list_readable_for_lookup'])
-        self.assertEqual(got['field_names'],['case_number','createdon','hasFiles','meta','statusname','streetname'])
-    def test_case_number_disagreeing_with_an_older_candidate_field_is_ambiguous(self):
-        n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,CaseNumberInCRM='2610-0000002'),dict(case_number='2610-0000003',WebCaseIdInCRM=n)]))
-        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],2);self.assertFalse(got['list_readable_for_lookup'])
-        self.assertEqual(got['unmatched_numbers'],[n])
-    def test_case_lookup_unrecognized_schema_is_not_readable_for_lookup(self):
-        got=self.read(self.lookup_env(),self.fake([dict(somethingElse='2610-0000001',createdon='2026-10-27T10:00:00')]))
-        self.assertEqual(got['day_records'],[]);self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
-        self.assertEqual(got['field_names'],['createdon','somethingElse']);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
-    def test_case_lookup_recognized_miss_and_hit_report_per_number_results_without_claiming_absence(self):
-        miss=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000009')]))
-        self.assertTrue(miss['list_readable_for_lookup']);self.assertEqual(miss['day_records'],[]);self.assertEqual(miss['matched_numbers'],[]);self.assertEqual(miss['unmatched_numbers'],['2610-0000001'])
-        hit=self.read(self.lookup_env(),self.fake([dict(WebCaseIdInCRM='2610-0000001')]))
-        self.assertEqual(len(hit['day_records']),1);self.assertEqual(hit['matched_numbers'],['2610-0000001']);self.assertEqual(hit['unmatched_numbers'],[])
-    def test_case_lookup_blank_or_nonstring_allowlisted_fields_do_not_recognize_schema(self):
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='  '),dict(WebCaseIdInCRM=5),dict(CaseNumberInCRM=None)]))
-        self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
-    def test_case_lookup_conflicting_record_makes_the_list_unreadable_for_lookup(self):
-        n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002'),dict(CaseNumberInCRM='2610-0000009')]))
-        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],1)
-        self.assertTrue(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
-    def test_case_lookup_recognizes_schema_beyond_the_field_name_sample(self):
-        n='2610-0000001'
-        many=[dict({'k%02d'%i:1}) for i in range(60)]+[dict(CaseNumberInCRM=n)]
-        got=self.read(self.lookup_env(),self.fake(many))
-        self.assertEqual(len(got['day_records']),1);self.assertTrue(got['schema_recognized']);self.assertTrue(got['list_readable_for_lookup'])
-    def test_case_lookup_suffixed_form_is_an_exact_match_miss_only(self):
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000001/1')]))
-        self.assertEqual(got['day_records'],[]);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
-    def test_case_lookup_multiple_numbers_are_reported_individually(self):
-        env=dict(self.env,READ_CASE_NUMBERS='2610-0000001,2610-0000002',READ_FROM_DAY='2026-10-27')
-        got=self.read(env,self.fake([dict(CaseNumberInCRM='2610-0000001')]))
-        self.assertEqual(got['matched_numbers'],['2610-0000001']);self.assertEqual(got['unmatched_numbers'],['2610-0000002'])
-    def test_case_lookup_empty_list_returns_no_matches_and_no_field_names(self):
-        got=self.read(self.lookup_env(),self.fake([]))
-        self.assertEqual(got['day_records'],[]);self.assertEqual(got['field_names'],[]);self.assertEqual(got['total_records'],0);self.assertFalse(got['list_readable_for_lookup'])
-    def test_case_lookup_field_names_union_covers_sparse_first_record_and_is_bounded(self):
-        n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(a=1),dict(CaseNumberInCRM=n,b=2)]))
-        self.assertEqual(got['field_names'],['CaseNumberInCRM','a','b'])
-        many=[dict({'k%02d'%i:1}) for i in range(60)]
-        self.assertEqual(len(self.read(self.lookup_env(),self.fake(many))['field_names']),50)
-    def test_case_lookup_fails_closed_when_candidate_fields_conflict(self):
-        n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000002',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002')]))
-        self.assertEqual(got['day_records'],[])
-    def test_case_lookup_candidate_fields_absent_blank_agreeing_or_single(self):
-        n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM=' '+n),dict(CaseNumberInCRM='',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n),dict(x=1),dict(CaseNumberInCRM='  ',WebCaseIdInCRM='  ')]))
-        self.assertEqual(len(got['day_records']),3)
-    def test_case_lookup_ignores_createdon_and_non_ascii_digit_values(self):
-        n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,createdon='2001-01-01T00:00:00'),dict(CaseNumberInCRM='\u0662610-0000001')]))
-        self.assertEqual(len(got['day_records']),1)
-    def test_blank_lookup_inputs_are_the_ordinary_current_day_read(self):
-        x=self.fake([dict(createdon='2026-11-23T12:00:00')])
-        got=self.read(dict(self.env,READ_CASE_NUMBERS='',READ_FROM_DAY=''),x)
-        self.assertEqual(len(got['day_records']),1);self.assertIn('?from=2026-11-23&caseType=2',x.calls[1].full_url)
-    def test_case_lookup_scope_refuses_before_any_network(self):
-        base=self.lookup_env()
-        bad=[dict(base,READ_CASE_NUMBERS=''),dict(base,READ_CASE_NUMBERS='abc'),dict(base,READ_CASE_NUMBERS='2610-1;2610-0000002'),
-             dict(base,READ_CASE_NUMBERS='2610-0000001,2610-0000001'),
-             dict(base,READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,7))),
-             dict(base,READ_FROM_DAY=''),dict(base,READ_FROM_DAY='2026-11-24'),dict(base,READ_FROM_DAY='2026-09-20'),dict(base,READ_FROM_DAY='nope')]
-        only_one=dict(self.env,READ_FROM_DAY='2026-10-27');bad.append(only_one)
-        only_nums=dict(self.env,READ_CASE_NUMBERS='2610-0000001');bad.append(only_nums)
-        for env in bad:
-            with self.subTest(env=sorted(set(env)-set(self.env))):
-                x=Fake([]);
-                with self.assertRaises(r.ReadFailure) as caught:self.read(env,x)
-                self.assertEqual((caught.exception.code,x.calls),('CASE_SCOPE',[]))
-    def test_case_lookup_window_edges_and_five_numbers_are_allowed(self):
-        ok=dict(self.env,READ_FROM_DAY='2026-09-22',READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,6))+'')
-        self.assertEqual(self.read(ok,self.fake([]))['from'],'2026-09-22')
-        self.assertEqual(self.read(dict(ok,READ_FROM_DAY='2026-11-23',READ_CASE_NUMBERS='2610-0000001/1'),self.fake([]))['from'],'2026-11-23')
-    def test_case_lookup_on_an_empty_list_matches_nothing_and_reports_no_fields(self):
-        # Issue #953: an empty incidents list in lookup mode must produce zero matches and an
-        # empty field_names sample, not an error and not a claim about the schema.
-        got = self.read(self.lookup_env(), self.fake([]))
-        self.assertEqual([], got['day_records'])
-        self.assertEqual([], got['field_names'])
-        self.assertEqual([], got['matched_numbers'])
-        self.assertEqual(['2610-0000001'], got['unmatched_numbers'])
-        self.assertEqual(0, got['total_records'])
-        self.assertFalse(got['schema_recognized'])
-        self.assertFalse(got['list_readable_for_lookup'])
-
-    def test_case_lookup_treats_disagreeing_allowlisted_fields_as_ambiguous(self):
-        # Issue #953: two allowlisted fields holding different numbers is ambiguity, never a match
-        # and never a clean readability signal.
-        record = dict(case_number='2610-0000001', CaseNumberInCRM='2610-0000002')
-        got = self.read(self.lookup_env(), self.fake([record]))
-        self.assertEqual([], got['day_records'])
-        self.assertEqual([], got['matched_numbers'])
-        self.assertEqual(1, got['ambiguous_records'])
-        self.assertFalse(got['list_readable_for_lookup'])
-        self.assertTrue(got['schema_recognized'])
-        self.assertEqual(['CaseNumberInCRM', 'case_number'], sorted(got['field_names']))
-
-    def test_case_lookup_scope_strips_whitespace_and_refuses_non_ascii_digits(self):
-        # Issue #953: the scope parser strips surrounding whitespace but only accepts ASCII digits,
-        # and a refused scope never reaches the network.
-        got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=' 2610-0000001 , 2610-0000002 '),
-                        self.fake([dict(CaseNumberInCRM='2610-0000001')]))
-        self.assertEqual(['2610-0000001', '2610-0000002'], got['case_numbers'])
-        self.assertEqual(1, len(got['day_records']))
-        # Trailing ASCII whitespace and a trailing no-break space are both stripped, so the number
-        # is still accepted; non-ASCII digits are not ASCII and are refused before any network.
-        for numbers in ('2610-0000001\u00a0', ' 2610-0000001\t'):
-            with self.subTest(numbers=numbers):
-                got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers),
-                                self.fake([dict(CaseNumberInCRM='2610-0000001')]))
-                self.assertEqual(['2610-0000001'], got['case_numbers'])
-                self.assertEqual(1, len(got['day_records']))
-        for numbers in ('\u0662\u0666\u0661\u0660-\u0660\u0660\u0660\u0660\u0660\u0660\u0661',):
-            with self.subTest(numbers=numbers):
-                transport = Fake([])
-                with self.assertRaises(r.ReadFailure) as caught:
-                    self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers), transport)
-                self.assertEqual(('CASE_SCOPE', []), (caught.exception.code, transport.calls))
-
-    def test_case_lookup_workflow_passes_only_the_two_inputs_and_no_new_secret_or_write_path(self):
-        # Issue #953: parse the workflow instead of matching substrings of its text, so a comment or
-        # a reformat cannot satisfy the assertions and a real value change cannot hide.
-        import yaml
-        workflow=yaml.safe_load((Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text())
-        self.assertEqual({'workflow_dispatch'},set(workflow[True]))
-        self.assertEqual({'contents':'read'},workflow['permissions'])
-        jobs=workflow['jobs'];self.assertEqual(['category-read'],list(jobs))
-        steps=jobs['category-read']['steps']
-        env={key:value for step in steps for key,value in (step.get('env') or {}).items()}
-        self.assertEqual('${{ inputs.case_numbers }}',env['READ_CASE_NUMBERS'])
-        self.assertEqual('${{ inputs.from_day }}',env['READ_FROM_DAY'])
-        text=json.dumps(workflow)
-        self.assertEqual(1,text.count('secrets.J106_APP_PASSWORD'))
-        self.assertNotIn('write',json.dumps(workflow['permissions']))
-        guard=json.dumps(workflow['jobs']['category-read'].get('if',''))
-        self.assertIn('refs/heads/submission/readonly-own-cases',guard)
-        self.assertIn('READ_OWN_CURRENT_DAY_CASES_ONCE',guard)
+    def test_history_window_reads_from_start_and_keeps_only_window_records(self):
+        env=dict(self.env,READ_FROM='2026-11-20')
+        x=self.fake([dict(createdon='2026-11-19T10:00:00+02:00',m='old'),dict(createdon='2026-11-20T10:00:00+02:00',m='a'),dict(createdon='2026-11-23T09:00:00+02:00',m='b')])
+        got=self.read(env,x)
+        self.assertEqual([c['m'] for c in got['day_records']],['a','b']);self.assertEqual(got['from'],'2026-11-20')
+        self.assertEqual([c.method for c in x.calls],['POST','GET']);self.assertIn('?from=2026-11-20&caseType=2',x.calls[1].full_url)
+    def test_history_window_bounds_refuse_before_login(self):
+        for bad in ('2026-11-24','2026-08-24','2026-11-2','x',''):
+            x=self.fake([])
+            with self.assertRaises(r.ReadFailure):self.read(dict(self.env,READ_FROM=bad),x)
+            self.assertEqual(x.calls,[],bad)
+        ok=self.read(dict(self.env,READ_FROM='2026-08-25'),self.fake([]))
+        self.assertEqual(ok['from'],'2026-08-25')
+    def test_future_dated_records_are_dropped_locally_and_never_staged(self):
+        env=dict(self.env,READ_FROM='2026-11-20')
+        got=self.read(env,self.fake([dict(createdon='2026-11-24T00:00:01+02:00',m='future'),dict(createdon='2027-01-01T10:00:00+02:00',m='far'),dict(createdon='2026-11-21T10:00:00+02:00',m='ok')]))
+        self.assertEqual([c['m'] for c in got['day_records']],['ok']);self.assertEqual(got['excluded_records'],2)
+    def test_result_keeps_existing_keys_and_adds_from_and_exclusion_counts(self):
+        got=self.read(self.env,self.fake([]))
+        self.assertEqual(set(got),{'date','from','day_records','total_records','excluded_records',
+            'excluded_malformed_timestamps','excluded_ambiguous_timezone','excluded_outside_authorized_day'})
+        self.assertEqual((got['excluded_malformed_timestamps'],got['excluded_ambiguous_timezone'],got['excluded_outside_authorized_day']),(0,0,0))
+    def test_no_read_from_keeps_single_day(self):
+        self.assertEqual(self.read(self.env,self.fake([]))['from'],'2026-11-23')
     def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
         bad=[{},dict(READ_DAY='2026-11-24'),dict(READ_DAY='2026-11-22'),
              dict(READ_DAY='2026-11-23junk'),dict(READ_EXPIRES_AT='2026-11-23T12:00:00'),
@@ -218,7 +74,7 @@ class ReadOnly(unittest.TestCase):
     def test_selected_day_filters_actual_aware_dates_not_old_constant(self):
         from datetime import date
         for stamp,expected in [('2026-11-25T10:00:00+02:00',True),('2026-11-25T08:00:00Z',True),('2026-11-23T10:00:00+02:00',False),('2026-11-24T21:59:59Z',False),('2026-11-24T22:00:00Z',True),('2026-11-25T22:00:00Z',False)]:
-            self.assertEqual(r.on_authorized_day(dict(createdon=stamp),date(2026,11,25)),expected,stamp)
+            self.assertEqual(r.exclusion_reason(dict(createdon=stamp),date(2026,11,25)) is None,expected,stamp)
     def test_reader_source_contains_no_fixed_calendar_date(self):
         source=Path(r.__file__).read_text()
         self.assertNotRegex(source,r'2026|Nov23|20261123')
@@ -286,9 +142,212 @@ class ReadOnly(unittest.TestCase):
         got=self.read(self.env,self.fake(cases))
         self.assertEqual(got['day_records'],[])
         self.assertEqual(got['excluded_records'],len(cases))
+        self.assertEqual(got['excluded_malformed_timestamps'],len(cases))
+        self.assertEqual((got['excluded_ambiguous_timezone'],got['excluded_outside_authorized_day']),(0,0))
+    def test_exclusion_counts_separate_malformed_ambiguous_and_outside_day(self):
+        cases=[dict(createdon='2026-11-23T25:00:00'),        # malformed
+               dict(createdon='not-a-date'),                 # malformed
+               dict(createdon='2026-11-23T23:30:00'),        # naive: local in day, UTC+2 reading falls on 11-24 -> ambiguous
+               dict(createdon='2026-11-22T10:00:00'),        # both readings before the day -> outside
+               dict(createdon='2026-11-24T10:00:00+02:00'),  # zoned after the day -> outside
+               dict(createdon='2026-11-23T12:00:00',m='kept')]
+        got=self.read(self.env,self.fake(cases))
+        self.assertEqual([c.get('m') for c in got['day_records']],['kept'])
+        self.assertEqual(got['excluded_records'],5)
+        self.assertEqual(got['excluded_malformed_timestamps'],2)
+        self.assertEqual(got['excluded_ambiguous_timezone'],1)
+        self.assertEqual(got['excluded_outside_authorized_day'],2)
     def test_source_has_no_city_write_endpoints(self):
         source=Path(r.__file__).read_text()
         for endpoint in ['CreateCase','AddCaseFile','RegisterContact']:self.assertNotIn(endpoint,source)
+
+    def test_case_lookup_reads_from_the_given_day_and_keeps_only_requested_numbers(self):
+        x=self.fake([dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
+                     dict(CaseNumberInCRM='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
+                     dict(note='mentions 2610-0000001 only inside a sentence')])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(got['day_records'],[dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
+        self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
+        self.assertEqual([c.method for c in x.calls],['POST','GET'])
+        self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
+    def test_case_lookup_matches_only_allowlisted_top_level_fields_and_reports_field_names(self):
+        n='2610-0000001'
+        x=self.fake([dict(CaseNumberInCRM=n,s='a'),dict(WebCaseIdInCRM=' '+n+' '),dict(meta=dict(CaseNumberInCRM=n)),
+                     dict(note=n),dict(other=n),dict(CaseNumberInCRM=n+'9'),dict(CaseNumberInCRM=[n])])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['excluded_records'],5)
+        self.assertEqual(got['field_names'],['CaseNumberInCRM','WebCaseIdInCRM','meta','note','other','s'])
+    def test_case_lookup_matches_case_number_field_named_by_offline_schema(self):
+        # Synthetic key-only fixture. Field names follow the offline schema evidence for the list route
+        # (case_number, createdon, statusname, streetname, hasFiles); it is not a live response.
+        n='2610-0000001'
+        x=self.fake([dict(case_number=n,createdon='2026-10-27T10:00:00',statusname='synthetic',streetname='synthetic',hasFiles=True),
+                     dict(case_number=' '+n+' '),dict(case_number='2610-0000002'),dict(case_number=[n]),dict(meta=dict(case_number=n))])
+        got=self.read(self.lookup_env(),x)
+        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['matched_numbers'],[n]);self.assertEqual(got['unmatched_numbers'],[])
+        self.assertTrue(got['schema_recognized']);self.assertEqual(got['ambiguous_records'],0);self.assertTrue(got['list_readable_for_lookup'])
+        self.assertEqual(got['field_names'],['case_number','createdon','hasFiles','meta','statusname','streetname'])
+    def test_case_number_disagreeing_with_an_older_candidate_field_is_ambiguous(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,CaseNumberInCRM='2610-0000002'),dict(case_number='2610-0000003',WebCaseIdInCRM=n)]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],2);self.assertFalse(got['list_readable_for_lookup'])
+        self.assertEqual(got['unmatched_numbers'],[n])
+    def test_case_lookup_unrecognized_schema_is_not_readable_for_lookup(self):
+        got=self.read(self.lookup_env(),self.fake([dict(somethingElse='2610-0000001',createdon='2026-10-27T10:00:00')]))
+        self.assertEqual(got['day_records'],[]);self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
+        self.assertEqual(got['field_names'],['createdon','somethingElse']);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
+    def test_case_lookup_recognized_miss_and_hit_report_per_number_results_without_claiming_absence(self):
+        miss=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000009')]))
+        self.assertTrue(miss['list_readable_for_lookup']);self.assertEqual(miss['day_records'],[]);self.assertEqual(miss['matched_numbers'],[]);self.assertEqual(miss['unmatched_numbers'],['2610-0000001'])
+        hit=self.read(self.lookup_env(),self.fake([dict(WebCaseIdInCRM='2610-0000001')]))
+        self.assertEqual(len(hit['day_records']),1);self.assertEqual(hit['matched_numbers'],['2610-0000001']);self.assertEqual(hit['unmatched_numbers'],[])
+    def test_case_lookup_blank_or_nonstring_allowlisted_fields_do_not_recognize_schema(self):
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='  '),dict(WebCaseIdInCRM=5),dict(CaseNumberInCRM=None)]))
+        self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
+    def test_case_lookup_conflicting_record_makes_the_list_unreadable_for_lookup(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002'),dict(CaseNumberInCRM='2610-0000009')]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],1)
+        self.assertTrue(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
+    def test_case_lookup_recognizes_schema_beyond_the_field_name_sample(self):
+        n='2610-0000001'
+        many=[dict({'k%02d'%i:1}) for i in range(60)]+[dict(CaseNumberInCRM=n)]
+        got=self.read(self.lookup_env(),self.fake(many))
+        self.assertEqual(len(got['day_records']),1);self.assertTrue(got['schema_recognized']);self.assertTrue(got['list_readable_for_lookup'])
+    def test_case_lookup_suffixed_form_is_an_exact_match_miss_only(self):
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000001/1')]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
+    def test_case_lookup_multiple_numbers_are_reported_individually(self):
+        env=dict(self.env,READ_CASE_NUMBERS='2610-0000001,2610-0000002',READ_FROM='2026-10-27')
+        got=self.read(env,self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+        self.assertEqual(got['matched_numbers'],['2610-0000001']);self.assertEqual(got['unmatched_numbers'],['2610-0000002'])
+    def test_case_lookup_empty_list_returns_no_matches_and_no_field_names(self):
+        got=self.read(self.lookup_env(),self.fake([]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['field_names'],[]);self.assertEqual(got['total_records'],0);self.assertFalse(got['list_readable_for_lookup'])
+    def test_case_lookup_field_names_union_covers_sparse_first_record_and_is_bounded(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(a=1),dict(CaseNumberInCRM=n,b=2)]))
+        self.assertEqual(got['field_names'],['CaseNumberInCRM','a','b'])
+        many=[dict({'k%02d'%i:1}) for i in range(60)]
+        self.assertEqual(len(self.read(self.lookup_env(),self.fake(many))['field_names']),50)
+    def test_case_lookup_fails_closed_when_candidate_fields_conflict(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000002',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002')]))
+        self.assertEqual(got['day_records'],[])
+    def test_case_lookup_candidate_fields_absent_blank_agreeing_or_single(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM=' '+n),dict(CaseNumberInCRM='',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n),dict(x=1),dict(CaseNumberInCRM='  ',WebCaseIdInCRM='  ')]))
+        self.assertEqual(len(got['day_records']),3)
+    def test_case_lookup_ignores_createdon_and_non_ascii_digit_values(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,createdon='2001-01-01T00:00:00'),dict(CaseNumberInCRM='\u0662610-0000001')]))
+        self.assertEqual(len(got['day_records']),1)
+    def test_case_lookup_on_an_empty_list_matches_nothing_and_reports_no_fields(self):
+        # Issue #953: an empty incidents list in lookup mode must produce zero matches and an
+        # empty field_names sample, not an error and not a claim about the schema.
+        got = self.read(self.lookup_env(), self.fake([]))
+        self.assertEqual([], got['day_records'])
+        self.assertEqual([], got['field_names'])
+        self.assertEqual([], got['matched_numbers'])
+        self.assertEqual(['2610-0000001'], got['unmatched_numbers'])
+        self.assertEqual(0, got['total_records'])
+        self.assertFalse(got['schema_recognized'])
+        self.assertFalse(got['list_readable_for_lookup'])
+
+    def test_case_lookup_treats_disagreeing_allowlisted_fields_as_ambiguous(self):
+        # Issue #953: two allowlisted fields holding different numbers is ambiguity, never a match
+        # and never a clean readability signal.
+        record = dict(case_number='2610-0000001', CaseNumberInCRM='2610-0000002')
+        got = self.read(self.lookup_env(), self.fake([record]))
+        self.assertEqual([], got['day_records'])
+        self.assertEqual([], got['matched_numbers'])
+        self.assertEqual(1, got['ambiguous_records'])
+        self.assertFalse(got['list_readable_for_lookup'])
+        self.assertTrue(got['schema_recognized'])
+        self.assertEqual(['CaseNumberInCRM', 'case_number'], sorted(got['field_names']))
+
+    def test_case_lookup_scope_strips_whitespace_and_refuses_non_ascii_digits(self):
+        # Issue #953: the scope parser strips surrounding whitespace but only accepts ASCII digits,
+        # and a refused scope never reaches the network.
+        got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=' 2610-0000001 , 2610-0000002 '),
+                        self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+        self.assertEqual(['2610-0000001', '2610-0000002'], got['case_numbers'])
+        self.assertEqual(1, len(got['day_records']))
+        # Trailing ASCII whitespace and a trailing no-break space are both stripped, so the number
+        # is still accepted; non-ASCII digits are not ASCII and are refused before any network.
+        for numbers in ('2610-0000001\u00a0', ' 2610-0000001\t'):
+            with self.subTest(numbers=numbers):
+                got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers),
+                                self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+                self.assertEqual(['2610-0000001'], got['case_numbers'])
+                self.assertEqual(1, len(got['day_records']))
+        for numbers in ('\u0662\u0666\u0661\u0660-\u0660\u0660\u0660\u0660\u0660\u0660\u0661',):
+            with self.subTest(numbers=numbers):
+                transport = Fake([])
+                with self.assertRaises(r.ReadFailure) as caught:
+                    self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers), transport)
+                self.assertEqual(('CASE_SCOPE', []), (caught.exception.code, transport.calls))
+
+    def lookup_env(self,**extra):
+        return dict(self.env,READ_CASE_NUMBERS='2610-0000001',READ_FROM='2026-10-27',**extra)
+    def test_case_lookup_scope_refuses_before_any_network(self):
+        base=self.lookup_env()
+        bad=[dict(base,READ_CASE_NUMBERS='abc'),dict(base,READ_CASE_NUMBERS='2610-1;2610-0000002'),
+             dict(base,READ_CASE_NUMBERS='2610-0000001,2610-0000001'),
+             dict(base,READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,7))),
+             dict(self.env,READ_CASE_NUMBERS='2610-0000001')]
+        for env in bad:
+            with self.subTest(env=sorted(set(env)-set(self.env))):
+                x=Fake([])
+                with self.assertRaises(r.ReadFailure) as caught:self.read(env,x)
+                self.assertEqual((caught.exception.code,x.calls),('CASE_SCOPE',[]))
+        # The window itself is main's READ_FROM contract, so its refusals are DAY_SCOPE, still before network.
+        for value in ('','2026-11-24','nope','2026-01-01'):
+            with self.subTest(window=value):
+                x=Fake([])
+                with self.assertRaises(r.ReadFailure) as caught:self.read(dict(base,READ_FROM=value),x)
+                self.assertEqual((caught.exception.code,x.calls),('DAY_SCOPE',[]))
+    def test_case_lookup_window_edges_and_five_numbers_are_allowed(self):
+        five=','.join('2610-000000%d'%i for i in range(1,6))
+        for start in ('2026-09-22','2026-08-25'):
+            with self.subTest(start=start):
+                ok=dict(self.env,READ_FROM=start,READ_CASE_NUMBERS=five)
+                self.assertEqual(self.read(ok,self.fake([]))['from'],start)
+        got=self.read(dict(self.env,READ_FROM='2026-11-23',READ_CASE_NUMBERS='2610-0000001/1'),self.fake([]))
+        self.assertEqual(got['from'],'2026-11-23')
+    def test_blank_lookup_inputs_are_the_ordinary_current_day_read(self):
+        x=self.fake([dict(createdon='2026-11-23T12:00:00')])
+        got=self.read(dict(self.env,READ_CASE_NUMBERS=''),x)
+        self.assertEqual(len(got['day_records']),1);self.assertIn('?from=2026-11-23&caseType=2',x.calls[1].full_url)
+        self.assertNotIn('case_numbers',got)
+    def test_case_lookup_workflow_passes_only_the_one_window_input_and_no_new_secret_or_write_path(self):
+        # Issue #953: parse the workflow instead of matching substrings of its text.
+        import yaml
+        workflow=yaml.safe_load((Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text())
+        self.assertEqual({'workflow_dispatch'},set(workflow[True]))
+        self.assertEqual({'contents':'read'},workflow['permissions'])
+        jobs=workflow['jobs'];self.assertEqual(['category-read'],list(jobs))
+        inputs=workflow[True]['workflow_dispatch']['inputs']
+        self.assertIn('case_numbers',inputs);self.assertFalse(inputs['case_numbers'].get('required',False))
+        self.assertNotIn('from_day',inputs)
+        steps=jobs['category-read']['steps']
+        env={key:value for step in steps for key,value in (step.get('env') or {}).items()}
+        self.assertEqual('${{ inputs.case_numbers }}',env['READ_CASE_NUMBERS'])
+        self.assertEqual('${{ inputs.read_from }}',env['READ_FROM'])
+        text=json.dumps(workflow)
+        self.assertEqual(1,text.count('secrets.J106_APP_PASSWORD'))
+        self.assertNotIn('write',json.dumps(workflow['permissions']))
+        guard=json.dumps(workflow['jobs']['category-read'].get('if',''))
+        self.assertIn('READ_OWN_CURRENT_DAY_CASES_ONCE',guard)
+
+    def test_case_lookup_never_keeps_a_record_dated_after_the_read_day(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([
+            dict(CaseNumberInCRM=n,createdon='2026-11-24T09:00:00'),
+            dict(CaseNumberInCRM=n,createdon='2026-10-27T09:00:00'),
+            dict(CaseNumberInCRM=n)]))
+        self.assertEqual([r.get('createdon') for r in got['day_records']],['2026-10-27T09:00:00',None])
+        self.assertEqual(got['matched_numbers'],[n])
 
 class CleanupFailure(unittest.TestCase):
     def test_staging_removal_is_independent_of_failed_vpn_teardown(self):
@@ -301,7 +360,7 @@ class CleanupFailure(unittest.TestCase):
         self.assertLess(workflow.index(tunnel),workflow.index(staging))
         tunnel_command=tunnel.split('        run: ',1)[1].strip()
         staging_command=staging.split('        run: ',1)[1].strip()
-        self.assertEqual(tunnel_command,'sudo python3 trial/l2tp.py down')
+        self.assertEqual(tunnel_command,'sudo timeout 120 python3 trial/l2tp.py down')
         self.assertEqual(staging_command,'rm -rf /tmp/city-readonly')
         with tempfile.TemporaryDirectory() as root:
             target=Path(root)/'private-staging';target.mkdir(mode=0o700)
@@ -366,17 +425,10 @@ class SafeDiagnostics(unittest.TestCase):
         self.assertNotIn(secret,''.join(messages));self.assertEqual(len(calls),1)
     def test_get_http_failure_is_not_retried_or_logged_as_login_failure(self):
         from urllib.error import HTTPError
-        from email.message import Message
-        hdr=Message();hdr['Content-Type']='text/plain';hdr['X-Request-Id']='SYNTHETIC-VALUE';hdr['bad name!']='x'
-        error=HTTPError('https://example.invalid/SYNTHETIC-TOKEN',502,'SYNTHETIC-BODY',hdr,None)
+        error=HTTPError('https://example.invalid/SYNTHETIC-TOKEN',502,'SYNTHETIC-BODY',{},None)
         status,messages,calls,saved=self.invoke([dict(Success=True,Token='synthetic'),error])
-        self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_502_NO_CASE_WRITES','READ_ONLY_HTTP_HEADER_NAMES_content-type,x-request-id'])
-        self.assertNotIn('SYNTHETIC',''.join(messages))
+        self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_502_NO_CASE_WRITES'])
         self.assertEqual((status,len(calls),saved),(1,2,False))
-    def test_login_uses_charset_and_get_uses_plain_content_type(self):
-        status,messages,calls,saved=self.invoke([dict(Success=True,Token='synthetic'),dict(is_success=True,incidents=[])])
-        self.assertEqual(calls[0].get_header('Content-type'),'text/plain; charset=utf-8')
-        self.assertEqual(calls[1].get_header('Content-type'),'text/plain')
     def test_cases_response_shape_and_json_errors_do_not_emit_payloads(self):
         for reply,code in [(b'[]','CASES_SHAPE'),(dict(is_success=1,incidents=[]),'CASES_RESULT'),
                            (dict(incidents=[]),'CASES_RESULT_MISSING'),
@@ -409,15 +461,141 @@ class SafeDiagnostics(unittest.TestCase):
                            (HTTPError('private',True,'private',{},None),'INTERNAL'),
                            (r.ReadFailure('private','private'),'INTERNAL')]:
             self.assertEqual(r.safe_failure_code(error),code)
+    def test_http_status_boundaries_and_non_int_codes(self):
+        from urllib.error import HTTPError
+        # These are classifier allowlist edges, not HTTP protocol boundaries.
+        for value,code in [(299,'INTERNAL'),(300,'HTTP_300'),(599,'HTTP_599'),(600,'INTERNAL'),
+                           (None,'INTERNAL'),(500.0,'INTERNAL'),('500','INTERNAL'),(True,'INTERNAL')]:
+            self.assertEqual(r.safe_failure_code(HTTPError('private',value,'private',{},None)),code,value)
+    def test_response_read_interruptions_are_transport_not_local_io(self):
+        import http.client, ssl
+        for error in [ConnectionResetError('private'),ConnectionAbortedError('private'),
+                      BrokenPipeError('private'),ssl.SSLError('private'),
+                      http.client.RemoteDisconnected('private'),
+                      http.client.IncompleteRead(b'private')]:
+            self.assertEqual(r.safe_failure_code(error),'TRANSPORT',type(error))
+        self.assertEqual(r.safe_failure_code(ssl.SSLError('private'), 'STAGING_WRITE'), 'TRANSPORT')
+        # Staging-side device failures keep their own class.
+        self.assertEqual(r.safe_failure_code(OSError('private')),'LOCAL_IO')
+        for error in (BrokenPipeError('private'), ConnectionAbortedError('private')):
+            self.assertEqual(r.safe_failure_code(error, 'STAGING_WRITE'), 'LOCAL_IO')
+            self.assertEqual(r.safe_failure_code(error, 'CASES_RESPONSE'), 'TRANSPORT')
 
 class SourceReview(unittest.TestCase):
-    def test_exact_head_pass_only(self):
+    GATE = dict(total_count=1, statuses=[dict(context='Independent review gate', state='success')])
+
+    def test_exact_head_passes_with_one_read(self):
         from case_readonly_source_guard import verify
-        sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)
-        verify(env,lambda path,env:dict(total_count=1,statuses=[dict(context='Independent review gate',state='success')]),now=NOW)
-        for response in [dict(total_count=0,statuses=[]),dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
-            with self.assertRaises(ValueError):verify(env,lambda path,env:response,now=NOW)
-        with self.assertRaises(ValueError):verify(dict(env,GITHUB_SHA='b'*40),lambda *x:self.fail('network before source binding'),now=NOW)
+        sha='a'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=sha, GITHUB_SHA=sha); calls=[]
+        def read(path,env):
+            calls.append(path); return self.GATE
+        verify(env, read, now=NOW)
+        self.assertEqual(calls, ['/commits/'+sha+'/status?per_page=100'])
+
+    def test_reviewed_ancestor_without_protected_changes_passes(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
+        def read(path,env):
+            calls.append(path)
+            if path.startswith('/commits/'): return self.GATE
+            return dict(status='ahead', ahead_by=3, total_commits=3,
+                        files=[dict(filename='README.md'), dict(filename='docs/SUBMISSION_BRANCH.md')])
+        verify(env, read, now=NOW)
+        self.assertEqual(calls, ['/commits/'+reviewed+'/status?per_page=100', '/compare/'+reviewed+'...'+head])
+
+    def test_protected_path_changed_after_review_is_refused(self):
+        from case_readonly_source_guard import verify, protected_paths
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        for name in protected_paths():
+            with self.subTest(path=name):
+                def read(path,env):
+                    if path.startswith('/commits/'): return self.GATE
+                    return dict(status='ahead', ahead_by=1, total_commits=1, files=[dict(filename=name)])
+                with self.assertRaisesRegex(ValueError,'protected source changed'):
+                    verify(env, read, now=NOW)
+
+    def test_closure_is_computed_from_the_reader_imports(self):
+        from case_readonly_source_guard import protected_paths
+        closure = protected_paths()
+        for name in ('scripts/case_readonly_source_guard.py', 'scripts/case_readonly.py',
+                     'scripts/submission_branch.py', 'scripts/source_diagnostics.py',
+                     'scripts/supervised_api_trial.py', 'trial/l2tp.py',
+                     '.github/workflows/case-readonly.yml'):
+            with self.subTest(path=name):
+                self.assertIn(name, closure)
+
+    def test_compare_at_the_api_caps_is_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        payloads = [dict(status='ahead', ahead_by=250, total_commits=250, files=[dict(filename='README.md')]),
+                    dict(status='ahead', ahead_by=3, total_commits=250, files=[dict(filename='README.md')]),
+                    dict(status='ahead', ahead_by=3, total_commits=3,
+                         files=[dict(filename='README.md') for _ in range(300)])]
+        for payload in payloads:
+            with self.subTest(payload=(payload['ahead_by'], payload['total_commits'], len(payload['files']))):
+                def read(path,env,payload=payload):
+                    if path.startswith('/commits/'): return self.GATE
+                    return payload
+                with self.assertRaisesRegex(ValueError,'inventory refused'):
+                    verify(env, read, now=NOW)
+
+    def test_renamed_protected_path_is_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        def read(path,env):
+            if path.startswith('/commits/'): return self.GATE
+            return dict(status='ahead', ahead_by=1, total_commits=1,
+                        files=[dict(filename='scripts/case_readonly_renamed.py',
+                                    previous_filename='scripts/case_readonly.py')])
+        with self.assertRaisesRegex(ValueError,'protected source changed'):
+            verify(env, read, now=NOW)
+
+    def test_non_ancestor_and_unknown_compare_are_refused(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        for payload in [dict(status='diverged', ahead_by=1, behind_by=1, total_commits=2, files=[dict(filename='README.md')]),
+                        dict(status='behind', ahead_by=0, behind_by=4, total_commits=4, files=[dict(filename='README.md')]),
+                        dict(status='ahead', ahead_by=1, total_commits=1, files=[]),
+                        dict(status='ahead', ahead_by=400, total_commits=400, files=[dict(filename='README.md')]),
+                        dict(status='ahead', ahead_by=1, total_commits=1)]:
+            with self.subTest(payload=payload):
+                def read(path,env,payload=payload):
+                    if path.startswith('/commits/'): return self.GATE
+                    return payload
+                with self.assertRaises(ValueError):
+                    verify(env, read, now=NOW)
+
+    def test_unreviewed_source_refuses_before_compare(self):
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
+        for response in [dict(total_count=0,statuses=[]),
+                         dict(total_count=1,statuses=[dict(context='Independent review gate',state='pending')]),
+                         dict(total_count=2,statuses=[dict(context='Independent review gate',state='success')])]:
+            with self.subTest(response=response):
+                def read(path,env,response=response):
+                    calls.append(path); return response
+                with self.assertRaises(ValueError):
+                    verify(env, read, now=NOW)
+                self.assertEqual([c for c in calls if c.startswith('/compare/')], [])
+
+    def test_malformed_source_bindings_refuse_without_network(self):
+        from case_readonly_source_guard import verify
+        sha='a'*40
+        for env in [dict(ReadOnly.env, READ_SOURCE_SHA='nope', GITHUB_SHA=sha),
+                    dict(ReadOnly.env, READ_SOURCE_SHA=sha, GITHUB_SHA=''),
+                    dict(ReadOnly.env, READ_SOURCE_SHA=sha.upper(), GITHUB_SHA=sha)]:
+            with self.subTest(env=env.get('READ_SOURCE_SHA')):
+                with self.assertRaises(ValueError):
+                    verify(env, lambda *a: self.fail('network before source binding'), now=NOW)
+    def test_readonly_guard_main_pins_exact_stop_line_and_exit(self):
+        import subprocess, sys
+        script=str(Path(r.__file__).resolve().parent/'case_readonly_source_guard.py')
+        env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','LANG')}
+        refused=subprocess.run([sys.executable,script],env=env,capture_output=True,text=True,timeout=30)
+        # No source binding env: refuses before any network, exact fixed line on stderr, nothing on stdout.
+        self.assertEqual(refused.returncode,1)
+        self.assertEqual(refused.stdout,'')
+        self.assertEqual(refused.stderr,'READ_ONLY_SOURCE_REFUSED\n')
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
         sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)

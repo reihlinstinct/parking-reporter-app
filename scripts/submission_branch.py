@@ -1,9 +1,11 @@
 """One approved submission from an ephemeral exact-green-source branch, never a batch."""
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 import time
 import urllib.request
@@ -17,6 +19,9 @@ from two_car_ci import execute, validate_package
 REPOSITORY = 'reihlinstinct/parking-reporter-app'
 REPOSITORY_ID = '1411863751'
 OWNER_ID = '337939899'
+# Execution mirrors do not supply development-source review or CI evidence.
+EXECUTION_REPOSITORIES = {REPOSITORY: REPOSITORY_ID,
+                          'civic-form-tools/parking-reporter-app': '1475764912'}
 KNOWN_GOOD_TAG = 'route-known-good-executable-20261121'
 GOOD = {'success', 'skipped'}
 REQUIRED_CHECKS = {'build', 'emulator', 'emulator (29)', 'emulator (30)', 'emulator (36)',
@@ -25,25 +30,165 @@ REQUIRED_CHECKS = {'build', 'emulator', 'emulator (29)', 'emulator (30)', 'emula
                    'Scorecard regression guard'}
 
 
+class RedirectRefused(ValueError):
+    """A redirect refused before any body was read: an answer, not a transport failure."""
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
-        raise ValueError('redirect refused')
+        raise RedirectRefused('redirect refused')
+
+
+def execution_identity(env):
+    return EXECUTION_REPOSITORIES.get(env.get('GITHUB_REPOSITORY')) == env.get('GITHUB_REPOSITORY_ID') and bool(env.get('GITHUB_REPOSITORY_ID'))
+
+
+def github_execution_read(path, env):
+    need(execution_identity(env), 'execution repository refused')
+    return _github_read(env['GITHUB_REPOSITORY'], path, env)
 
 
 def github_read(path, env):
-    # Only fixed GitHub repository endpoints. No user-supplied host or URL.
-    request = urllib.request.Request('https://api.github.com/repos/' + REPOSITORY + path,
+    return _github_read(REPOSITORY, path, env)
+
+
+# A bounded retry for a read that failed for a reason a second read can fix: a 5xx from the API
+# or a gateway, a transport failure (including one raised mid-body, after the headers arrived),
+# and a body that is not JSON at all. The retry repeats this single read only; it never re-runs
+# admission, and the last attempt still refuses the guard.
+READ_ATTEMPTS = 3
+READ_BACKOFF_SECONDS = 2.0
+# A 5xx is the API or a gateway failing transiently. A 4xx is an answer: never retried.
+RETRYABLE_HTTP = frozenset({500, 502, 503, 504})
+# Transport failures worth a second read: the connection never opened, or it dropped while the
+# body was being read. A mid-body drop raises http.client.HTTPException (RemoteDisconnected,
+# IncompleteRead) or an OSError (ConnectionResetError and friends), not URLError.
+RETRYABLE_TRANSPORT = (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError)
+# The class is printed only when it is one of these: a fixed vocabulary, like the rest of the line.
+TRANSPORT_CLASSES = frozenset({'URLError', 'TimeoutError', 'HTTPException', 'RemoteDisconnected',
+                               'IncompleteRead', 'ConnectionResetError', 'ConnectionAbortedError',
+                               'BrokenPipeError', 'SSLError', 'SSLCertVerificationError', 'OSError'})
+SAFE_ENDPOINT = re.compile(r'/[A-Za-z0-9._~/?=&%-]{1,400}\Z')
+SAFE_MEDIA_TYPE = re.compile(r'[a-z0-9][a-z0-9.+-]{0,80}/[a-z0-9][a-z0-9.+-]{0,80}\Z')
+
+
+def certificate_failure(error):
+    """True when the read failed because a certificate did not verify.
+
+    urllib wraps every OSError from the handshake in URLError, so the certificate error is the
+    URLError's .reason rather than the exception that reaches the retry loop. A bare
+    SSLCertVerificationError raised by an opener is recognised too.
+    """
+    reason = getattr(error, 'reason', error)
+    return isinstance(reason, ssl.SSLCertVerificationError)
+
+
+def transport_reason(error):
+    """`TRANSPORT`, plus the exception class when it is part of the fixed vocabulary."""
+    name = type(error).__name__
+    return 'TRANSPORT' + (' class=' + name if name in TRANSPORT_CLASSES else '')
+
+
+def status_token(status):
+    """Fixed status vocabulary, shared so every diagnostic line names a status the same way."""
+    return str(status) if type(status) is int and 100 <= status <= 599 else 'unknown'
+
+
+def read_diagnostic(repository, path, status, content_type, size):
+    """Fixed public vocabulary: endpoint shape, status, media type and body length only."""
+    endpoint = '/repos/' + repository + path
+    media = content_type.split(';')[0].strip().lower() if isinstance(content_type, str) else ''
+    return ('endpoint=' + (endpoint if SAFE_ENDPOINT.fullmatch(endpoint) else 'other') +
+            ' status=' + status_token(status) +
+            ' content_type=' + (media if SAFE_MEDIA_TYPE.fullmatch(media) else 'other') +
+            ' body_bytes=' + (str(size) if type(size) is int and size >= 0 else 'unknown'))
+
+
+def _read_once(repository, path, env):
+    request = urllib.request.Request('https://api.github.com/repos/' + repository + path,
         headers={'Authorization': 'Bearer ' + env['GITHUB_TOKEN'],
                  'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'})
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=45) as response:
+        status = getattr(response, 'status', None)
+        headers = getattr(response, 'headers', None)
+        content_type = headers.get('Content-Type') if headers is not None else None
         raw = response.read(2 * 1024 * 1024 + 1)
-    need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
-    return json.loads(raw)
+    return status, content_type, raw
+
+
+def _github_read(repository, path, env):
+    # Only fixed GitHub repository endpoints. No user-supplied host or URL.
+    # The last retried failure, kept so a read that recovers leaves one line in the run log: a
+    # blip that repeats across runs is then visible instead of looking like a clean run (#1176).
+    recovered = None
+    for attempt in range(1, READ_ATTEMPTS + 1):
+        last = attempt == READ_ATTEMPTS
+        try:
+            status, content_type, raw = _read_once(repository, path, env)
+        except RedirectRefused:
+            # NoRedirect refuses a redirect before any body is read: that is a refusal, not a blip.
+            raise
+        except urllib.error.HTTPError as error:
+            # No body is read from a 5xx: the response object is closed unread, so the byte count
+            # is unknown rather than zero.
+            closer = getattr(error, 'close', None)
+            if closer is not None:
+                closer()
+            if error.code in RETRYABLE_HTTP and not last:
+                recovered = ('HTTP_' + str(error.code), attempt,
+                             read_diagnostic(repository, path, error.code, None, None))
+                print('GITHUB_READ_RETRY reason=' + recovered[0] + ' attempt=' + str(attempt) +
+                      ' ' + recovered[2])
+                time.sleep(READ_BACKOFF_SECONDS)
+                continue
+            print('GITHUB_READ_REFUSED reason=HTTP_' +
+                  (str(error.code) if type(error.code) is int and 100 <= error.code <= 599 else 'UNKNOWN') +
+                  ' ' + read_diagnostic(repository, path, error.code, None, None))
+            raise
+        except RETRYABLE_TRANSPORT as error:
+            if certificate_failure(error):
+                # A certificate that does not verify will not verify on a second read: refuse at
+                # once, and name the cause the wrapped URLError would otherwise hide.
+                print('GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ' +
+                      read_diagnostic(repository, path, None, None, None))
+                raise
+            if not last:
+                recovered = (transport_reason(error), attempt,
+                             read_diagnostic(repository, path, None, None, None))
+                print('GITHUB_READ_RETRY reason=' + recovered[0] + ' attempt=' + str(attempt) +
+                      ' ' + recovered[2])
+                time.sleep(READ_BACKOFF_SECONDS)
+                continue
+            print('GITHUB_READ_REFUSED reason=' + transport_reason(error) + ' ' +
+                  read_diagnostic(repository, path, None, None, None))
+            raise
+        # An oversize body is refused on the first read: a retry cannot make it smaller.
+        need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            if not last:
+                recovered = ('INVALID_JSON', attempt,
+                             read_diagnostic(repository, path, status, content_type, len(raw)))
+                print('GITHUB_READ_RETRY reason=' + recovered[0] + ' attempt=' + str(attempt) +
+                      ' ' + recovered[2])
+                time.sleep(READ_BACKOFF_SECONDS)
+                continue
+            print('GITHUB_READ_REFUSED reason=INVALID_JSON ' +
+                  read_diagnostic(repository, path, status, content_type, len(raw)))
+            raise
+        if recovered is not None:
+            # The reason, attempt and trailing fields describe the attempt that failed; the read
+            # that succeeded is named by its own status, so the line cannot be misread as a 5xx
+            # answer or as a single failed attempt.
+            print('GITHUB_READ_RECOVERED reason=' + recovered[0] + ' attempt=' + str(recovered[1]) +
+                  ' recovered_status=' + status_token(status) + ' ' + recovered[2])
+        return payload
 
 
 def pin_inputs(env, now=None):
     now = now or datetime.now(timezone.utc)
-    need(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('GITHUB_REPOSITORY_ID') == REPOSITORY_ID,
+    need(execution_identity(env),
          'repository refused')
     need(env.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and env.get('GITHUB_RUN_ATTEMPT') == '1',
          'only a new manual dispatch is allowed')
@@ -115,11 +260,25 @@ def _source_guard_once(env, read):
              'explicit source lacks trusted exact-head independent PASS gate')
     else:
         approved_source = read('/git/ref/heads/main', env)['object']['sha']
-    branch = read('/git/ref/heads/submission/' + pin['originalSha256'][:24], env)
+    # Source CI is read from the original repo, while the execution ref must
+    # independently identify the same approved commit in the fixed mirror.
+    execution_read = read if env['GITHUB_REPOSITORY'] == REPOSITORY else github_execution_read
+    branch = execution_read('/git/ref/heads/submission/' + pin['originalSha256'][:24], env)
     need(approved_source == env['GITHUB_SHA'] == branch['object']['sha'], 'branch is not exact approved source')
     checks = read('/commits/' + env['GITHUB_SHA'] + '/check-runs?per_page=100', env)
-    rows = checks.get('check_runs', [])
-    need(checks.get('total_count') == len(rows) and 0 < len(rows) <= 100, 'incomplete source check evidence')
+    rows = list(checks.get('check_runs', []))
+    total = checks.get('total_count')
+    # Page until every check-run row is read; a head with more than one page of
+    # runs is not by itself a refusal. Hard cap 10 pages; any empty page,
+    # shifting total or over-cap count still refuses closed.
+    page = 1
+    while isinstance(total, int) and len(rows) < total and page < 10:
+        page += 1
+        more = read('/commits/' + env['GITHUB_SHA'] + '/check-runs?per_page=100&page=' + str(page), env)
+        batch = more.get('check_runs', [])
+        need(batch and more.get('total_count') == total, 'incomplete source check evidence')
+        rows.extend(batch)
+    need(total == len(rows) and 0 < len(rows) <= 1000, 'incomplete source check evidence')
     # This workflow's own checks are necessarily running. Everything else must
     # already have passed on the approved source commit. Explicit-source review
     # status was checked above; it is separate from this technical-CI inventory.

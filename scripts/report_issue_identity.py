@@ -13,7 +13,10 @@ from live_batch_input import need
 
 HEX = re.compile('[0-9a-f]{64}\\Z')
 ISSUE = re.compile('[A-Za-z0-9][A-Za-z0-9_-]{0,79}\\Z')
-PARKING = frozenset({'1144','1145'})
+# Plated municipal categories admitted on the issue route: parking (1144/1145),
+# abandoned vehicle (1068) and private-parking obstruction (4418). Extending this
+# set is a reviewed boundary change; these categories are vehicle-only.
+PARKING = frozenset({'1144','1145','1068','4418'})
 
 
 def digest(value):

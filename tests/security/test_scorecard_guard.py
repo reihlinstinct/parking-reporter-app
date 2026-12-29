@@ -300,8 +300,15 @@ class PublishingGrantTests(unittest.TestCase):
             mutated=re.sub(r'uses: (actions/checkout@[a-f0-9]{40})',r'uses: "\1"',mutated)
             with self.assertRaises(AssertionError): self.assert_checkouts_do_not_persist(mutated)
 
-    def test_exact_release_and_wiki_reasons(self):
-        for filename,job in [('release.yml','release'),('wiki-sync.yml','sync')]:
+    def test_exact_wiki_reason_and_read_only_release(self):
+        path = '.github/workflows/release.yml'
+        text = (ROOT/path).read_text()
+        self.assertFalse(any(e['path'] == path for e in self.baseline['findings']))
+        self.assertFalse(g.scan_text(path, text))
+        self.assertNotRegex(text, r'\b(?:git\s+(?:push|tag)|gh\s+release\s+create|RELEASE_PAT)\b')
+        self.assertNotIn('pull_request', text)
+        self.assert_checkouts_do_not_persist(text)
+        for filename,job in [('wiki-sync.yml','sync')]:
             path='.github/workflows/'+filename
             entries=[e for e in self.baseline['findings'] if e['path']==path]
             self.assertEqual(len(entries),1)
@@ -330,5 +337,123 @@ class PublishingGrantTests(unittest.TestCase):
             for changed in mutations:
                 with self.subTest(filename=filename,changed=changed):
                     self.assertTrue(g.evaluate(g.scan_text(path,changed),self.baseline)[0])
+
+class ReleasePreparationTests(unittest.TestCase):
+    def test_declines_an_already_advanced_version_before_writing(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+
+        release_spec = importlib.util.spec_from_file_location(
+            "release_prepare", ROOT / "scripts/release.py"
+        )
+        release = importlib.util.module_from_spec(release_spec)
+        release_spec.loader.exec_module(release)
+        with tempfile.TemporaryDirectory() as d:
+            temp = Path(d)
+            gradle = temp / "build.gradle.kts"
+            changelog = temp / "CHANGELOG.md"
+            notes = temp / "notes.md"
+            gradle.write_text('versionName = "0.1.1"\nversionCode = 2\n')
+            changelog.write_text('## [Unreleased]\n')
+            env = {"RELEASE_NOTES_PATH": str(notes)}
+            with patch.multiple(release, GRADLE=gradle, CHANGELOG=changelog), \
+                    patch.object(release, "last_tag", return_value="v0.1.0"), \
+                    patch.object(release, "git", return_value="123456789abcdef\x00fix: synthetic test"), \
+                    patch.dict(release.os.environ, env, clear=True), \
+                    contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(release.main(), 1)
+                self.assertFalse(notes.exists())
+                self.assertEqual(changelog.read_text(), '## [Unreleased]\n')
+                self.assertIn('versionCode = 2', gradle.read_text())
+                gradle.write_text('versionName = "0.1.0"\nversionCode = 1\n')
+                self.assertEqual(release.main(), 0)
+                self.assertIn('versionName = "0.1.1"', gradle.read_text())
+                self.assertIn('versionCode = 2', gradle.read_text())
+                self.assertIn('## [0.1.1]', changelog.read_text())
+                self.assertIn('synthetic test', notes.read_text())
+
+    def test_version_bump_merged_before_its_tag_waits_without_failing(self):
+        import contextlib
+        import io
+        import os
+        import subprocess
+        from unittest.mock import patch
+
+        release_spec = importlib.util.spec_from_file_location(
+            "release_sequence", ROOT / "scripts/release.py"
+        )
+        release = importlib.util.module_from_spec(release_spec)
+        release_spec.loader.exec_module(release)
+        with tempfile.TemporaryDirectory() as d:
+            repo = Path(d) / "repo"
+            (repo / "app").mkdir(parents=True)
+            gradle = repo / "app/build.gradle.kts"
+            changelog = repo / "CHANGELOG.md"
+            notes = Path(d) / "notes.md"
+
+            def git(*args):
+                subprocess.run(
+                    ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.test",
+                     "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
+                    check=True, capture_output=True,
+                )
+
+            def commit(subject):
+                git("add", "-A")
+                git("commit", "-q", "-m", subject)
+
+            def prepare():
+                before = (gradle.read_text(), changelog.read_text())
+                env = {"RELEASE_NOTES_PATH": str(notes), "GITHUB_OUTPUT": str(Path(d) / "out")}
+                out = io.StringIO()
+                with patch.multiple(release, ROOT=repo, GRADLE=gradle, CHANGELOG=changelog), \
+                        patch.dict(os.environ, env, clear=False), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                    code = release.main()
+                return code, out.getvalue(), before
+
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            gradle.write_text('versionName = "0.63.0"\nversionCode = 214\n')
+            changelog.write_text("## [Unreleased]\n\n## [0.63.0] - 2026-12-11\n")
+            commit("feat: baseline")
+            git("tag", "v0.63.0")
+            commit_file = repo / "work.txt"
+            commit_file.write_text("1")
+            commit("fix: something after the release")
+
+            # The reviewed bump PR is merged; the tag does not exist yet.
+            gradle.write_text('versionName = "0.63.1"\nversionCode = 215\n')
+            changelog.write_text("## [Unreleased]\n\n## [0.63.1] - 2026-12-16\n\n## [0.63.0] - 2026-12-11\n")
+            commit("chore(release): prepare v0.63.1 for protected-main review")
+            commit_file.write_text("2")
+            commit("fix: more work while the bump waits for its tag")
+            for _ in range(2):  # repeat: the daily run must stay green and write nothing
+                code, out, before = prepare()
+                self.assertEqual(code, 0)
+                self.assertIn("prepared=false", out)
+                self.assertIn("awaits tag v0.63.1", out)
+                self.assertFalse(notes.exists())
+                self.assertEqual((gradle.read_text(), changelog.read_text()), before)
+
+            # Once the tag exists, the normal path resumes from the new baseline.
+            git("tag", "v0.63.1")
+            commit_file.write_text("3")
+            commit("feat: new work after the tag")
+            code, out, _ = prepare()
+            self.assertEqual(code, 0)
+            self.assertIn("prepared=true", out)
+            self.assertIn("new_version=0.64.0", out)
+            self.assertIn('versionName = "0.64.0"', gradle.read_text())
+
+            # Real drift still fails: older than the tag, or newer without its changelog entry.
+            git("checkout", "-q", "--", ".")
+            notes.unlink()
+            gradle.write_text('versionName = "0.62.0"\nversionCode = 1\n')
+            self.assertEqual(prepare()[0], 1)
+            gradle.write_text('versionName = "0.63.5"\nversionCode = 1\n')
+            self.assertEqual(prepare()[0], 1)
+            self.assertFalse(notes.exists())
+
 
 if __name__=='__main__':unittest.main()

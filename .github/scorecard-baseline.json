@@ -10,14 +10,6 @@
       "reason": "Manual signing-test job pushes one isolated signed empty branch; contents: write is now scoped to that job only, top level is contents: read (#73)."
     },
     {
-      "path": ".github/workflows/release.yml",
-      "rule": "job-write",
-      "scope": "release",
-      "evidence": "contents: write",
-      "issue": "https://github.com/reihlinstinct/parking-reporter-app/issues/71",
-      "reason": "Retained release-job contents: write; unused while RELEASE_PAT is set because pushes and release publication use that PAT. Narrowing is a separate owner-approved change. Top level remains contents: read; see docs/WRITE_GRANTS.md."
-    },
-    {
       "path": ".github/workflows/scorecard.yml",
       "rule": "job-write",
       "scope": "analysis",
@@ -71,7 +63,7 @@
       "scope": "gate",
       "evidence": "statuses: write",
       "issue": "https://github.com/reihlinstinct/parking-reporter-app/issues/518",
-      "reason": "Owner approved 2026-11-16: one trusted-base review-verifier job writes an exact-head status; no PR code checkout, no content changes. Auto-merge remains disabled pending separate proof and approval."
+      "reason": "Owner approved 2026-11-16: one trusted-base review-verifier job writes an exact-head status; no PR code checkout, no content changes. Auto-merge remains disabled pending separate proof and approval. Trigger migrated 2026-12-03 from pull_request_target to an unprivileged pull_request ping plus workflow_run, after GitHub blocked pull_request_target on public repos; the gate still runs only default-branch code."
     },
     {
       "path": ".github/workflows/readme-dashboard.yml",

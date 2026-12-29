@@ -35,8 +35,16 @@ class BatchJournal:
             expected_columns.update({
                 'legacy_sources': ('archive_commit', 'source', 'source_digest', 'provenance_json'),
                 'legacy_aliases': ('kind', 'digest', 'archive_commit', 'source', 'field'),
+                'reuse_admissions': ('report', 'digest', 'state', 'original'),
+                'logical_issues': ('issue_key', 'report'),
+                'photo_origins': ('report', 'digest', 'original'),
             })
         if version in (1, 2):
+            # Upgrade path: absent v2 extension tables are created by the
+            # migration executescript below; present tables are shape-checked.
+            for extension in ('reuse_admissions', 'logical_issues', 'photo_origins'):
+                if extension not in tables:
+                    expected_columns.pop(extension, None)
             for table, columns in expected_columns.items():
                 actual = tuple(row[1] for row in self.db.execute('PRAGMA table_info(' + table + ')'))
                 if actual != columns:
@@ -59,6 +67,18 @@ class BatchJournal:
         ''')
         self.db.executescript('''
             BEGIN IMMEDIATE;
+            CREATE TABLE IF NOT EXISTS reuse_admissions(
+                report TEXT NOT NULL REFERENCES reports(id),
+                digest TEXT NOT NULL, state TEXT NOT NULL,
+                original TEXT NOT NULL,
+                PRIMARY KEY(report, digest));
+            CREATE TABLE IF NOT EXISTS logical_issues(
+                issue_key TEXT PRIMARY KEY,
+                report TEXT NOT NULL REFERENCES reports(id));
+            CREATE TABLE IF NOT EXISTS photo_origins(
+                report TEXT NOT NULL REFERENCES reports(id),
+                digest TEXT NOT NULL, original TEXT NOT NULL,
+                PRIMARY KEY(report, digest));
             CREATE TABLE IF NOT EXISTS legacy_sources(
                 archive_commit TEXT NOT NULL, source TEXT NOT NULL,
                 source_digest TEXT NOT NULL, provenance_json TEXT NOT NULL,
@@ -146,8 +166,53 @@ class BatchJournal:
                                (kind, value)).fetchone()
         need(held is None, 'legacy identity held; reconcile incident first')
 
-    def reserve(self, manifest, manifest_digest=None):
-        """Validated data only. Atomic whole-batch reserve; no implicit resume."""
+    def photo_history(self, photo_digest):
+        """Read-only prior-evidence lookup: complete here, held alias, or none."""
+        row = self.db.execute('SELECT state FROM photos WHERE digest=?', (photo_digest,)).fetchone()
+        if row is not None:
+            return 'complete' if row[0] == 'complete' else 'pending'
+        alias = self.db.execute("SELECT 1 FROM legacy_aliases WHERE kind='photo' AND digest=? LIMIT 1", (photo_digest,)).fetchone()
+        return 'legacy' if alias is not None else None
+
+    def photo_origin_history(self, original_digest):
+        """Prior evidence for an immutable original, across any derivative.
+
+        Any pending/uncertain record for the exact source dominates: a
+        completed row never masks another in-flight use of the same original.
+        """
+        pending = self.db.execute('SELECT 1 FROM photos p JOIN photo_origins o ON o.report=p.report AND o.digest=p.digest '
+                                  "WHERE o.original=? AND p.state!='complete' LIMIT 1", (original_digest,)).fetchone()
+        if pending is None:
+            pending = self.db.execute("SELECT 1 FROM reuse_admissions WHERE original=? AND state!='complete' LIMIT 1", (original_digest,)).fetchone()
+        if pending is not None:
+            return 'pending'
+        row = self.db.execute('SELECT 1 FROM photos p JOIN photo_origins o ON o.report=p.report AND o.digest=p.digest '
+                              "WHERE o.original=? AND p.state='complete' LIMIT 1", (original_digest,)).fetchone()
+        if row is not None:
+            return 'complete'
+        alias = self.db.execute("SELECT 1 FROM legacy_aliases WHERE kind='photo' AND digest=? LIMIT 1", (original_digest,)).fetchone()
+        return 'legacy' if alias is not None else None
+
+    def reserve(self, manifest, manifest_digest=None, reuse_origins=None, logical_issue_keys=None, origins=None):
+        """Validated data only. Atomic whole-batch reserve; no implicit resume.
+
+        reuse_origins maps each caller-admitted outbound digest to the immutable
+        original it derives from. Admission never depends on the derivative's
+        identity: provenance is the completed or historical evidence of that
+        original (or of the exact bytes), and admission is recorded with the
+        original, never silently upgraded to fresh evidence. origins maps every
+        photo digest to its immutable original for later provenance lookups.
+        Without admission every prior identity keeps refusing the reservation.
+        """
+        admitted = dict() if reuse_origins is None else dict(reuse_origins)
+        if origins is not None:
+            need(set(origins) == {p['sha256'] for r in manifest['reports'] for p in r['photos']}
+                 and all(isinstance(v, str) and len(v) == 64 for v in origins.values()),
+                 'exact photo origin map required')
+        if logical_issue_keys is not None:
+            need(set(logical_issue_keys) == {r['reportId'] for r in manifest['reports']}
+                 and all(isinstance(k, str) and len(k) == 64 for k in logical_issue_keys.values()),
+                 'exact logical issue keys required')
         from live_batch_input import digest
         actual_digest = self.manifest_digest(manifest)
         if manifest_digest is not None:
@@ -164,12 +229,42 @@ class BatchJournal:
                     self.db.execute('INSERT INTO reports VALUES(?,?,?,?,NULL,?)',
                                     (report['reportId'], manifest['batchId'], i, 'reserved', report['textSha256']))
                     for j, photo in enumerate(report['photos']):
+                        if origins is not None:
+                            self.db.execute('INSERT INTO photo_origins VALUES(?,?,?)',
+                                            (report['reportId'], photo['sha256'], origins[photo['sha256']]))
+                        if photo['sha256'] in admitted:
+                            original = admitted[photo['sha256']]
+                            need(isinstance(original, str) and len(original) == 64, 'reuse original identity required')
+                            # Provenance comes only from origin-linked completed
+                            # evidence or a held alias on the original. Equal
+                            # outbound bytes alone never establish the original.
+                            origin_prior = self.db.execute("SELECT 1 FROM photos p JOIN photo_origins o ON o.report=p.report AND o.digest=p.digest "
+                                                           "WHERE o.original=? AND p.state='complete' LIMIT 1", (original,)).fetchone()
+                            legacy = self.db.execute("SELECT 1 FROM legacy_aliases WHERE kind='photo' AND digest=? LIMIT 1", (original,)).fetchone()
+                            need(origin_prior is not None or legacy is not None,
+                                 'photo reuse requires completed or historical provenance')
+                            # Atomically refuse while any record for the exact
+                            # source is pending or uncertain, in either table.
+                            pending_photo = self.db.execute("SELECT 1 FROM photos p JOIN photo_origins o ON o.report=p.report AND o.digest=p.digest "
+                                                            "WHERE o.original=? AND p.state!='complete' LIMIT 1", (original,)).fetchone()
+                            pending_reuse = self.db.execute("SELECT 1 FROM reuse_admissions WHERE original=? AND state!='complete' LIMIT 1", (original,)).fetchone()
+                            need(pending_photo is None and pending_reuse is None,
+                                 'exact source has an unreconciled pending record')
+                            self.db.execute('INSERT INTO reuse_admissions VALUES(?,?,?,?)',
+                                            (report['reportId'], photo['sha256'], 'reserved', original))
+                            continue
                         self._refuse_legacy_identity('photo', photo['sha256'])
                         self.db.execute('INSERT INTO photos VALUES(?,?,?,?)',
                                         (photo['sha256'], report['reportId'], j, 'reserved'))
+                if logical_issue_keys is not None:
+                    for report in manifest['reports']:
+                        self.db.execute('INSERT INTO logical_issues VALUES(?,?)',
+                                        (logical_issue_keys[report['reportId']], report['reportId']))
         except sqlite3.IntegrityError as error:
             if 'reports.text_digest' in str(error):
                 raise InvalidBatch('text identity already reserved; reconcile incident first') from None
+            if 'logical_issues.issue_key' in str(error):
+                raise InvalidBatch('logical issue already reserved') from None
             raise InvalidBatch('batch or photo identity already reserved') from None
 
     def begin_create(self, report_id):
@@ -194,6 +289,8 @@ class BatchJournal:
             # This is transport completion, not a claim of municipal enforcement.
             pending = self.db.execute('SELECT 1 FROM photos WHERE report=? LIMIT 1', (report_id,)).fetchone()
             if pending is None:
+                pending = self.db.execute('SELECT 1 FROM reuse_admissions WHERE report=? LIMIT 1', (report_id,)).fetchone()
+            if pending is None:
                 self.db.execute("UPDATE reports SET state='complete' WHERE id=?", (report_id,))
 
     def begin_attachment(self, report_id, photo_digest):
@@ -201,7 +298,13 @@ class BatchJournal:
             row = self.db.execute('SELECT state FROM reports WHERE id=?', (report_id,)).fetchone()
             need(row is not None and row[0] == 'case_created', 'case not safely attachable')
             photo = self.db.execute('SELECT position,state FROM photos WHERE report=? AND digest=?', (report_id, photo_digest)).fetchone()
-            need(photo is not None and photo[1] == 'reserved', 'photo not safely attachable')
+            if photo is None:
+                admission = self.db.execute('SELECT state FROM reuse_admissions WHERE report=? AND digest=?', (report_id, photo_digest)).fetchone()
+                need(admission is not None and admission[0] == 'reserved', 'photo not safely attachable')
+                self.db.execute("UPDATE reuse_admissions SET state='attaching' WHERE report=? AND digest=?", (report_id, photo_digest))
+                self.db.execute("UPDATE reports SET state='attaching' WHERE id=?", (report_id,))
+                return
+            need(photo[1] == 'reserved', 'photo not safely attachable')
             blocked = self.db.execute("SELECT 1 FROM photos WHERE report=? AND position<? AND state!='complete' LIMIT 1", (report_id, photo[0])).fetchone()
             need(blocked is None, 'previous photo not complete')
             self.db.execute("UPDATE photos SET state='attaching' WHERE digest=?", (photo_digest,))
@@ -212,8 +315,12 @@ class BatchJournal:
             report = self.db.execute('SELECT state FROM reports WHERE id=?', (report_id,)).fetchone()
             need(report is not None and report[0] == 'attaching', 'attachment transition refused')
             cursor = self.db.execute("UPDATE photos SET state='complete' WHERE digest=? AND report=? AND state='attaching'", (photo_digest, report_id))
-            need(cursor.rowcount == 1, 'photo transition refused')
+            if cursor.rowcount == 0:
+                cursor = self.db.execute("UPDATE reuse_admissions SET state='complete' WHERE report=? AND digest=? AND state='attaching'", (report_id, photo_digest))
+                need(cursor.rowcount == 1, 'photo transition refused')
             pending = self.db.execute("SELECT 1 FROM photos WHERE report=? AND state!='complete' LIMIT 1", (report_id,)).fetchone()
+            if pending is None:
+                pending = self.db.execute("SELECT 1 FROM reuse_admissions WHERE report=? AND state!='complete' LIMIT 1", (report_id,)).fetchone()
             self.db.execute('UPDATE reports SET state=? WHERE id=?', ('case_created' if pending else 'complete', report_id))
 
     def state(self, report_id):

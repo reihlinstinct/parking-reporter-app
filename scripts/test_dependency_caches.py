@@ -4,6 +4,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 import dependency_cache_size as size
+import dependency_cache_identity as identity
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
@@ -17,7 +19,12 @@ def validate(workflow, writers):
     save = workflow.count('uses: actions/cache/save@' + PIN)
     assert restore > 0 and save == writers
     assert 'cache: gradle' not in workflow
-    assert 'restore-keys:' not in workflow
+    if 'android-modules-v2-' in workflow:
+        restores = workflow.count('restore-keys: |\n            ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-\n')
+        assert restores == restore
+        assert workflow.count('restore-keys:') == restores
+    else:
+        assert 'restore-keys:' not in workflow
     assert workflow.count('~/.gradle/caches/modules-2\n') == restore + save
     assert workflow.count('!~/.gradle/caches/modules-2/**/*.lock') == restore + save
     assert workflow.count('key: ${{ runner.os }}-${{ runner.arch }}-') == restore + save
@@ -42,18 +49,47 @@ class DependencyCacheTests(unittest.TestCase):
         keys = [line.strip() for text in [android, display] for line in text.splitlines() if 'key: ${{ runner.os }}-' in line]
         self.assertEqual(len(keys), 4)
         self.assertEqual(len(set(keys)), 1)
-        for name in ['settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties', 'gradle/wrapper/**']:
-            self.assertIn("'" + name + "'", keys[0])
+        self.assertIn('steps.dependency-identity.outputs.exact', keys[0])
+        self.assertIn('steps.dependency-identity.outputs.compatibility', keys[0])
+
+    def test_release_metadata_does_not_change_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ['settings.gradle.kts', 'build.gradle.kts', 'gradle.properties', 'app/build.gradle.kts']:
+                (root/name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT/name, root/name)
+            shutil.copytree(ROOT/'gradle', root/'gradle')
+            before = identity.identity(root)
+            app = root/'app/build.gradle.kts'
+            app.write_text(re.sub(r'versionName = "[^"]+"', 'versionName = "99.9.9"',
+                                 re.sub(r'versionCode = [0-9]+', 'versionCode = 99999', app.read_text())))
+            self.assertEqual(identity.identity(root), before)
+            app.write_text(app.read_text() + '\n// dependency declaration changed\n')
+            after = identity.identity(root)
+            self.assertEqual(after[0], before[0])
+            self.assertNotEqual(after[1], before[1])
+            for name in ['settings.gradle.kts', 'build.gradle.kts', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties']:
+                p = root/name; old = p.read_bytes(); p.write_bytes(old+b'\n// changed\n')
+                changed = identity.identity(root)
+                self.assertNotEqual(changed[0], after[0], name)
+                self.assertNotEqual(changed[1], after[1], name)
+                p.write_bytes(old)
+            app.write_text(app.read_text().replace('versionCode = 99999', 'versionCode = versionProvider.get()'))
+            with self.assertRaises(ValueError): identity.identity(root)
 
     def test_bridge_key_binds_verification_and_wrapper(self):
         text = (ROOT / '.github/workflows/api-bridge.yml').read_text()
         self.assertIn('bridge-modules-v1-', text)
         for path in ['api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**']:
             self.assertIn("'" + path + "'", text)
-        self.assertEqual(text.count('--dependency-verification strict'), 2)
-        self.assertLess(text.index('--dependency-verification strict'), text.index('name: Publish exact successful'))
+        # The compile goes through the helper, which keeps strict verification (offline first, then retries).
+        self.assertEqual(text.count('--dependency-verification strict'), 0)
+        self.assertEqual(text.count('sh scripts/gradle_bridge_compile.sh writeBatchBridgeClasspath --dry-run > /tmp/bridge-task-graph.txt'), 1)
+        self.assertEqual(text.count('sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath'), 1)
+        self.assertIn('--dependency-verification strict', (ROOT / 'scripts/gradle_bridge_compile.sh').read_text())
+        self.assertLess(text.index('gradle_bridge_compile.sh'), text.index('name: Publish exact successful'))
 
-    def test_mutations_do_not_allow_pr_writer_broad_path_or_fallback(self):
+    def test_mutations_do_not_allow_pr_writer_broad_path_or_broad_fallback(self):
         for name in ['android.yml', 'api-bridge.yml']:
             text = (ROOT / '.github/workflows' / name).read_text()
             mutations = [

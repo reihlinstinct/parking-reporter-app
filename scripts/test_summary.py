@@ -54,10 +54,15 @@ def load_junit(pattern):
                     cases.append(Case(cls, name, seconds, 'passed', detail=out))
     return cases
 
+def read_lines(path):
+    """Read a log file fully so the handle is closed before parsing."""
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        return handle.read().splitlines(keepends=True)
+
 def load_instrumentation(path):
     """Parse `am instrument -w -r` raw status output."""
     cases, current = [], None
-    for line in open(path, encoding='utf-8', errors='replace'):
+    for line in read_lines(path):
         line = line.rstrip('\n')
         if line.startswith('INSTRUMENTATION_STATUS: class='):
             cls = line.split('=', 1)[1]
@@ -96,16 +101,14 @@ def instrumentation_problems(path, finished):
     `INSTRUMENTATION_CODE: 0`, with passing tests above it. A finished run ends with `INSTRUMENTATION_CODE: -1`.
     Tests that failed are reported by the cases themselves; this only checks that the run reached its own end.
     """
-    problems, started, expected, final_code, crash = [], None, 0, None, []
-    for line in open(path, encoding='utf-8', errors='replace'):
+    problems, expected, final_code, crash = [], 0, None, []
+    for line in read_lines(path):
         line = line.rstrip('\n')
         if line.startswith('INSTRUMENTATION_STATUS: numtests='):
             try:
                 expected = max(expected, int(line.split('=', 1)[1]))
             except ValueError:
                 pass
-        elif line.startswith('INSTRUMENTATION_STATUS: class='):
-            started = line.split('=', 1)[1]
         elif line.startswith('INSTRUMENTATION_ABORTED:'):
             crash.append(line.strip())
         elif line.startswith('INSTRUMENTATION_RESULT: shortMsg=') or line.startswith('INSTRUMENTATION_RESULT: longMsg='):
@@ -128,7 +131,7 @@ UNITTEST_LINE = re.compile(r'^(\S+)\s+\(([^)]+)\)\s+\.\.\.\s+(ok|FAIL|ERROR|skip
 
 def load_unittest(path):
     cases = []
-    for line in open(path, encoding='utf-8', errors='replace'):
+    for line in read_lines(path):
         m = UNITTEST_LINE.match(line.rstrip())
         if m:
             name, cls, outcome = m.group(1), m.group(2), m.group(3)
@@ -138,7 +141,8 @@ def load_unittest(path):
                 cases.append(Case(cls, name, 0, 'skipped', reason=outcome))
             else:
                 cases.append(Case(cls, name, 0, 'failed'))
-    text = open(path, encoding='utf-8', errors='replace').read()
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        text = handle.read()
     for block in re.split(r'\n={20,}\n', text):
         m = re.match(r'(FAIL|ERROR): (\S+) \(([^)]+)\)\n-+\n(.*)', block, re.S)
         if m:

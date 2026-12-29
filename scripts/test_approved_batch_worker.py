@@ -1,9 +1,13 @@
 """Synthetic source/workflow contracts. No network, dispatch or live worker."""
+from contextlib import redirect_stdout
 from datetime import datetime, timezone, timedelta
+import io
+import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import approved_batch_worker as w
+import submission_branch
 
 
 class SourceTest(unittest.TestCase):
@@ -16,7 +20,8 @@ class SourceTest(unittest.TestCase):
                       SUBMISSION_EXPIRES_AT=(self.now+timedelta(hours=1)).isoformat(),
                       BATCH_PRIVATE_REF='b'*40,BATCH_PRIVATE_PATH='batches/synthetic/input.zip.enc',
                       BATCH_APPROVED_OUTER_SHA256='c'*64)
-        self.checks=[dict(name=n,status='completed',conclusion='success') for n in w.REQUIRED_CHECKS]
+        self.checks=[dict(id=i, name=n,status='completed',conclusion='success')
+                     for i,n in enumerate(sorted(w.REQUIRED_CHECKS),1)]
 
     def guard(self,changes=None,checks=None,head=None,total=None):
         rows=self.checks if checks is None else checks
@@ -28,6 +33,61 @@ class SourceTest(unittest.TestCase):
             w.source_guard(dict(self.env,**(changes or {})),read)
 
     def test_main_new_owner_dispatch_requires_exact_green_source_no_branch_or_pr(self):self.guard()
+
+    def test_malformed_github_reads_fail_closed_and_identify_only_read_step(self):
+        first = dict(total_count=101, check_runs=[dict(id=i) for i in range(1, 101)])
+        ref = {'object': {'sha': 'a'*40}}
+        for before, label in (
+            ([], 'BRANCH_REF'),
+            ([ref], 'CHECK_INVENTORY'),
+            ([ref, first], 'CHECK_INVENTORY_PAGE'),
+        ):
+            for response in (b'<html>body-marker</html>', b'\xffbody-marker', b'[]', b'null'):
+                with self.subTest(step=label, response=response):
+                    replies = [json.dumps(x).encode() for x in before] + [response]
+                    # A body that is not JSON at all is read once more before the guard refuses;
+                    # a well-formed body of the wrong shape is refused on the first read.
+                    invalid = response in (b'<html>body-marker</html>', b'\xffbody-marker')
+                    if invalid:
+                        replies = replies + [response] * (submission_branch.READ_ATTEMPTS - 1)
+                    opener = Mock()
+                    # A real response carries a status and a header map; without them the
+                    # read diagnostic could only ever print unknown/other.
+                    opener.open.return_value.__enter__ = Mock(side_effect=[
+                        Mock(read=Mock(return_value=raw), status=200,
+                             headers={'Content-Type': 'text/html; charset=utf-8'})
+                        for raw in replies])
+                    opener.open.return_value.__exit__ = Mock(return_value=False)
+                    sink = io.StringIO()
+                    routes, sleep = Mock(), Mock()
+                    original = w.pin_inputs
+                    with (patch.object(w, 'pin_inputs', side_effect=lambda e: original(e, self.now)),
+                          patch('urllib.request.build_opener', return_value=opener),
+                          patch.object(submission_branch, 'READ_BACKOFF_SECONDS', 0),
+                          redirect_stdout(sink), self.assertRaises(ValueError) as raised):
+                        w.admission_guard(lambda: w.source_guard(
+                            dict(self.env, GITHUB_TOKEN='credential-marker'), wait=10, sleep=sleep), routes)
+                    self.assertEqual(opener.open.call_count, len(replies))
+                    routes.assert_not_called()
+                    sleep.assert_not_called()
+                    refusal = f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n'
+                    if invalid:
+                        where = (' status=200 content_type=text/html body_bytes=' + str(len(response)) + '\n')
+                        self.assertTrue(sink.getvalue().startswith(
+                            'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1 endpoint=/repos/' + w.REPOSITORY +
+                            '/'), sink.getvalue())
+                        self.assertIn('GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' +
+                                      w.REPOSITORY + '/', sink.getvalue())
+                        self.assertIn(where, sink.getvalue())
+                        self.assertNotIn('content_type=other', sink.getvalue())
+                        self.assertNotIn('status=unknown', sink.getvalue())
+                        self.assertTrue(sink.getvalue().endswith(refusal), sink.getvalue())
+                        self.assertNotIn('credential-marker', sink.getvalue())
+                    else:
+                        self.assertEqual(sink.getvalue(), refusal)
+                    self.assertEqual(w.safe_batch_failure('ADMISSION_SOURCE', raised.exception),
+                                     'APPROVED_BATCH_FAILURE phase=ADMISSION_SOURCE reason=INVALID_JSON')
+                    self.assertIsNone(raised.exception.__cause__)
 
     def test_issue_dispatch_keeps_main_source_and_writer_fence(self):
         self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE'})
@@ -41,6 +101,34 @@ class SourceTest(unittest.TestCase):
                     ('GITHUB_ACTOR_ID','other'),('GITHUB_TRIGGERING_ACTOR','other'),
                     ('BATCH_CONFIRM','FILE_ONE_APPROVED_CASE'),('TRIAL_OTHER_WRITERS_FENCED','NO')]:
             with self.assertRaises(ValueError):self.guard({k:v})
+
+
+    def release_guard(self,changes=None,checks=None,head=None,total=None):
+        rows=self.checks if checks is None else checks
+        def read(path,env):
+            if path.startswith('/git/ref/heads/'):return {'object':{'sha':head or 'a'*40}}
+            return dict(total_count=len(rows) if total is None else total,check_runs=rows)
+        original=w.pin_release_inputs
+        with patch.object(w,'pin_release_inputs',side_effect=lambda e:original(e,self.now)):
+            env=dict(self.env,BATCH_CONFIRM=w.RELEASE_CONFIRM,RELEASE_CLAIM_SHA256='d'*64)
+            env.update(changes or {})
+            w.release_source_guard(env,read)
+
+    def test_release_route_new_owner_dispatch_exact_green_source(self):self.release_guard()
+
+    def test_release_route_refuses_wrong_actor_attempt_expiry_and_confirm(self):
+        for k,v in [('GITHUB_ACTOR_ID','other'),('GITHUB_TRIGGERING_ACTOR','other'),
+                    ('GITHUB_RUN_ATTEMPT','2'),('GITHUB_EVENT_NAME','pull_request'),
+                    ('BATCH_CONFIRM','FILE_APPROVED_BATCH_ONCE'),
+                    ('SUBMISSION_EXPIRES_AT',self.now.isoformat()),
+                    ('SUBMISSION_EXPIRES_AT',(self.now+timedelta(hours=7)).isoformat()),
+                    ('RELEASE_CLAIM_SHA256','wrong'),('RELEASE_CLAIM_SHA256','')]:
+            with self.assertRaises(ValueError):self.release_guard({k:v})
+
+    def test_release_route_keeps_filing_ref_and_source_pins(self):
+        self.release_guard({'GITHUB_REF':'refs/heads/submission/stable-main-20261205'})
+        for k,v in [('GITHUB_REF','refs/heads/feature'),('GITHUB_SHA','b'*40)]:
+            with self.assertRaises(ValueError):self.release_guard({k:v})
 
     def test_expiry_mutable_ref_path_and_digest_refused(self):
         for k,v in [('SUBMISSION_EXPIRES_AT',self.now.isoformat()),
@@ -56,9 +144,41 @@ class SourceTest(unittest.TestCase):
                        dict(checks=self.checks+[dict(name='other',status='completed',conclusion='failure')])]:
             with self.assertRaises(ValueError):self.guard(**kwargs)
 
+    def test_paginated_source_requires_complete_unique_green_evidence(self):
+        rows = [dict(id=i+1, name='batch-source', status='completed', conclusion='failure')
+                for i in range(100)]
+        extra = [dict(row, id=i+101) for i,row in enumerate(self.checks)]
+        def check(page_two, total=None, second_total=None):
+            total = 100+len(extra) if total is None else total
+            def read(path, env):
+                if path.startswith('/git/ref/'): return {'object': {'sha': 'a'*40}}
+                if path.endswith('&page=2'):
+                    return dict(total_count=total if second_total is None else second_total, check_runs=page_two)
+                self.assertTrue(path.endswith('?per_page=100'))
+                return dict(total_count=total, check_runs=rows)
+            original=w.pin_inputs
+            with patch.object(w,'pin_inputs',side_effect=lambda e:original(e,self.now)):
+                w.source_guard(self.env,read)
+        check(extra)
+        with self.assertRaises(ValueError): check(extra[:-1])
+        with self.assertRaises(ValueError): check(extra, second_total=101)
+        with self.assertRaises(ValueError): check(extra, total=1001)
+        with self.assertRaises(ValueError): check([dict(extra[0], id=1), *extra[1:]])
+        with self.assertRaises(ValueError): check([dict(extra[0], conclusion='failure'), *extra[1:]])
+
+    def test_single_page_source_refuses_duplicate_or_malformed_ids(self):
+        for value in (self.checks[0]['id'], None, True, 0, -1, '500'):
+            # Require uniqueness before excluding the current workflow's rows.
+            rows = self.checks + [dict(id=value, name='batch-source',
+                                       status='completed', conclusion='success')]
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'checks incomplete'):
+                self.guard(checks=rows)
+        self.guard(checks=self.checks + [dict(id=500, name='batch-source',
+                                             status='in_progress', conclusion=None)])
+
     def test_running_own_checks_do_not_deadlock(self):
-        self.guard(checks=self.checks+[dict(name=n,status='in_progress',conclusion=None)
-                                      for n in ('batch-source','submit-batch')])
+        self.guard(checks=self.checks+[dict(id=i,name=n,status='in_progress',conclusion=None)
+                                      for i,n in enumerate(('batch-source','submit-batch'),500)])
 
     def test_default_off_main_only_workflow_shared_writer_and_encrypted_cleanup(self):
         # Text checks avoid an unpinned YAML test dependency.
@@ -73,6 +193,21 @@ class SourceTest(unittest.TestCase):
         for refused in ('pull_request:','workflow_run:','original_sha256:','json_sha256:','outgoing_sha256:'):
             self.assertNotIn(refused,text)
         self.assertEqual(text.count('workflow_dispatch:'),1)
+        # The submit job restores the same read-only dependency cache as api-bridge.yml, never a cold online resolve.
+        self.assertNotIn('cache: gradle',text)
+        self.assertEqual(text.count('uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'),1)
+        self.assertNotIn('actions/cache/save',text)
+        self.assertIn('sh scripts/gradle_bridge_compile.sh',text)
+        helper=(Path(__file__).resolve().parent/'gradle_bridge_compile.sh').read_text()
+        self.assertIn('--dependency-verification strict',helper)
+        self.assertLess(helper.index('--offline'),helper.index('online attempt'))
+        self.assertNotIn('--dependency-verification off',helper)
+        self.assertNotIn('--refresh-dependencies',helper)
+        self.assertIn('tasks="${*:-writeBatchBridgeClasspath}"',helper)
+        api=(Path(__file__).resolve().parents[1]/'.github/workflows/api-bridge.yml').read_text()
+        self.assertIn('sh scripts/gradle_bridge_compile.sh --info test writeBatchBridgeClasspath',api)
+        self.assertNotIn('sh gradlew',api)
+        self.assertIn("-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}",text)
 
 
 class WorkerTest(unittest.TestCase):
@@ -103,6 +238,23 @@ class WorkerTest(unittest.TestCase):
         upload=workflow.split('uses: actions/upload-artifact@',1)[1]
         self.assertIn('path: /tmp/approved-case-batch-evidence.tgz.enc',upload)
         self.assertNotIn('path: /tmp/approved-case-batch\n',upload)
+
+    def test_release_confirm_uses_release_guard_in_submit_path(self):
+        env={'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1','BATCH_CONFIRM':w.RELEASE_CONFIRM}
+        with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,env,clear=True), \
+             patch.object(w,'source_guard') as filing, patch.object(w,'release_source_guard') as release, \
+             patch.object(w,'release_held_claim') as lift, patch.object(w,'take_bridge_identity') as bridge:
+            self.assertEqual(w.main(),0)
+            release.assert_called_once();filing.assert_not_called()
+            lift.assert_called_once();bridge.assert_not_called()
+
+    def test_filing_confirm_still_uses_filing_guard(self):
+        env={'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1','BATCH_CONFIRM':'FILE_APPROVED_REPORT_BATCH_ONCE'}
+        with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,env,clear=True), \
+             patch.object(w,'source_guard',side_effect=ValueError('stop')) as filing, \
+             patch.object(w,'release_source_guard') as release, patch.object(w,'release_held_claim') as lift:
+            self.assertEqual(w.main(),1)
+            filing.assert_called_once();release.assert_not_called();lift.assert_not_called()
 
     def test_inactive_main_refuses_before_private_staging_or_any_transport(self):
         with patch.object(w.sys,'argv',['worker']), patch.dict(w.os.environ,{},clear=True), \
@@ -292,7 +444,7 @@ class HistoryReadinessTest(unittest.TestCase):
 
 
 
-class PrebridgeDiagnosticsTest(unittest.TestCase):
+class AdmissionGuardDiagnosticsTest(unittest.TestCase):
     def test_pending_source_is_identified_without_routes_or_retry(self):
         import contextlib, io
         from unittest.mock import Mock
@@ -350,5 +502,112 @@ class SharedWorkerIntegrationTest(unittest.TestCase):
         aggregate=ports.saved[tb.SHARED_SHA][-1]
         self.assertEqual(aggregate['cases'][tb.shared_batch()[0][0]['report']['reportId']]['state'],'complete')
         self.assertEqual(aggregate['cases'][tb.shared_batch()[1][0]['report']['reportId']]['state'],'creating')
+
+class SafeFailureTest(unittest.TestCase):
+    def test_closed_phase_and_reason_never_echo_private_error_content(self):
+        import urllib.error, subprocess
+        canary='private-canary@example.invalid/secret-token'
+        errors=[(ValueError(canary),'VALIDATION'),(RuntimeError(canary),'INTERNAL'),
+                (OSError(canary),'LOCAL_IO'),(TimeoutError(canary),'TIMEOUT'),
+                (urllib.error.URLError(canary),'TRANSPORT'),
+                (subprocess.CalledProcessError(1,[canary],output=canary),'SUBPROCESS'),
+                (urllib.error.HTTPError(canary,403,canary,{},None),'HTTP_403')]
+        for phase in sorted(w.BATCH_PHASES):
+            for error,reason in errors:
+                result=w.safe_batch_failure(phase,error)
+                self.assertEqual(result,'APPROVED_BATCH_FAILURE phase='+phase+' reason='+reason)
+                self.assertNotIn(canary,result)
+        self.assertEqual(w.safe_batch_failure(canary,ValueError(canary)),
+                         'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
+
+    def test_history_reasons_are_fixed_and_only_used_in_history_phases(self):
+        from approved_batch_history import HistoryRefusal, HistoryReason
+        marker = 'private-history-canary@example.invalid'
+        for reason in HistoryReason:
+            with self.subTest(reason=reason):
+                error = HistoryRefusal(reason, marker)
+                self.assertEqual(w.safe_batch_failure('HISTORY_RECONCILE', error),
+                                 'APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason='+reason.value)
+                self.assertEqual(w.safe_batch_failure('FETCH', error),
+                                 'APPROVED_BATCH_FAILURE phase=FETCH reason=VALIDATION')
+        invalid = HistoryRefusal(marker, marker)
+        self.assertEqual(w.safe_batch_failure('HISTORY_RECONCILE', invalid),
+                         'APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason=VALIDATION')
+
+    def test_bridge_phases_are_derived_only_from_typed_controller_failures(self):
+        from live_batch_hybrid import BridgeAdapter, BridgeLoginFailure, BridgePrepareFailure
+        from live_batch_input import InvalidBatch
+
+        canary = 'SYNTHETIC_BRIDGE_DETAIL_MUST_NOT_REACH_PUBLIC_OUTPUT'
+        for fault, expected_type, expected_calls, phase in (
+            ('prepare', BridgePrepareFailure, ['prepare'], 'BRIDGE_PREPARE'),
+            ('login', BridgeLoginFailure, ['prepare', 'prepare', 'login'], 'BRIDGE_LOGIN'),
+            ('create', InvalidBatch, ['prepare', 'prepare', 'login', 'create'], 'CONTROLLER'),
+        ):
+            with self.subTest(fault=fault):
+                adapter = object.__new__(BridgeAdapter)
+                calls = []
+
+                def request(operation, **payload):
+                    calls.append(operation)
+                    if operation == fault:
+                        raise InvalidBatch(canary)
+                    return {'success': True}
+
+                adapter.request = request
+                with self.assertRaises(expected_type) as caught:
+                    adapter.preflight([{'synthetic': canary}, {}])
+                    if fault == 'create':
+                        adapter.create({})
+                self.assertIs(type(caught.exception), expected_type)
+                self.assertEqual(calls, expected_calls)
+                result = w.safe_batch_failure('CONTROLLER', caught.exception)
+                self.assertEqual(result, 'APPROVED_BATCH_FAILURE phase=' + phase + ' reason=VALIDATION')
+                self.assertNotIn(canary, result)
+                if fault != 'create':
+                    self.assertNotIn(canary, str(caught.exception))
+                    self.assertEqual(w.safe_batch_failure(phase, InvalidBatch(canary)),
+                                     'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
+                    self.assertEqual(w.safe_batch_failure('BRIDGE_SETUP', caught.exception),
+                                     'APPROVED_BATCH_FAILURE phase=BRIDGE_SETUP reason=VALIDATION')
+
+    def test_fetch_structured_reason_revalidated_and_content_free(self):
+        from fetch_live_batch import BatchFetchFailure
+        for value in ['HTTP_403','HTTP_599','TIMEOUT','TRANSPORT','LOCAL_IO','VALIDATION','REDIRECT','DIGEST','SIZE','INTERNAL']:
+            error=BatchFetchFailure(value)
+            self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason='+value))
+        error=BatchFetchFailure('HTTP_403');error.reason='private-token@example.invalid'
+        self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason=INTERNAL'))
+        self.assertEqual(str(error),'private batch staging failed')
+
+    def test_http_status_is_bounded_and_not_coerced(self):
+        import urllib.error
+        for code in ['403',True,299,600]:
+            error=urllib.error.HTTPError('https://example.invalid',code,'private',{},None)
+            self.assertTrue(w.safe_batch_failure('FETCH',error).endswith('reason=INTERNAL'))
+
+    def test_main_fetch_failure_reports_phase_before_any_bridge_or_claim(self):
+        import contextlib,io,tempfile,fetch_live_batch
+        public=io.StringIO()
+        previous_umask=w.os.umask(0o077);self.addCleanup(w.os.umask,previous_umask)
+        with tempfile.TemporaryDirectory() as directory:
+            real_path=Path
+            def path(value):
+                return real_path(directory)/'root' if str(value)=='/tmp/approved-case-batch' else real_path(value)
+            with patch.object(w,'Path',side_effect=path),patch.object(w.sys,'argv',['worker']), \
+                 patch.dict(w.os.environ,{'APPROVED_BATCH_ROUTE_ENABLED':'APPROVED_BATCH_V1',
+                    'BATCH_PRIVATE_REF':'b'*40,'BATCH_PRIVATE_PATH':'batches/synthetic/input.zip.enc',
+                    'BATCH_APPROVED_OUTER_SHA256':'c'*64,'PRIVATE_LOOKUP_READ_TOKEN':'synthetic'}), \
+                 patch.object(w,'source_guard'),patch.object(w,'take_bridge_identity',return_value={}), \
+                 patch.object(fetch_live_batch.urllib.request,'build_opener') as factory, \
+                 patch.object(w,'PrivateTrialClaim') as claim,contextlib.redirect_stdout(public):
+                factory.return_value.open.side_effect=__import__('urllib.error',fromlist=['HTTPError']).HTTPError(
+                    'https://example.invalid/private-token',403,'private-body',{},None)
+                result=w.main()
+                factory.return_value.open.assert_called_once()
+            self.assertEqual(result,1);claim.assert_not_called()
+        self.assertIn('APPROVED_BATCH_FAILURE phase=FETCH reason=HTTP_403',public.getvalue())
+        self.assertNotIn('example.invalid',public.getvalue())
+        self.assertNotIn('private-body',public.getvalue())
 
 if __name__=='__main__':unittest.main()

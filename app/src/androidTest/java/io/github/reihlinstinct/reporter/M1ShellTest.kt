@@ -156,9 +156,12 @@ class M1ShellTest {
         context.deleteDatabase(name)
         var db = Room.databaseBuilder(context, ReportDatabase::class.java, name).build()
         val record = ReportRecord("synthetic", "a".repeat(64), "originals/synthetic.jpg", 0, "{}", null)
-        db.reports().reserve(record)
+        // The production import path (AppShell) reserves through reserveChecked; the test
+        // proves that path still rejects a duplicate photo hash under schema v3, where the
+        // raw reserve() insert intentionally allows reusable drafts.
+        db.reports().reserveChecked(record)
         var duplicateRejected = false
-        try { db.reports().reserve(record.copy(stableId = "other")) } catch (_: Exception) { duplicateRejected = true }
+        try { db.reports().reserveChecked(record.copy(stableId = "other")) } catch (_: Exception) { duplicateRejected = true }
         assertTrue(duplicateRejected)
         assertEquals(1, db.reports().store("synthetic", 0, "synthetic-draft", "synthetic-digest"))
         assertEquals(0, db.reports().store("synthetic", 0, "stale", null))
@@ -415,6 +418,51 @@ class M1ShellTest {
         compose.runOnIdle { assertEquals("aaaabbbb", opened) }
         compose.onNodeWithText("פתח דיווח \u2066ccccdddd\u2069").assertExists()
     }
+    @Test fun historyIdentifierFilterOpensOriginalReceiptRowAndCanReset() {
+        var opened: Int? = null
+        compose.setContent { AppTheme {
+            io.github.reihlinstinct.reporter.ui.ReportsScreen(emptyList(), {},
+                sentIdentifiers = listOf("TEST-A", "TEST-B"), onOpenSent = { opened = it })
+        } }
+        val search = compose.onNodeWithTag("history-search").performScrollTo()
+        search.performTextInput("test-b")
+        compose.onNodeWithText("TEST-A").assertDoesNotExist()
+        search.performImeAction()
+        compose.onNodeWithText("TEST-B").performScrollTo().assertIsDisplayed()
+        screenshot("history-filter-he.png")
+        compose.onNodeWithText("TEST-B").performClick()
+        compose.runOnIdle { assertEquals(1, opened) }
+        search.performTextReplacement("unknown")
+        compose.onNodeWithText("לא נמצאו דיווחים תואמים").assertExists()
+        search.performTextClearance()
+        compose.onNodeWithText("TEST-A").assertExists()
+    }
+
+    @Test fun sentDetailCanCopyOnlyTheExactIdentifier() {
+        val identifier = "TEST-Ba0"
+        compose.setContent { AppTheme {
+            io.github.reihlinstinct.reporter.ui.SentReportDetailScreen(
+                io.github.reihlinstinct.reporter.ui.SentReportDetail(identifier, null, null, null), {})
+        } }
+        fun copyAndReadConfirmation(): Int {
+            compose.onNodeWithTag("history-copy-identifier").performScrollTo().performClick()
+            return compose.onNodeWithTag("history-copy-confirmation").performScrollTo().assertIsDisplayed()
+                .assert(androidx.compose.ui.test.SemanticsMatcher.expectValue(
+                    androidx.compose.ui.semantics.SemanticsProperties.LiveRegion,
+                    androidx.compose.ui.semantics.LiveRegionMode.Polite))
+                .fetchSemanticsNode().id
+        }
+        val firstConfirmation = copyAndReadConfirmation()
+        org.junit.Assert.assertNotEquals(firstConfirmation, copyAndReadConfirmation())
+        screenshot("history-detail-copy-he.png")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)!!
+        compose.runOnIdle {
+            assertEquals(identifier, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            if (android.os.Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip()
+        }
+    }
+
     @Test fun galleryImportPreservesBytesAndExifMetadata() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val src = File(context.cacheDir, "synthetic-pick.jpg")

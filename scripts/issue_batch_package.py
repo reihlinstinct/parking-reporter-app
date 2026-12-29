@@ -13,19 +13,24 @@ from approved_report_batch import MAX_BATCH,MAX_JSON,LIMIT,CASE_NAME,HEX,check_a
 from live_batch_input import need,no_duplicates
 
 
-def validate(path):
+def validate(path, *, recovery=False):
     path=Path(path);need(0<path.stat().st_size<=MAX_BATCH,'issue package size refused')
     with zipfile.ZipFile(path) as archive:
         indexes=check_archive(archive,MAX_BATCH)
         need('manifest.json' in indexes and indexes['manifest.json'].file_size<=MAX_JSON,'issue package manifest unavailable')
         head=json.loads(archive.read('manifest.json'),object_pairs_hook=no_duplicates,
                         parse_constant=lambda _:(_ for _ in ()).throw(ValueError('invalid issue JSON')))
-        need(isinstance(head,dict) and set(head)=={'schemaVersion','cases','issueApprovals'} and
+        need(isinstance(head,dict) and set(head)==({'schemaVersion','cases','issueApprovals','recovery'} if recovery else
+                         {'schemaVersion','cases','issueApprovals'}) and
              type(head['schemaVersion']) is int and head['schemaVersion']==3 and
              isinstance(head['cases'],list) and 1<=len(head['cases'])<=LIMIT and
              isinstance(head['issueApprovals'],list) and len(head['issueApprovals'])==len(head['cases']),
              'explicit issue package schema required')
         count=len(head['cases'])
+        if recovery:
+            from held_issue_recovery import validate_recovery
+            need(count == 1, 'single recovery report required')
+            validate_recovery(head['recovery'])
         for name in indexes:
             need(name=='manifest.json' or (CASE_NAME.match(name) and int(CASE_NAME.match(name).group(1))<count),
                  'unexpected issue package content')
@@ -34,19 +39,21 @@ def validate(path):
             need(isinstance(pin,dict) and set(pin)=={'trialSha256','originalSha256','outgoingSha256'} and
                  all(isinstance(v,str) and HEX.fullmatch(v) for v in pin.values()),'issue package pin refused')
             manifest,photos=validate_case(archive,indexes,pin,f'cases/{i:03d}/',object_ids)
-            need(len(manifest['originals'])==1,'single original issue integration only')
             report_id=manifest['report']['reportId']
             need(isinstance(report_id,str) and re.fullmatch('[A-Za-z0-9_-]{1,80}',report_id) and
                  report_id not in report_ids,'duplicate or invalid report id')
             report_ids.add(report_id)
             need(isinstance(approval,dict) and set(approval)=={'kind','stableIssueId','admission'} and
-                 approval['kind']=='nonvehicle' and isinstance(approval['stableIssueId'],str) and
-                 isinstance(approval['admission'],dict),'explicit nonparking issue approval required')
+                 approval['kind'] in {'vehicle','nonvehicle'} and
+                 ((approval['kind']=='vehicle' and approval['stableIssueId'] is None) or
+                  (approval['kind']=='nonvehicle' and isinstance(approval['stableIssueId'],str))) and
+                 isinstance(approval['admission'],dict),'explicit issue approval required')
             identity=approval['admission'].get('issueIdentity')
             need(isinstance(identity,str) and HEX.fullmatch(identity) and identity not in seen,
                  'duplicate or invalid issue identity')
             seen.add(identity);manifests.append(manifest);outgoing.append(photos)
-    return manifests,outgoing,history_trials(manifests),object_ids,head['issueApprovals']
+    result = manifests,outgoing,history_trials(manifests),object_ids,head['issueApprovals']
+    return (*result, head['recovery']) if recovery else result
 
 
 def stage_photos(root,manifests,outgoing):
