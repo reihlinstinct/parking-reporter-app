@@ -6,6 +6,7 @@ message: neither Git output nor subprocess exceptions cross this boundary.
 Success returns no data; this helper currently checks reachability/authentication only.
 Inherited GIT_* tracing variables are removed before the child starts.
 """
+# push-guard: detector - this module spells the token prefixes out on purpose.
 import os
 from pathlib import Path
 import re

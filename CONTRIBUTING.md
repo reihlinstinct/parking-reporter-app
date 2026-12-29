@@ -150,7 +150,13 @@ changing a credential-bearing boundary. The last one is the inventory guard: it
 fails if a push line carries credential material, if any workflow or non-test
 script builds a credential-bearing URL, if a workflow pushes anything other than
 a bare remote name, or if a script pushes without going through the guarded
-helper. The tests assemble synthetic sentinels, inject
+helper. Its scope is every workflow and composite action under `.github/`, every
+Python file and shell script under `scripts/` and `.github/` (recursively,
+including `scripts/ci/`, `scripts/security/` and `scripts/metrics/`), and every
+shell script in the repository root. Test fixtures under `tests/` and
+`scripts/**/test_*.py` are exempt; a workflow or action manifest never is. A file
+that has to spell a token prefix out marks itself with a `# push-guard: detector`
+line rather than relying on its name. The tests assemble synthetic sentinels, inject
 failures, and check the complete rendered exception output. Never use a real
 credential in a regression test. Code/history scanning and error-path tests
 cover different failure modes; neither proves that a credential never leaked.
