@@ -73,10 +73,20 @@ def _validate_fixed_inputs(source_commit, private_commit, provenance_ref,
     need(ciphertext_sha256 != '0' * 64, 'ciphertext digest required')
     need(isinstance(category, str) and re.fullmatch('[0-9]{1,10}', category) is not None,
          'invalid category identity')
+    # Exactly the one trusted topic for this case: a whole policy map is
+    # refused here rather than silently picking an entry out of it.
     need(isinstance(topic_policy, dict) and set(topic_policy) == {category}, 'one trusted topic required')
     rule = topic_policy[category]
-    need(isinstance(rule, dict) and set(rule) == {'names', 'plateRequired'}
-         and rule['plateRequired'] is False, 'explicit plate-free topic authority required')
+    # Same rule schema the V2 derive path reads (live_batch_derive.validate_manifest):
+    # names and plateRequired are required, photoOptional is the one accepted
+    # extra key, and this photo-bearing path additionally requires plate-free.
+    need(isinstance(rule, dict) and {'names', 'plateRequired'} <= set(rule)
+         <= {'names', 'plateRequired', 'photoOptional'}
+         and isinstance(rule['names'], list)
+         and all(isinstance(name, str) for name in rule['names'])
+         and rule['plateRequired'] is False
+         and ('photoOptional' not in rule or type(rule['photoOptional']) is bool),
+         'explicit plate-free topic authority required')
     return _canonical(topic_policy)
 
 

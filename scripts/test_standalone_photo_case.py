@@ -164,6 +164,32 @@ class PhotoCaseContract(unittest.TestCase):
             self.run_case(self.journal('bad-bytes.db'), photo_bytes=self.original)
         self.assertEqual(([],0),(self.effects,self.saves))
 
+    def test_topic_policy_accepts_the_shared_v2_rule_schema(self):
+        # The V2 derive path reads photoOptional off the trusted rule (#1073);
+        # this path must accept the same rule shape instead of refusing a
+        # policy the rest of the pipeline considers valid.
+        policy = {'9000': dict(names=['synthetic'], plateRequired=False, photoOptional=True)}
+        self.assertEqual('complete',
+                         self.run_case(self.journal('policy-ok.db'), topic_policy=policy))
+        self.assertEqual(['create', 'attach'], self.effects)
+
+    def test_topic_policy_refusals_before_any_effect(self):
+        cases = (
+            ('unknown rule key', dict(names=['synthetic'], plateRequired=False, photoNote=True)),
+            ('photoOptional not bool', dict(names=['synthetic'], plateRequired=False, photoOptional='yes')),
+            ('plate required', dict(names=['synthetic'], plateRequired=True)),
+            ('names not a list', dict(names='synthetic', plateRequired=False)),
+        )
+        for i, (label, rule) in enumerate(cases):
+            with self.subTest(label), self.assertRaises(InvalidBatch):
+                self.run_case(self.journal('policy-bad%d.db' % i), topic_policy={'9000': rule})
+        # A whole policy map is refused: this path takes one trusted topic only.
+        with self.assertRaises(InvalidBatch):
+            self.run_case(self.journal('policy-two.db'),
+                          topic_policy={'9000': dict(names=['synthetic'], plateRequired=False),
+                                        '9001': dict(names=['synthetic other'], plateRequired=False)})
+        self.assertEqual(([], 0), (self.effects, self.saves))
+
     def test_connector_consumes_admission_verified_bytes_not_reopened_file(self):
         journal = self.journal('first.db')
         port = self
