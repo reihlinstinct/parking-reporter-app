@@ -35,10 +35,19 @@ RENDER_EXECUTION_LIMIT = re.compile(
     re.I,
 )
 NON_INDEPENDENT = re.compile(r"\bnot independen(?:t|tly|ce)\b|non[- ]independent|Instinct task agent", re.I)
+# A review of this rule quotes it. Code is a quotation, not a statement about the review's own
+# authorship, so it is removed before the disclaimer scan (#1160). Prose is never removed, and a
+# blockquote stays scanned, so a real disclaimer cannot hide behind formatting.
+_FENCED = re.compile(r'(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[^\n]*$|\Z)')
+_INLINE_CODE = re.compile(r'`[^`\n]{1,200}`')
+
+
+def _without_code(body):
+    return _INLINE_CODE.sub(' ', _FENCED.sub(' ', body or ''))
 
 
 def disclaims_independence(body):
-    scope_checked = TEST_EXECUTION_LIMIT.sub('', body or '')
+    scope_checked = TEST_EXECUTION_LIMIT.sub('', _without_code(body))
     scope_checked = RENDER_EXECUTION_LIMIT.sub(r'\1\2', scope_checked)
     return bool(NON_INDEPENDENT.search(scope_checked))
 
