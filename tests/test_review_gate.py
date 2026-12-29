@@ -222,6 +222,25 @@ class ReviewGateTest(unittest.TestCase):
         ):
             self.assertFalse(gate.eligible(unacceptable, 'reihlinstinct'))
 
+    def test_a_review_of_the_rule_can_quote_it_without_disclaiming(self):
+        inline = ('Verdict: PASS\nReviewed the rule itself: '
+                  '`NON_INDEPENDENT = re.compile(r"not independen(?:t|tly|ce)|non[- ]independent")` '
+                  'is the pattern the gate runs over the body.')
+        fenced = ('Verdict: PASS\n```python\nNON_INDEPENDENT = "not independently"\n```\n'
+                  'That is the literal the rule looks for.')
+        for body in (inline, fenced):
+            with self.subTest(body=body[:40]):
+                r = review(body=body, state='APPROVED',
+                           user={'login': 'reihl-pally', 'type': 'User'})
+                self.assertTrue(gate.eligible(r, 'reihlinstinct'))
+                self.assertTrue(gate.any_review_evaluate([r], 'reihlinstinct')[0])
+        # Prose still disclaims, with or without code around it, and a blockquote stays scanned.
+        for body in ('Verdict: PASS\n`x` This review is not independent.',
+                     'Verdict: PASS\n> This is a non-independent review.'):
+            with self.subTest(body=body):
+                r = review(body=body, state='APPROVED')
+                self.assertFalse(gate.eligible(r, 'reihlinstinct'))
+
     def test_actual_disclaimers_still_block_with_or_without_test_limit(self):
         for wording in (
             'This review is not independent.',
