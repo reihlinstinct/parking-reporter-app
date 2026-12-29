@@ -6,7 +6,7 @@ executing writer, no workflow and no municipal transport in this module.
 from dataclasses import asdict, dataclass
 
 from owner_declared_successor import OWNER_BASIS, RECORD_PREFIX, Snapshot, blob_oid, is_hex, require
-from owner_declared_successor_reader_contract import inspect_link, _verified
+from owner_declared_successor_reader_contract import inspect_link, verified
 
 
 @dataclass(frozen=True, repr=False)
@@ -25,7 +25,7 @@ class IntegratedPlan:
                 'finalization readback uncertain; hold without retry')
         # The callback must use the same immutable ref pair we just checked and
         # run the exact approved legacy reader independently for both photo inputs.
-        evidence = _verified(inspect_history, current)
+        evidence = verified(inspect_history, current)
         require(type(evidence) is HistoryReadback and evidence.archive_oid == current.archive_oid
                 and evidence.ledger_oid == current.ledger_oid
                 and evidence.old_photo_guard_confirmed is True
@@ -47,6 +47,11 @@ def plan(intent, *, started, current, predecessor_ciphertext, started_ciphertext
          verify_successor_receipt, encrypt_completion):
     """Prepare exactly two additions, never deleting or replacing the old hold.
 
+    Two files move in the same commit: the new receipt at `api-issues/<new id>.aesgcm`, and the
+    successor slot itself, which leaves its `started` ciphertext for the completion record. The
+    predecessor's hold is the one that is only added beside; the successor slot is replaced in
+    place, and the history test pins that.
+
     Independent live writer-inventory/fence attestation, a reviewed protected
     runtime and actual privacy clearance are release prerequisites. Equality of
     these observations and one-ref expected-head CAS are not cross-ref atomicity.
@@ -62,7 +67,7 @@ def plan(intent, *, started, current, predecessor_ciphertext, started_ciphertext
                           fence_digest=fence_digest, read_started=read_started,
                           read_predecessor=read_predecessor,
                           verify_successor_receipt=verify_successor_receipt)
-    finished = _verified(encrypt_completion, {
+    finished = verified(encrypt_completion, {
         'schemaVersion': 1, 'basis': OWNER_BASIS, 'noReplay': True, 'state': 'complete',
         'intent': asdict(intent), 'intentSha256': intent.digest(),
         'operatorFenceSha256': fence_digest, 'startedRecordOid': linked['started_oid'],

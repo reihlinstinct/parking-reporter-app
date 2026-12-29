@@ -23,7 +23,12 @@ class ClaimBinding:
     complete_receipt: bool
 
 
-def _verified(callback, *args):
+def verified(callback, *args):
+    """Run one authenticated storage observation, holding instead of surfacing its failure.
+
+    Public because the integrated writer calls it for both the history and the completion
+    observation; the reader contract owns the seam, so both sides go through this one helper.
+    """
     try:
         return callback(*args)
     except Exception:
@@ -35,7 +40,7 @@ def _verify_started(intent, snapshot, started_ciphertext, read_started, fence_di
     slot = opaque_path('api-issue-successors', intent.issue)
     require(type(started_ciphertext) is bytes and entries.get(slot) == blob_oid(started_ciphertext),
             'started successor bytes do not match the authenticated slot')
-    value = _verified(read_started, started_ciphertext)
+    value = verified(read_started, started_ciphertext)
     required = {'schemaVersion': 1, 'basis': OWNER_BASIS, 'noReplay': True,
                 'state': 'started', 'intent': asdict(intent), 'intentSha256': intent.digest(),
                 'operatorFenceSha256': fence_digest, 'ledgerOid': snapshot.ledger_oid}
@@ -66,8 +71,8 @@ def inspect_link(intent, *, snapshot, predecessor_ciphertext, started_ciphertext
             entries.get(prior_path) == intent.predecessor_blob == blob_oid(predecessor_ciphertext),
             'predecessor bytes do not match the authenticated canonical slot')
     slot, started_oid = _verify_started(intent, snapshot, started_ciphertext, read_started, fence_digest)
-    old = _verified(read_predecessor, predecessor_ciphertext)
-    new = _verified(verify_successor_receipt, receipt_ciphertext)
+    old = verified(read_predecessor, predecessor_ciphertext)
+    new = verified(verify_successor_receipt, receipt_ciphertext)
     require(type(old) is ClaimBinding and type(new) is ClaimBinding,
             'both photo-specific claim bindings must be authenticated')
     for item in (old, new):
