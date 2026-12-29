@@ -89,12 +89,17 @@ def transport_reason(error):
     return 'TRANSPORT' + (' class=' + name if name in TRANSPORT_CLASSES else '')
 
 
+def status_token(status):
+    """Fixed status vocabulary, shared so every diagnostic line names a status the same way."""
+    return str(status) if type(status) is int and 100 <= status <= 599 else 'unknown'
+
+
 def read_diagnostic(repository, path, status, content_type, size):
     """Fixed public vocabulary: endpoint shape, status, media type and body length only."""
     endpoint = '/repos/' + repository + path
     media = content_type.split(';')[0].strip().lower() if isinstance(content_type, str) else ''
     return ('endpoint=' + (endpoint if SAFE_ENDPOINT.fullmatch(endpoint) else 'other') +
-            ' status=' + (str(status) if type(status) is int and 100 <= status <= 599 else 'unknown') +
+            ' status=' + status_token(status) +
             ' content_type=' + (media if SAFE_MEDIA_TYPE.fullmatch(media) else 'other') +
             ' body_bytes=' + (str(size) if type(size) is int and size >= 0 else 'unknown'))
 
@@ -177,7 +182,7 @@ def _github_read(repository, path, env):
             # that succeeded is named by its own status, so the line cannot be misread as a 5xx
             # answer or as a single failed attempt.
             print('GITHUB_READ_RECOVERED reason=' + recovered[0] + ' attempt=' + str(recovered[1]) +
-                  ' recovered_status=' + str(status) + ' ' + recovered[2])
+                  ' recovered_status=' + status_token(status) + ' ' + recovered[2])
         return payload
 
 
