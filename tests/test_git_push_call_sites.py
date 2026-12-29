@@ -7,8 +7,10 @@ in a workflow or a script may carry credential material of its own.
 Scope, exactly: every workflow manifest under `.github/workflows/`, every composite action
 manifest under `.github/actions/`, every Python file and shell script under `scripts/` and
 `.github/`, and every shell script in the repository root, all collected recursively. Test
-fixtures are exempt: anything under `tests/`, and `scripts/**/test_*.py`. A workflow or an action
-manifest is never exempt, whatever it is called.
+fixtures are exempt: anything under `tests/`, and the Python test modules `scripts/**/test_*.py`.
+A workflow or an action manifest is never exempt, whatever it is called, and a shell test script
+under `scripts/` is still a script. One known gap: an argv list that spells `'git'` and `'push'` on
+different lines is not a call site, so keep the pair on one line.
 """
 from pathlib import Path
 import re
@@ -20,7 +22,13 @@ TOKEN = re.compile('|'.join(
     ('github' + '_pat_', 'gh' + 'p_', 'gh' + 'o_', 'gh' + 'u_', 'gh' + 's_', 'gh' + 'r_')))
 # A push call site is a literal `git ... push` command or an argv pair that spells both words.
 # A GitHub event name ('push') and a policy regular expression (`git\s+push`) are neither.
-GIT_PUSH = re.compile(r'(?<![\w\\])git\s+(?:-\S+\s+){0,6}push\b')
+# Global options that take a value: `git -C <dir> push`, `git -c key=value push`,
+# `git --git-dir <dir> push`. Without them a literal push through such a command would not be
+# a call site at all, which is the fail-open this shape is meant to avoid.
+VALUE_OPTIONS = ('--git-dir', '--work-tree', '--namespace', '--config-env', '-C', '-c')
+PUSH_VALUE_FLAGS = ('-o', '--push-option', '--receive-pack', '--exec')
+GIT_PUSH = re.compile(
+    r'(?<![\w\\])git\s+(?:(?:' + '|'.join(VALUE_OPTIONS) + r')\s+\S+\s+|-\S+\s+){0,6}push\b')
 ARGV_PUSH = re.compile(r'[\'"]push[\'"]')
 ARGV_GIT = re.compile(r'[\'"]git[\'"]|\bgit\b')
 
@@ -38,14 +46,20 @@ def is_test(path):
     parts = path.relative_to(ROOT).parts
     if parts[0] == 'tests':
         return True
-    return parts[0] == 'scripts' and path.name.startswith('test_')
+    # A shell test script under scripts/ is still a script: only the Python test modules are
+    # fixtures, which is exactly what the docstring and CONTRIBUTING promise.
+    return parts[0] == 'scripts' and path.name.startswith('test_') and path.suffix == '.py'
+
+
+SCOPE_PATTERNS = ('.github/workflows/**/*.yml', '.github/workflows/**/*.yaml',
+                  '.github/actions/**/action.yml', '.github/actions/**/action.yaml',
+                  'scripts/**/*.py', 'scripts/**/*.sh', '.github/**/*.py',
+                  '.github/**/*.sh', '*.sh')
 
 
 def sources():
     found = set()
-    for pattern in ('.github/workflows/**/*.yml', '.github/workflows/**/*.yaml',
-                    '.github/actions/**/action.yml', '.github/actions/**/action.yaml',
-                    'scripts/**/*.py', 'scripts/**/*.sh', '.github/**/*.sh', '*.sh'):
+    for pattern in SCOPE_PATTERNS:
         found.update(ROOT.glob(pattern))
     return sorted(path for path in found if path.is_file() and not is_test(path))
 
@@ -72,8 +86,20 @@ def push_destination(line):
     match = GIT_PUSH.search(line)
     if not match:
         return None
-    for token in line[match.end():].split():
+    tokens = line[match.end():].split()
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in ('--repo', '--repo=') and index + 1 < len(tokens):
+            # --repo names the destination itself, so its value is what must be checked.
+            return tokens[index + 1].strip('\'"`')
+        if token.startswith('--repo='):
+            return token.split('=', 1)[1].strip('\'"`')
+        if token in PUSH_VALUE_FLAGS:
+            index += 2
+            continue
         if token.startswith('-'):
+            index += 1
             continue
         return token.strip('\'"`')
     return None
@@ -149,6 +175,42 @@ class PushCallSites(unittest.TestCase):
             self.assertFalse(is_detector(named))
             named.write_text('# push-guard: detector - spells prefixes on purpose.\n', encoding='utf-8')
             self.assertTrue(is_detector(named))
+
+    def test_a_push_through_global_options_is_still_a_call_site(self):
+        # #1200 review: `git -C <dir> push`, `git -c key=value push` and `git --git-dir <dir> push`
+        # are literal pushes and must not slip past the guard.
+        for line in ('git -C repo push origin main',
+                     'git -c user.name=Instinct push origin main',
+                     'git --git-dir .git push origin main',
+                     'git --work-tree wt push origin main',
+                     'git --no-pager push origin main'):
+            self.assertTrue(is_push_line(line), line)
+            self.assertEqual('origin', push_destination(line), line)
+        self.assertFalse(is_push_line('git commit -m "push the change"'))
+        self.assertFalse(is_push_line('git log --grep=push'))
+
+    def test_destination_skips_the_values_of_push_options(self):
+        # #1200 review: `-o ci.skip` and `--receive-pack <path>` take a value, which is not the
+        # destination; --repo names it and its value is what gets checked.
+        self.assertEqual('origin', push_destination('git push -o ci.skip origin main'))
+        self.assertEqual('origin', push_destination('git push --receive-pack /path/to/rp origin main'))
+        self.assertEqual('$URL', push_destination('git push --repo "$URL" origin'))
+        self.assertEqual('$URL', push_destination('git push --repo="$URL" origin'))
+
+    def test_the_stated_scope_matches_what_is_scanned(self):
+        self.assertIn('.github/**/*.py', SCOPE_PATTERNS)
+        covered = {str(path.relative_to(ROOT)) for path in sources()}
+        self.assertTrue(any(path.startswith('.github/actions/') for path in covered),
+                        'composite action manifests are outside the scan')
+        self.assertTrue(any(path.startswith('scripts/ci/') or path.startswith('scripts/security/')
+                            or path.startswith('scripts/metrics/') for path in covered),
+                        'scripts subdirectories are outside the scan')
+
+    def test_only_python_test_modules_under_scripts_are_exempt(self):
+        self.assertTrue(is_test(ROOT / 'scripts' / 'test_safe_git_push.py'))
+        self.assertFalse(is_test(ROOT / 'scripts' / 'test_push.sh'))
+        self.assertFalse(is_test(ROOT / '.github' / 'workflows' / 'test_ci.yml'))
+        self.assertTrue(is_test(ROOT / 'tests' / 'test_git_push_call_sites.py'))
 
     def test_scope_covers_scripts_subdirectories_actions_and_shell_scripts(self):
         # The guard is only as good as its inventory: assert that the widened scope really picks
