@@ -28,8 +28,12 @@ Issue packages may contain multiple exact original/approved-photo pairs for a no
 request. Vehicle bindings remain single-original. Each pair is classified independently
 against the same two immutable complete history snapshots. A fresh pair is admitted only
 when no relevant alias exists; unknown or mismatched historical aliases refuse. Reuse of
-any member requires the exact warning bound to the entire ordered manifest and combined
-history digest. The primary original is only the warning locator, never the whole evidence.
+any member produces the warning bound to the entire ordered manifest and combined history
+digest. In this Python lane an acknowledgment is optional: with none, the reuse is admitted
+as a warning, reserves its journal, files, and records that warning on the claim record; a
+matching acknowledgment yields the acknowledged-warning decision, and a mismatched one is
+refused. An acknowledgment without verified transport lineage is refused before preflight.
+The primary original is only the warning locator, never the whole evidence.
 
 Multi-original nonvehicle identity uses a separate HMAC domain and the explicit stable issue
 ID. Reordering or extending evidence changes the manifest binding, not that logical issue

@@ -29,10 +29,14 @@ failure merely because the photo was used before.
 ## Warning and conscious reuse
 
 A reused original is not itself a duplicate nonvehicle complaint. Admission produces a
-structured Warning showing that evidence already belongs to prior issues. The approved package
-must contain a specific acknowledgment bound to the reused original, new stable issue identity,
-new manifest digest and current historical evidence snapshot. A plain string claiming approval
-is not proof of owner permission; the operator must ground permission in the owner's request.
+structured Warning showing that evidence already belongs to prior issues. In this Python lane
+the acknowledgment is optional: without one the request warns, reserves and files, and the
+warning is recorded on the claim journal (it is not written into the receipt). An
+acknowledgment, when supplied, must be bound to the reused original, new stable issue identity,
+new manifest digest and current historical evidence snapshot; a mismatched one is refused, and
+one without verified transport lineage is refused before preflight. A plain string claiming
+approval is not proof of owner permission; the operator must ground permission in the owner's
+request.
 
 For this API-operated workflow, the owner has explicitly requested the separate infrastructure
 complaint and has now specified conscious reuse with Warning. That permits preparing the

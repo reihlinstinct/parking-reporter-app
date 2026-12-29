@@ -40,7 +40,7 @@ class EntryTests(unittest.TestCase):
   self.exercise('mixed')
  def test_actual_worker_fresh_mixed_requires_conscious_same_batch_reuse(self):
   self.exercise('mixed-fresh')
- def test_mixed_without_ack_has_no_reservation_or_municipal_effect(self):
+ def test_mixed_without_ack_reserves_and_completes_with_receipts(self):
   self.exercise('mixed-noack')
  def test_mixed_later_reservation_conflict_prevents_first_create(self):
   self.exercise('mixed-cas-conflict')
