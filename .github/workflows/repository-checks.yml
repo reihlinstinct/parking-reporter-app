@@ -46,6 +46,8 @@ jobs:
         run: python3 scripts/test_prepare_build_downloads.py
       - name: Check Python script suite CI wiring (offline)
         run: python3 -m unittest discover -s tests -p test_script_ci_coverage.py -v
+      - name: Check Git push call sites stay credential-free (offline)
+        run: python3 -m unittest discover -s tests -p test_git_push_call_sites.py -v
       - name: Check compile SDK minor-level contract (offline)
         run: python3 -m unittest discover -s tests -p test_compile_sdk_minor.py -v
       # Android build, unit and emulator/e2e jobs belong to M1.

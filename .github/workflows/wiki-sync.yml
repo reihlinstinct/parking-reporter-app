@@ -43,7 +43,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          wiki_url="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          # The token never enters a URL, an argument or a config file: git asks the helper below
+          # for it when it needs to authenticate, and the helper reads it from the environment.
+          # The value stays the literal ${GITHUB_TOKEN} text until git runs the helper (#1133).
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="credential.helper"
+          export GIT_CONFIG_VALUE_0='!f() { echo username=x-access-token; echo "password=${GITHUB_TOKEN}"; }; f'
+          wiki_url="https://github.com/${GITHUB_REPOSITORY}.wiki.git"
           tmp_dir="$(mktemp -d)"
           if ! git clone "$wiki_url" "$tmp_dir" 2>/dev/null; then
             echo "::warning::Wiki clone failed - the wiki backend does not exist yet."
@@ -64,7 +70,9 @@ jobs:
           git -c user.name="github-actions[bot]" \
               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
               commit -m "Sync wiki from docs/wiki @ ${GITHUB_SHA::7}"
-          git push origin HEAD:master
+          # Redact any URL userinfo git might echo; pipefail keeps a failed push failing.
+          git push origin HEAD:master 2>&1 |
+            sed -E 's#(https?|ssh|git)://[^/[:space:]]*@#\1://#'
           echo "::notice::Wiki synced from docs/wiki/ at ${GITHUB_SHA::7}"
 
   summary:
