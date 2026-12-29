@@ -178,7 +178,7 @@ class EntryTests(unittest.TestCase):
    head=dict(schemaVersion=3,cases=pins,issueApprovals=approvals)
    if mode.startswith('recover'):
     head['recovery']=dict(heldBlob=snap.entries[target][2],heldRunId='501',
-     nonIntake='OWNER_ATTESTS_106_CONFIRMED_NON_INTAKE',evidenceSha256='e'*64)
+     nonIntake='OWNER_ATTESTS_CONFIRMED_NON_INTAKE',evidenceSha256='e'*64)
    entries['manifest.json']=json.dumps(head).encode()
    package=root/'input.zip'
    with zipfile.ZipFile(package,'w') as z:
