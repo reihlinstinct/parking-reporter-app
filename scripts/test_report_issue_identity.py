@@ -34,8 +34,10 @@ class IdentityTests(unittest.TestCase):
    with self.assertRaises(ValueError):self.vehicle(plate)
   with self.assertRaises(ValueError):issue_identity(self.photo,kind='nonvehicle',category='1280')
  def admission(self,kind='nonvehicle',reused=True,held=False,ack=None):return admit(kind=kind,original_sha=self.photo,identity=self.issue() if kind=='nonvehicle' else self.vehicle(),manifest_sha=self.manifest,evidence_snapshot=self.snapshot,evidence_reused=reused,same_issue_held=held,acknowledgment=ack)
- def test_reused_nonvehicle_warns_not_fails(self):
-  r=self.admission();self.assertEqual(r['outcome'],'warning');self.assertFalse(r['mayReserve'])
+ def test_reused_nonvehicle_warns_and_still_reserves(self):
+  # Issue #1156: a non-vehicle request is its own issue, so a reused photo is a Warning that
+  # reserves and files. The binding cannot be computed before the run, so it cannot be required.
+  r=self.admission();self.assertEqual(r['outcome'],'warning');self.assertTrue(r['mayReserve'])
   r=self.admission(ack=r['warning']);self.assertTrue(r['mayReserve']);self.assertEqual(r['outcome'],'acknowledged-warning')
  def test_warning_binds_issue_manifest_photo_and_snapshot(self):
   ack=self.admission()['warning']

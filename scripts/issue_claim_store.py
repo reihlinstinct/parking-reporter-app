@@ -11,7 +11,7 @@ class IssueClaim:
     def __init__(self, identity, token, password, binding, opener=None, acknowledged=None):
         need(isinstance(binding,dict) and binding.get('issueIdentity')==identity,
              'issue journal binding refused')
-        need(set(binding) <= {'issueIdentity','kind','manifestSha256','acknowledgment','stableIssueId','keyId'} and
+        need(set(binding) <= {'issueIdentity','kind','manifestSha256','acknowledgment','stableIssueId','keyId','reuseWarning'} and
              binding.get('kind') in {'vehicle','nonvehicle'},'issue journal metadata refused')
         self.binding=copy.deepcopy(binding)
         self.acknowledged=acknowledged or (lambda *args: None)

@@ -70,6 +70,14 @@ def admit(*, kind, original_sha, identity, manifest_sha, evidence_snapshot,
     need(not same_issue_held, 'same issue held; reconcile without replay')
     bound=warning(original_sha,identity,manifest_sha,evidence_snapshot)
     if kind=='nonvehicle' and evidence_reused:
+        # A non-vehicle request is its own issue: one photo may carry several of them, so reuse is
+        # a Warning that reserves and files, not a refusal (user ruling 2026-11-15 and 2026-12-15).
+        # The warning still binds the evidence it was raised for, and an acknowledgment that does
+        # not match that binding is refused rather than ignored. The binding cannot be computed
+        # before the run (evidenceSnapshot is a history digest), so requiring it here would make
+        # every non-vehicle reuse unfileable.
+        if acknowledgment is None:
+            return dict(outcome='warning',mayReserve=True,warning=bound)
         if acknowledgment != bound:
             return dict(outcome='warning',mayReserve=False,warning=bound)
         return dict(outcome='acknowledged-warning',mayReserve=True,warning=bound)

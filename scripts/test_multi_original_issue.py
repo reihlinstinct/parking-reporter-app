@@ -157,9 +157,15 @@ class MultiTests(unittest.TestCase):
   m,a,args,ev,saves,_=self.exercise(fail_attach=1)
   with self.assertRaises(ValueError):execute_one(m,a,**args)
   self.assertEqual('attaching',saves[-1]['state']);self.assertEqual('attached',saves[-1]['photos'][0]['state']);self.assertEqual('synthetic-web',saves[-1]['case']['WebCaseIdInCRM']);self.assertEqual(1,ev.count('create'))
- def test_missing_warning_and_same_issue_hold_before_effects(self):
-  m,a,args,ev,_,_=self.exercise();del a['admission']['acknowledgment'];self.assertFalse(execute_one(m,a,**args)['mayReserve']);self.assertEqual([],ev)
+ def test_missing_acknowledgment_still_files_and_same_issue_hold_before_effects(self):
+  # Issue #1156: a non-vehicle reuse warns and still reserves and files, so an unacknowledged
+  # multi-original issue is no longer a no-op. The safety property that must survive is the
+  # same-issue hold, which is still refused before any municipal effect.
+  m,a,args,ev,saves,claims=self.exercise();del a['admission']['acknowledgment']
+  self.assertEqual('complete',execute_one(m,a,**args)['state'])
+  self.assertEqual(1,len(claims));self.assertEqual(1,ev.count('create'))
+  effects=list(ev)
   args['history']=lambda *args:dict(snapshot='f'*64,reused=True,sameIssueHeld=True)
   with self.assertRaises(ValueError):execute_one(m,a,**args)
-  self.assertEqual([],ev)
+  self.assertEqual(effects,ev)
 if __name__=='__main__':unittest.main()

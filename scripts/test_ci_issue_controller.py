@@ -15,7 +15,9 @@ class ControllerTests(unittest.TestCase):
  def ack(self):
   a=self.approval['admission'];a['acknowledgment']=warning(self.p.manifest['originals'][0]['sha256'],a['issueIdentity'],a['manifestSha256'],self.state['snapshot'])
  def test_reuse_warning_no_effects(self):
-  self.assertEqual('warning',self.run_case()['outcome']);self.assertFalse(self.p.slots);self.assertNotIn('preflight',self.p.events)
+  # Issue #1156: a non-vehicle reuse warns and still reserves and files; the warning is in the
+  # claim record. Same-issue replay and mismatched acknowledgments still refuse (tests below).
+  result=self.run_case();self.assertTrue(self.p.slots);self.assertIn('preflight',self.p.events);self.assertTrue(result)
  def test_ack_then_sameissue_hold_refuses(self):
   self.ack();self.assertEqual('complete',self.run_case()['state'])
   self.state['sameIssueHeld']=True
