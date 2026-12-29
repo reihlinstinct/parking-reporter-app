@@ -37,8 +37,8 @@ android {
         minSdk = 26
         targetSdk = 37
         if (providers.gradleProperty("previewArm64").isPresent) { ndk { abiFilters += "arm64-v8a" } }
-        versionCode = 214
-        versionName = "0.63.0"
+        versionCode = 215
+        versionName = "0.64.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures {
@@ -60,7 +60,11 @@ android {
             // The committed public vectors are the test input, never a copied fixture.
             resources.srcDir("../docs/prpkg2-spec")
         }
-        getByName("androidTest") { assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile) }
+        getByName("androidTest") {
+            assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile)
+            // Room MigrationTestHelper reads the compiler-exported schemas as assets.
+            assets.srcDir("schemas")
+        }
     }
     signingConfigs {
         if (persistentPreviewSigning) {
@@ -140,6 +144,15 @@ dependencies {
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     kspAndroidTest("androidx.room:room-compiler:2.8.5")
+    androidTestImplementation("androidx.room:room-testing:2.8.5")
+    // room-testing's MigrationTestHelper parses the exported schema JSON with kotlinx.serialization,
+    // and the serializers it ships call GeneratedSerializer.typeParametersSerializers(). The
+    // serialization runtime compose and savedstate pull in is 1.7.3, which does not declare that
+    // method, so the v1 upgrade test dies with AbstractMethodError on API 30. Raise the core runtime
+    // the app already carries to the floor room-testing needs, and match the test-only json module to
+    // it. Adding json here rather than to the app keeps it out of the APK.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-core:1.9.0")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment-ktx:1.9.1")

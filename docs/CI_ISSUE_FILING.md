@@ -137,3 +137,53 @@ not rely on memory or a prior run's result. Where reuse is detected, follow
 the existing bound warning and acknowledgment contract in
 [REPORT_IDENTITY_WARNING.md](REPORT_IDENTITY_WARNING.md). If history is
 uncertain or a required acknowledgment is unavailable, stop for reconciliation.
+
+### Staging a reused-photo package on a pinned source
+
+Check the approved source revision before choosing a staging procedure. The
+older Stable worker binds the acknowledgment to both history heads. Advancing
+a history head to upload the carrier invalidates that approval, even if the
+upload is the only change. On an approved older source whose downloader accepts
+an immutable carrier commit off the history refs, stage there, read back the
+exact encrypted bytes by commit, and confirm both history heads still match the
+acknowledgment immediately before dispatch. Stop and rebuild from current
+history if either head moved. Do not retry the stale package.
+
+The scoped-transport worker has a different contract. Use the reviewed owner
+staging helper: the preselected carrier path and its exact encrypted bytes must
+be the sole change in the verified direct child of the approved archive head,
+and the approved ledger head must still match. A readable detached carrier is
+not a substitute on this worker. The synthetic worker tests cover the exact
+carrier-only transition, refusal of a detached carrier or a moved ledger before
+preflight and reservations, and refusal of a legacy acknowledgment with no
+preselected path. See #1109 for the regression and #1068/#1069 for the staged
+transport contract.
+
+Neither procedure changes the exclusive-writer, same-issue or no-replay checks.
+Keep source, route, package readback and approval checks in place. A refusal or
+uncertain result is not authority to rerun a case; reconcile its exact journal
+first. No saved source pin or live route is changed by these tests and docs.
+
+## Create diagnostics
+
+For the explicit issue-batch controller, `APPROVED_ISSUE_EFFECT` lines carry only
+fixed codes, in processing order. They do not contain case or report identifiers.
+
+| Code | What it means |
+| --- | --- |
+| `CLAIM_UNVERIFIED` | A reservation or the pre-create journal write did not verify. A write may already have landed. |
+| `PRE_SEND_GUARD_REFUSED` | The guard immediately before the bridge call refused. This case did not reach the create bridge. |
+| `CREATE_BRIDGE_INVOKED` | The worker reached the create bridge call. It does not prove an HTTP request was sent. |
+| `CREATE_ACK_UNVERIFIED` | The call failed or returned no attachable receipt. This does not establish non-intake. |
+| `CREATE_ACK_VERIFIED` | The worker validated an attachable create receipt. It has not yet verified its durable copy or the photo attachments. |
+| `CREATE_ACK_PERSIST_UNVERIFIED` | The receipt was validated, but its journal write did not verify. Reconcile the existing claim and receipt. |
+
+The encrypted journal and exact receipt are still the source of truth. These
+lines are best-effort diagnostics only; none is authority to retry or replay.
+
+Before create diagnostics, the batch worker can also report fixed history reasons:
+`HISTORY_HELD` for a matching prior identity, `HISTORY_INVALID_EVIDENCE` for a
+refused history record or input, `HISTORY_MOVED` for a changed snapshot, and
+`HISTORY_CAPACITY` for an inventory over the byte budget. Other failures retain
+the existing reason. These codes describe future stops only; they do not resolve
+older `VALIDATION` logs, prove submission, or authorize replay or claim release.

@@ -143,6 +143,10 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self, method):
         target = urlsplit(self.path)
         path = target.path
+        if path == "/__mock/redirect-target" and method == "GET":
+            with LOCK:
+                STATE["stats"]["RedirectTarget"] = STATE["stats"].get("RedirectTarget", 0) + 1
+            return self._send(200, {"synthetic_redirect_target": True})
         if path.startswith("/__mock/"):
             return self._control(method, path)
         if not path.startswith(PREFIX):
@@ -204,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "failure":
             return self._send(200, {**flag_fields, success_key: False, "Message": "mock failure"})
         if mode == "redirect":
-            return self._send(302, raw=b"", headers={"Location": "http://127.0.0.1:1/never"})
+            return self._send(302, raw=b"", headers={"Location": "/__mock/redirect-target"})
         if mode == "drop":
             self.close_connection = True
             return
@@ -224,9 +228,9 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OverflowError):
                 return self._send(400, {"is_success": False})
             return self._send(200, {"is_success": True, "incidents": [
-                {"createdon": day.isoformat() + "T12:00:00+02:00", "ticketnumber": "0000-0000001"},
-                {"createdon": previous.isoformat() + "T12:00:00+02:00", "ticketnumber": "0000-0000002"},
-                {"createdon": day.isoformat() + "T23:30:00Z", "ticketnumber": "0000-0000003"},
+                {"createdon": day.isoformat() + "T12:00:00+02:00", "ticketnumber": "MOCK-CASE-TODAY"},
+                {"createdon": previous.isoformat() + "T12:00:00+02:00", "ticketnumber": "MOCK-CASE-PRIOR-DAY"},
+                {"createdon": day.isoformat() + "T23:30:00Z", "ticketnumber": "MOCK-CASE-CROSSES-MIDNIGHT"},
             ]})
         if method == "GET":  # GetSubjectCategories
             return self._send(200, CATEGORIES)

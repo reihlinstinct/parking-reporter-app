@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   restore:
-    if: github.ref == 'refs/heads/main'
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.ref == 'refs/heads/main') }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

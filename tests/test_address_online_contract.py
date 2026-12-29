@@ -46,8 +46,14 @@ class OnlineAddressContractTest(unittest.TestCase):
         build=(ROOT/'app/build.gradle.kts').read_text()
         self.assertIn('from("src/main/assets") { exclude("addresses.json") }',build)
         self.assertIn('getByName("main") { assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/regional-main-assets").get().asFile)) }',build)
-        self.assertIn('getByName("androidTest") { assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile) }',build)
-        self.assertNotIn('getByName("androidTest") { assets.setSrcDirs',build)
+        # The androidTest asset block may be written on one line or several, so assert on its
+        # contents instead of its formatting: the generated upgrade fixture has to be added as an
+        # extra asset dir and the default set must never be replaced, and the Room schemas have to
+        # stay readable to MigrationTestHelper.
+        block=build.split('getByName("androidTest")',1)[1].split('getByName(',1)[0]
+        self.assertIn('assets.srcDir(layout.buildDirectory.dir("generated/address-test-assets").get().asFile)',block)
+        self.assertIn('assets.srcDir("schemas")',block)
+        self.assertNotIn('assets.setSrcDirs',block)
     def test_no_geocoder_fallback_from_app_shell_and_import_advanced_only(self):
         shell=(ROOT/'app/src/main/java/io/github/reihlinstinct/reporter/ui/AppShell.kt').read_text()
         settings=(ROOT/'app/src/main/java/io/github/reihlinstinct/reporter/ui/SettingsScreen.kt').read_text()

@@ -14,7 +14,7 @@ from report_issue_identity import admit
 
 
 def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,token,
-            api,guard,current_trees,run_id,opener=None,results=None,reuse_source=None):
+            api,guard,current_trees,run_id,opener=None,results=None,reuse_source=None,observer=None):
     need(len(manifests)==len(approvals) and 1<=len(manifests)<=10,'issue batch shape refused')
     done=results if results is not None else []
     need(done==[] and isinstance(run_id,str) and 0<len(run_id)<=100,'issue batch run refused')
@@ -75,15 +75,18 @@ def execute(manifests,approvals,*,snapshots,photo_oids,key_id,seed,password,toke
         def factory(unused,identity=identity,a=a):
             return IssueClaim(identity,token,password,dict(a['admission'],stableIssueId=a['stableIssueId'],keyId=key_id),
                               opener=opener,acknowledged=fence.acknowledge)
+        # Observe only claim persistence here: multi-original reservation can also
+        # fail during history or guard checks, which are not claim-write failures.
         if len(m['originals'])>1:
             # One logical issue journal owns every original; reserve it (no municipal effect) now.
             r=reserve_one(m,a,key_id=key_id,seed=seed,history=lambda *args,state=state:copy.deepcopy(state),
-                claim_factory=factory,api=PreparedCaseApi(m['report']),guard=current_guard,run_id=run_id)
+                claim_factory=factory,api=PreparedCaseApi(m['report']),guard=current_guard,run_id=run_id,
+                observer=observer)
             if 'check' not in r:return dict(outcome='warning',warning=r['warning'],completed=done)
             reserved.append((r['state'],r['check']))
         else:
-            reserved.append((reserve(m,canonical(m),factory,run_id),current_guard))
+            reserved.append((reserve(m,canonical(m),factory,run_id,observer=observer),current_guard))
         current_guard()
     for state,check in reserved:
-        done.append(perform(state,api,check))
+        done.append(perform(state,api,check,observer=observer))
     return dict(outcome='complete',completed=done)

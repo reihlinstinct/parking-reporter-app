@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.reihlinstinct.reporter.core.DraftPhotoSet
 import io.github.reihlinstinct.reporter.core.ReviewDraft
@@ -21,11 +23,17 @@ fun PhotoStrip(draft: ReviewDraft, busy: Boolean, previews: Map<String, ImageBit
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(s.t("photos.count_label") + " " + draft.photoCount + "/" + DraftPhotoSet.MAX_PHOTOS, style = MaterialTheme.typography.titleMedium)
         draft.extraPhotos.forEachIndexed { index, photo ->
+            val position = index + 2
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val preview = previews[photo.evidence.stableId]
-                if (preview != null) Image(bitmap = preview, contentDescription = s.t("photos.extra_label") + " " + (index + 2), modifier = Modifier.size(72.dp))
-                Text(s.t("photos.extra_label") + " " + (index + 2) + if (preview == null) " (" + s.t("photos.preview_unavailable") + ")" else "", modifier = Modifier.weight(1f))
-                TextButton(enabled = !busy, onClick = { onRemove(photo.evidence.stableId) }) { Text(s.t("photos.remove")) }
+                if (preview != null) Image(bitmap = preview, contentDescription = s.t("photos.extra_label") + " " + position, modifier = Modifier.size(72.dp))
+                Text(s.t("photos.extra_label") + " " + position + if (preview == null) " (" + s.t("photos.preview_unavailable") + ")" else "", modifier = Modifier.weight(1f))
+                val removeLabel = s.t("photos.remove_with_position", mapOf("position" to position.toString()))
+                TextButton(
+                    enabled = !busy,
+                    onClick = { onRemove(photo.evidence.stableId) },
+                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                ) { Text(s.t("photos.remove")) }
             }
         }
         OutlinedButton(enabled = !busy && draft.photoCount < DraftPhotoSet.MAX_PHOTOS, onClick = onAdd, modifier = Modifier.fillMaxWidth()) {

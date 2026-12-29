@@ -200,11 +200,36 @@ working recovery source. Blank-source main keeps its prior review semantics.
 ## Early source-guard refusals
 
 A refused source guard prints one fixed line: `..._SOURCE_REFUSED reason=<TOKEN>`. Tokens are
-fixed literals, or `UNEXPECTED_<ExceptionClass>` for anything else. Nothing private, no response
-body and no path is printed. Check failures add counts and sanitized public check names
+fixed literals, or `UNEXPECTED_<ExceptionClass>` for anything else. Nothing private and no response
+body is printed. Check failures add counts and sanitized public check names
 (`CHECKS_FAILED failed=N pending=M names=...`, `CHECKS_PENDING pending=M names=...`).
+
+A GitHub read that fails prints its own line first, from a fixed vocabulary: `endpoint=`,
+`status=`, `content_type=` and `body_bytes=`. The endpoint is `/repos/<repository><path>`, so a
+path is sanitized rather than absent: it names the repository and the read the guard was making and
+nothing else, and anything outside the public shape prints `endpoint=other`, `status=unknown`,
+`content_type=other` or `body_bytes=unknown`. The two first-read refusals that print no read line of
+their own are a redirect and an oversize body; they surface only as the guard's `..._SOURCE_REFUSED`
+line.
+
+The read is attempted up to `READ_ATTEMPTS` (3) times, `READ_BACKOFF_SECONDS` apart, for a reason a
+second read can fix: a 5xx (`RETRYABLE_HTTP`: 500, 502, 503, 504), a transport failure (the
+connection never opened, or it dropped mid-body after the headers arrived), and a body that is not
+JSON at all. A retried read prints `GITHUB_READ_RETRY reason=<HTTP_<status>|TRANSPORT|INVALID_JSON>
+attempt=<n> ...`; the last attempt prints `GITHUB_READ_REFUSED reason=<same token> ...` and the
+guard refuses. A transport line also carries `class=<ExceptionName>` when the class belongs to the
+fixed vocabulary (`URLError`, `TimeoutError`, `RemoteDisconnected`, `IncompleteRead`,
+`ConnectionResetError`, and the rest of `TRANSPORT_CLASSES`). A certificate that does not verify is
+refused on the first read, since a second read cannot make it verify, and still prints
+`GITHUB_READ_REFUSED reason=TRANSPORT class=SSLCertVerificationError ...`. urllib wraps the
+handshake failure in `URLError`, so the certificate error is recognised from the wrapper's
+`reason` rather than from the exception that reaches the loop. A 4xx, a redirect and an
+oversize body are answers: each is refused on the first read with no retry.
 
 The only state that is re-read is "no check failed, required checks present, some still queued or
 running". The entrypoints re-run the whole guard (main, branch, pins, expiry, checks) every 10 seconds
-for at most `SOURCE_PENDING_WAIT_SECONDS` (default 90, capped at 300, `0` disables). A failed check, a
-missing check, a moved main or an expired approval refuses at once. The later pre-write guard never waits.
+for at most `SOURCE_PENDING_WAIT_SECONDS` (default 90, capped at `MAX_WAIT_SECONDS` = 180, `0`
+disables). The bounded wait applies only to unfinished check runs (`CHECKS_PENDING`): a pending
+explicit-source Independent review gate status is never waited on, the guard refuses it at once. A
+failed check, a missing check, a moved main or an expired approval refuses at once. The later
+pre-write guard never waits.

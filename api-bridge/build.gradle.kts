@@ -4,7 +4,7 @@ kotlin { jvmToolchain(17) }
 // A separate Gradle build: never configures :app, AGP, Compose, OCR or an SDK.
 // Compile the exact production sources, not a copied municipal client.
 val mainMunicipal = listOf("MunicipalClient", "MunicipalCaseReference", "MunicipalErrors", "MunicipalPayloads", "PythonJson", "ResponseDiagnostics", "StreetDirectory", "HouseNumber", "Itm")
-val mainCore = listOf("MunicipalSubjects", "CityTopicCache", "ReportCategory", "PlateClass", "PlateDetect", "ReviewDraft", "DraftPhotoSet", "ReportTime", "TopicSearch", "PlatePolicy", "SendGate")
+val mainCore = listOf("ReportIssueIdentity", "ReuseWarningReview", "MunicipalSubjects", "CityTopicCache", "ReportCategory", "PlateClass", "PlateDetect", "ReviewDraft", "DraftPhotoSet", "ReportTime", "TopicSearch", "PlatePolicy", "SendGate")
 kotlin.sourceSets.main {
     kotlin.srcDir("../app/src/main/java")
     kotlin.srcDir("../app/src/test/java")
@@ -21,7 +21,7 @@ kotlin.sourceSets.test {
     }
 }
 kotlin.sourceSets.test {
-    listOf("PlateDetectTest", "PlateIdentityTest", "SendGateTest", "DraftPhotoSetTest", "ReviewDraftPhotosTest").forEach {
+    listOf("ReportIssueIdentityTest", "ReuseWarningReviewTest", "PlateDetectTest", "PlateIdentityTest", "SendGateTest", "DraftPhotoSetTest", "ReviewDraftPhotosTest").forEach {
         kotlin.include("io/github/reihlinstinct/reporter/core/$it.kt")
     }
 }

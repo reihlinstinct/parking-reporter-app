@@ -35,13 +35,16 @@ class Preflight(unittest.TestCase):
         import contextlib
         import io
         from unittest.mock import Mock
-        for error in (FileNotFoundError('/private/synthetic/classpath'), PermissionError('/private/synthetic/classpath')):
+        for error in (FileNotFoundError('/private/synthetic/classpath'),
+                      PermissionError('/private/synthetic/classpath'),
+                      UnicodeDecodeError('utf-8', b'synthetic\xff', 9, 10, 'invalid start byte')):
             runner = Mock()
             output = io.StringIO()
             with patch.object(Path, 'read_text', side_effect=error), contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
                 with self.assertRaisesRegex(ValueError, '^offline production preflight unavailable$') as caught:
                     validate_reports([], runner=runner)
             self.assertNotIn('/private/', str(caught.exception))
+            self.assertTrue(caught.exception.__suppress_context__)
             self.assertEqual(output.getvalue(), '')
             runner.assert_not_called()
 

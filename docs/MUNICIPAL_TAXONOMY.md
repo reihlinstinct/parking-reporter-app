@@ -9,12 +9,15 @@ The snapshot itself makes no network calls.
 
 `app/src/main/assets/taxonomy/municipal_subjects.json`:
 
-- 86 subjects (code, Hebrew name, hierarchy path), ported from the public
-  parking-report-helper `configs/subjects.json`, itself a captured
-  `GetSubjectCategories` response.
-- `captured_at: 2026-10-05`, `verified_live_at: 2026-11-08`: on 2026-11-08 the
-  captured catalog was compared against the live municipal response and found
-  identical (parking-report-helper issue #52 / PR #305 smoke check).
+- 88 subjects (code, Hebrew name, hierarchy path), refreshed from a read-only
+  Jerusalem 106 `GetSubjectCategories` capture. Its fingerprint and row count
+  independently match [city read-only run 51724175910](https://github.com/reihlinstinct/parking-reporter-app/actions/runs/51724175910).
+- `captured_at` and `verified_live_at` are both `2026-12-25`. The old app
+  snapshot predated the whitespace correction recorded in #156 for subject
+  1291. Applying that correction to the old snapshot reproduces the prior
+  probe baseline exactly. Relative to that baseline, the only changes are
+  new gardening codes 5550 (private tree damage/uprooting) and 5552 (public
+  tree damage/uprooting). No subject was removed or remapped.
 - `fingerprint_sha256` records the canonical fingerprint, and
   `fingerprint_rule` documents how it is computed.
 
@@ -35,7 +38,7 @@ diff, then update the asset and the expected fingerprint together.
 Unit tests compare the recomputed fingerprint against the embedded value with
 cross-platform golden vectors, so an accidental asset edit fails the build on
 any platform. Expected fingerprint:
-`77613b820e657c43c7df6558a5f1d24c3a4bcd1ea7d691bb4bb55db2607c66ab`.
+`23c3bd02c32a9287cff7b5a22825fdd874df6a50dd8bafdf5f2fde93b5fbc67b`.
 
 ### Intentional app/helper differences (issue #368)
 

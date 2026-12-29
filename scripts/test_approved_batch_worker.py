@@ -1,9 +1,13 @@
 """Synthetic source/workflow contracts. No network, dispatch or live worker."""
+from contextlib import redirect_stdout
 from datetime import datetime, timezone, timedelta
+import io
+import json
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import approved_batch_worker as w
+import submission_branch
 
 
 class SourceTest(unittest.TestCase):
@@ -29,6 +33,61 @@ class SourceTest(unittest.TestCase):
             w.source_guard(dict(self.env,**(changes or {})),read)
 
     def test_main_new_owner_dispatch_requires_exact_green_source_no_branch_or_pr(self):self.guard()
+
+    def test_malformed_github_reads_fail_closed_and_identify_only_read_step(self):
+        first = dict(total_count=101, check_runs=[dict(id=i) for i in range(1, 101)])
+        ref = {'object': {'sha': 'a'*40}}
+        for before, label in (
+            ([], 'BRANCH_REF'),
+            ([ref], 'CHECK_INVENTORY'),
+            ([ref, first], 'CHECK_INVENTORY_PAGE'),
+        ):
+            for response in (b'<html>body-marker</html>', b'\xffbody-marker', b'[]', b'null'):
+                with self.subTest(step=label, response=response):
+                    replies = [json.dumps(x).encode() for x in before] + [response]
+                    # A body that is not JSON at all is read once more before the guard refuses;
+                    # a well-formed body of the wrong shape is refused on the first read.
+                    invalid = response in (b'<html>body-marker</html>', b'\xffbody-marker')
+                    if invalid:
+                        replies = replies + [response] * (submission_branch.READ_ATTEMPTS - 1)
+                    opener = Mock()
+                    # A real response carries a status and a header map; without them the
+                    # read diagnostic could only ever print unknown/other.
+                    opener.open.return_value.__enter__ = Mock(side_effect=[
+                        Mock(read=Mock(return_value=raw), status=200,
+                             headers={'Content-Type': 'text/html; charset=utf-8'})
+                        for raw in replies])
+                    opener.open.return_value.__exit__ = Mock(return_value=False)
+                    sink = io.StringIO()
+                    routes, sleep = Mock(), Mock()
+                    original = w.pin_inputs
+                    with (patch.object(w, 'pin_inputs', side_effect=lambda e: original(e, self.now)),
+                          patch('urllib.request.build_opener', return_value=opener),
+                          patch.object(submission_branch, 'READ_BACKOFF_SECONDS', 0),
+                          redirect_stdout(sink), self.assertRaises(ValueError) as raised):
+                        w.admission_guard(lambda: w.source_guard(
+                            dict(self.env, GITHUB_TOKEN='credential-marker'), wait=10, sleep=sleep), routes)
+                    self.assertEqual(opener.open.call_count, len(replies))
+                    routes.assert_not_called()
+                    sleep.assert_not_called()
+                    refusal = f'APPROVED_BATCH_GUARD_SOURCE_REFUSED reason=SOURCE_{label}_INVALID_JSON_OBJECT\n'
+                    if invalid:
+                        where = (' status=200 content_type=text/html body_bytes=' + str(len(response)) + '\n')
+                        self.assertTrue(sink.getvalue().startswith(
+                            'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1 endpoint=/repos/' + w.REPOSITORY +
+                            '/'), sink.getvalue())
+                        self.assertIn('GITHUB_READ_REFUSED reason=INVALID_JSON endpoint=/repos/' +
+                                      w.REPOSITORY + '/', sink.getvalue())
+                        self.assertIn(where, sink.getvalue())
+                        self.assertNotIn('content_type=other', sink.getvalue())
+                        self.assertNotIn('status=unknown', sink.getvalue())
+                        self.assertTrue(sink.getvalue().endswith(refusal), sink.getvalue())
+                        self.assertNotIn('credential-marker', sink.getvalue())
+                    else:
+                        self.assertEqual(sink.getvalue(), refusal)
+                    self.assertEqual(w.safe_batch_failure('ADMISSION_SOURCE', raised.exception),
+                                     'APPROVED_BATCH_FAILURE phase=ADMISSION_SOURCE reason=INVALID_JSON')
+                    self.assertIsNone(raised.exception.__cause__)
 
     def test_issue_dispatch_keeps_main_source_and_writer_fence(self):
         self.guard({'BATCH_CONFIRM':'FILE_APPROVED_ISSUE_BATCH_ONCE'})
@@ -460,6 +519,57 @@ class SafeFailureTest(unittest.TestCase):
                 self.assertNotIn(canary,result)
         self.assertEqual(w.safe_batch_failure(canary,ValueError(canary)),
                          'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
+
+    def test_history_reasons_are_fixed_and_only_used_in_history_phases(self):
+        from approved_batch_history import HistoryRefusal, HistoryReason
+        marker = 'private-history-canary@example.invalid'
+        for reason in HistoryReason:
+            with self.subTest(reason=reason):
+                error = HistoryRefusal(reason, marker)
+                self.assertEqual(w.safe_batch_failure('HISTORY_RECONCILE', error),
+                                 'APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason='+reason.value)
+                self.assertEqual(w.safe_batch_failure('FETCH', error),
+                                 'APPROVED_BATCH_FAILURE phase=FETCH reason=VALIDATION')
+        invalid = HistoryRefusal(marker, marker)
+        self.assertEqual(w.safe_batch_failure('HISTORY_RECONCILE', invalid),
+                         'APPROVED_BATCH_FAILURE phase=HISTORY_RECONCILE reason=VALIDATION')
+
+    def test_bridge_phases_are_derived_only_from_typed_controller_failures(self):
+        from live_batch_hybrid import BridgeAdapter, BridgeLoginFailure, BridgePrepareFailure
+        from live_batch_input import InvalidBatch
+
+        canary = 'SYNTHETIC_BRIDGE_DETAIL_MUST_NOT_REACH_PUBLIC_OUTPUT'
+        for fault, expected_type, expected_calls, phase in (
+            ('prepare', BridgePrepareFailure, ['prepare'], 'BRIDGE_PREPARE'),
+            ('login', BridgeLoginFailure, ['prepare', 'prepare', 'login'], 'BRIDGE_LOGIN'),
+            ('create', InvalidBatch, ['prepare', 'prepare', 'login', 'create'], 'CONTROLLER'),
+        ):
+            with self.subTest(fault=fault):
+                adapter = object.__new__(BridgeAdapter)
+                calls = []
+
+                def request(operation, **payload):
+                    calls.append(operation)
+                    if operation == fault:
+                        raise InvalidBatch(canary)
+                    return {'success': True}
+
+                adapter.request = request
+                with self.assertRaises(expected_type) as caught:
+                    adapter.preflight([{'synthetic': canary}, {}])
+                    if fault == 'create':
+                        adapter.create({})
+                self.assertIs(type(caught.exception), expected_type)
+                self.assertEqual(calls, expected_calls)
+                result = w.safe_batch_failure('CONTROLLER', caught.exception)
+                self.assertEqual(result, 'APPROVED_BATCH_FAILURE phase=' + phase + ' reason=VALIDATION')
+                self.assertNotIn(canary, result)
+                if fault != 'create':
+                    self.assertNotIn(canary, str(caught.exception))
+                    self.assertEqual(w.safe_batch_failure(phase, InvalidBatch(canary)),
+                                     'APPROVED_BATCH_FAILURE phase=INPUTS reason=VALIDATION')
+                    self.assertEqual(w.safe_batch_failure('BRIDGE_SETUP', caught.exception),
+                                     'APPROVED_BATCH_FAILURE phase=BRIDGE_SETUP reason=VALIDATION')
 
     def test_fetch_structured_reason_revalidated_and_content_free(self):
         from fetch_live_batch import BatchFetchFailure

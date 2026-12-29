@@ -15,11 +15,13 @@ permissions:
 
 jobs:
   producer:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     uses: ./.github/workflows/emulator-snapshot-producer.yml
     with:
       allow-trial-ref: true
 
   run:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     needs: producer
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -124,7 +126,7 @@ jobs:
 
   report:
     needs: run
-    if: always()
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (always()) }}"
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

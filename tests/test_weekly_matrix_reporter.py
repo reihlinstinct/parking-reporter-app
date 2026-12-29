@@ -68,7 +68,8 @@ if sys.argv[1:3] == ['issue', 'list']:
         source = (ROOT / '.github/workflows/android.yml').read_text()
         job = source.split('  emulator:\n', 1)[1].split('  summary:', 1)[0]
         self.assertIn('    name: emulator\n', job)
-        self.assertIn('    if: always()\n', job)
+        self.assertIn('    if: "${{ (github.repository == \'reihlinstinct/parking-reporter-app\' && '
+                      'github.repository_id == \'1411863751\') && (always()) }}"\n', job)
         self.assertIn('    needs: [changes, emulator-matrix]\n', job)
         script = textwrap.dedent(job.split('        run: |\n', 1)[1])
         cases = [('success', 'true', 'success', True),

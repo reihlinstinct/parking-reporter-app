@@ -34,7 +34,7 @@ An Android virtual device directory (`~/.android/avd`) with the system booted, t
     emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
 ```
 
-Wiring this into `live-emulator-e2e.yml` is a separate change that needs its own review after the benchmark. Private injection must stay after the restore.
+The legacy live-emulator lane was retired 2026-12-15; any future wiring targets the current approved route and needs its own review after the benchmark. Private injection must stay after the restore.
 
 ## Benchmark
 

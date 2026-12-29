@@ -1,9 +1,9 @@
-name: Approved multi-case batch, one main-only run (default off)
+name: Approved multi-case batch, one run on main or a dated Stable filing branch (default off)
 'on':
   workflow_dispatch:
     inputs:
       confirm:
-        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals), or RELEASE_HELD_CLAIM (release one held claim; batch pins left blank)
+        description: FILE_APPROVED_BATCH_ONCE, FILE_APPROVED_REPORT_BATCH_ONCE, FILE_FENCED_DIRECT_CASE_ONCE (separately enabled, main only), FILE_APPROVED_ISSUE_BATCH_ONCE (explicit issue approvals), RELEASE_HELD_CLAIM (legacy release), or RECOVER_RECONCILED_ISSUE_ONCE (separately enabled, exact private package)
         required: true
         type: string
       private_ref:
@@ -33,15 +33,14 @@ name: Approved multi-case batch, one main-only run (default off)
 permissions:
   contents: read
   checks: read
+  actions: read
 concurrency:
   group: live-emulator-e2e
   cancel-in-progress: false
 jobs:
   batch-source:
     name: batch-source
-    if: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && github.repository_id == '1411863751' &&
-      github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1
-      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/submission/stable-main-')) }}
+    if: "${{ vars.APPROVED_BATCH_ROUTE_ENABLED == 'APPROVED_BATCH_V1' && ((github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') || (github.repository == 'civic-form-tools/parking-reporter-app' && github.repository_id == '1475764912')) && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/submission/stable-main-')) }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -59,8 +58,11 @@ jobs:
         BATCH_CONFIRM: ${{ inputs.confirm }}
         RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: python3 scripts/approved_batch_worker.py --source-only
   submit-batch:
+    if: "${{ github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751' }}"
     name: submit-batch
     needs: batch-source
     environment: submission-no-review
@@ -125,6 +127,8 @@ jobs:
         BATCH_CONFIRM: ${{ inputs.confirm }}
         RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
         APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py
     - name: Encrypt all private diagnostics even on refusal or uncertainty
       if: always()

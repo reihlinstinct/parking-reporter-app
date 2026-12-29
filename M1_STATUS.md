@@ -22,7 +22,7 @@ snapshot. Architecture and feature wording rechecked on 2026-11-16; the CI recei
   workflow exist. This is **not** automatic filing permission or production
   enrollment. Regular CI stages no live case and files nothing. A real case
   requires the documented approval, staging and duplicate/uncertain-outcome
-  safeguards. See [live E2E limits and gates](docs/LIVE_E2E.md). Separate manual
+  safeguards. The legacy live E2E lane was retired 2026-12-15. Separate manual
   encrypted-package single-case and one-run batch routes also exist, with
   distinct dispatch gates ([architecture](ARCHITECTURE.md#ci-and-external-effects));
   regular CI never dispatches them.
@@ -38,10 +38,11 @@ same exact head: [display run](https://github.com/reihlinstinct/parking-reporter
 This is evidence for that commit, not a promise that every future main commit
 passes. Counts include guarded/opt-in cases and are not a count of live filings.
 
-Per-PR emulator coverage is API30 and API36. Weekly coverage probes additional
-versions; API29 and API37 remain known-unstable probes, and API26 emulator
-coverage is not claimed. minSdk remains 26. A build supporting an API is not
-proof of field validation on every physical device.
+The Android CI matrix runs API 29, 30 and 36 when the code-change gate
+selects the emulator jobs. The weekly API 29 and 37.0 runs are known-unstable
+probes, not proven green. The API 37.0 leg is experimental and allowed to fail
+(`continue-on-error`). API 26 has no emulator coverage; minSdk remains 26.
+A build supporting an API is not proof of field validation on every physical device.
 
 Inspected synthetic screenshots and recordings cover selected Hebrew layouts,
 IME scrolling, duplicate catalog paths and registry states. They do not prove

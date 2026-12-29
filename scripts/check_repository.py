@@ -33,7 +33,12 @@ def trial_job_pinned(source: str) -> bool:
     import json
     config = json.loads((ROOT / 'scripts/supervised_trial_activation.json').read_text())
     expected = "    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm == 'GPS_ONLY_ONCE' && inputs.private_data_commit == '" + config['privateCommit'] + "' && inputs.batch_path == '" + config['batchPath'] + "' && inputs.approved_outer_sha256 == '" + config['outerSha256'] + "' }}"
-    return gates == [expected]
+    # The reviewed execution-mirror isolation adds an exact original-repository
+    # conjunction, while retaining every immutable one-time activation pin.
+    original_only = "github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751'"
+    pinned = expected.strip().removeprefix('if: ${{ ').removesuffix(' }}')
+    guarded = '    if: ' + json.dumps('${{ (' + original_only + ') && (' + pinned + ') }}')
+    return gates == [guarded]
 
 
 def check() -> list[str]:
@@ -73,12 +78,14 @@ def check() -> list[str]:
     release_workflow = ROOT / ".github" / "workflows" / "release.yml"
     if release_workflow.is_file():
         workflow_text = release_workflow.read_text(encoding="utf-8")
-        # Any explicit push of the tag by name satisfies this (origin or an
-        # authenticated URL remote); --follow-tags never does, since it skips
-        # lightweight tags.
-        explicit_tag_push = re.search(r'git push\s+\S+\s+"v\$\{NEW_VERSION\}"', workflow_text)
-        if not explicit_tag_push or "--follow-tags" in workflow_text:
-            errors.append("release.yml must push the release tag explicitly; --follow-tags skips lightweight tags")
+        if (
+            re.search(r"(?m)^\s*contents:\s*write\s*$", workflow_text)
+            or re.search(r"\b(?:git\s+(?:push|tag)|gh\s+release\s+create)\b", workflow_text)
+            or "RELEASE_PAT" in workflow_text
+            or "version.patch" not in workflow_text
+            or "source_commit=%s" not in workflow_text
+        ):
+            errors.append("release.yml must only prepare a pinned candidate; do not give it repository or release writes")
     readme = (ROOT / "README.md").read_text(encoding="utf-8") if (ROOT / "README.md").exists() else ""
     for milestone in range(7):
         if f"M{milestone}" not in readme:
@@ -91,9 +98,19 @@ def check() -> list[str]:
     wrapper = ROOT / "gradle/wrapper/gradle-wrapper.jar"
     expected_wrapper = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8"
     prepare_wrapper = (ROOT / "scripts/prepare_wrapper.sh").read_text(encoding="utf-8")
-    shell_pins = re.findall(r"printf '%s  %s\\n' ([a-f0-9]{64}) gradle/wrapper/gradle-wrapper\.jar \| sha256sum -c -", prepare_wrapper)
-    if shell_pins != [expected_wrapper]:
-        errors.append("prepare_wrapper.sh and check_repository.py wrapper SHA256 pins must match exactly")
+    # Pin the runtime assignment and make sure the wrapper digest is compared
+    # to it before the OCR preparation step, not merely mentioned in a comment.
+    shell_pins = re.findall(r"(?m)^sha=([a-f0-9]{64})$", prepare_wrapper)
+    wrapper_comparison = re.search(
+        r'(?m)^file=gradle/wrapper/gradle-wrapper\.jar$[\s\S]*?'
+        r'^actual=\$\(sha256sum < "\$file"\)\n'
+        r'^actual=\$\{actual%% \*\}\n'
+        r'^if \[ "\$actual" != "\$sha" \]; then\n[^\n]+\n'
+        r'^  rm -f "\$file"\n^  exit 1\n^fi\n\n^sh scripts/prepare_ocr_model\.sh$',
+        prepare_wrapper,
+    )
+    if shell_pins != [expected_wrapper] or not wrapper_comparison:
+        errors.append("prepare_wrapper.sh must enforce the same wrapper SHA256 pin as check_repository.py")
     if not wrapper.is_file() or hashlib.sha256(wrapper.read_bytes()).hexdigest() != expected_wrapper:
         errors.append("Gradle wrapper JAR must match the pinned upstream SHA256")
     # Launcher resources are an app identity, not the Quick Settings tile.

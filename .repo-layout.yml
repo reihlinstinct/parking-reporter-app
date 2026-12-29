@@ -98,7 +98,11 @@
         "*.json"
       ],
       "allow_paths": [
-        "tools/address-lookup/sources/cbs-jerusalem-2022.geojson.gz"
+        "tools/address-lookup/sources/cbs-jerusalem-2022.geojson.gz",
+        "tools/shortcut-intake/src/intake.mjs",
+        "tools/shortcut-intake/src/routes.mjs",
+        "tools/shortcut-intake/src/sqlite.mjs",
+        "tools/shortcut-intake/test/intake.test.mjs"
       ]
     },
     "trial": {
@@ -107,9 +111,8 @@
         "*.py",
         "*.enc"
       ],
-      "comment": "Temporary M0 engine trial assets; removed after the trial concludes.",
+      "comment": "M0 engine trial login-only assets; the retired submit/e2e lanes were removed 2026-12-15.",
       "allow_paths": [
-        "trial/live-input.sha256"
       ]
     },
     ".clusterfuzzlite": {

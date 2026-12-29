@@ -32,7 +32,7 @@ Success for POSTs is boolean `Success: true`. Success for case reads is boolean 
 
 ## Documented asynchronous case variant
 
-`queued_case` on CreateCase returns boolean success, a zero CRM GUID, a synthetic nonzero web ID and no case number. This shape is documented from real observations in [PHOTO_ATTACHMENT_663.md](PHOTO_ATTACHMENT_663.md); the fixture values here are invented. The scenario does not consume preceding Login/contact calls. In this mode, attachment checks the exact returned CRM/web pair and rejects substituting one ID for the other. State-machine tests must preserve the accepted case and use the web ID for history when a numeric number is absent. This is not a new live filing or lookup.
+`queued_case` on CreateCase returns boolean success, a zero CRM GUID, a synthetic nonzero web ID and no case number. This shape is documented from real observations in [PHOTO_ATTACHMENT_663.md](PHOTO_ATTACHMENT_663.md); the fixture values here are invented. The scenario does not consume preceding Login/contact calls. Receiving a queued case enables exact CRM/web pair checking for attachments until mock reset, even after the queued response count is exhausted. Attachment requests reject substituting one ID for the other. State-machine tests must preserve the accepted case and use the web ID for history when a numeric number is absent. This is not a new live filing or lookup.
 
 ## Failure scenarios
 
@@ -45,14 +45,14 @@ Choose `--scenario MODE`, or use the control API below.
 | `server_error` / `unauthorized` | HTTP500 / HTTP401 |
 | `slow` | Delay before answering, configurable from0 to60seconds |
 | `drop` | Close after reading the request, before answering |
-| `redirect` | HTTP302 to loopback port1; clients must refuse |
-| `bad_json` | Non-JSON bytes with HTTP200 |
+| `redirect` | HTTP 302 to a counted route on the same loopback server; clients must refuse |
+| `bad_json` | Non-JSON bytes with HTTP 200 |
 | `non_object` | JSON null |
 | `bad_success` | String `"true"`, never boolean success |
 | `failure` | Boolean false |
 | `missing_success` | No required success flag |
 | `missing_token` | Boolean success without a session token, for Login tests |
-| `oversized` | Otherwise-successful JSON padded beyond16MiB |
+| `oversized` | Otherwise-successful JSON padded beyond 16 MiB |
 | `bad_cases_list` | `is_success: true` with a non-list `incidents` |
 | `bad_case_item` | `is_success: true` with a null record |
 | `duplicate` | Assumed behavior: identical CreateCase body is refused after the first |
@@ -74,7 +74,7 @@ Counters plus `count: 1` prove no transparent retry: an unintended second attemp
 
 Android:
 
-- `SharedMunicipalHttpContractTest` starts a Python child process, then uses the real `OkHttpMunicipalClient` through its existing test-only factory. It covers Login/contact/CreateCase/photo/catalog success, invalid flags and shapes, malformed and oversized bodies,401/429/500, redirects, dropped fresh/pooled connections, request counts and no automatic retry.
+- `SharedMunicipalHttpContractTest` starts a Python child process, then uses the real `OkHttpMunicipalClient` through its existing test-only factory. It covers Login/contact/CreateCase/photo/catalog success, invalid flags and shapes, malformed and oversized bodies, 401/429/500, redirects, dropped fresh/pooled connections, request counts and no automatic retry.
 - `SharedMunicipalSubmissionContractTest` uses the real transport and state machine. It proves completed work sends no second request, uncertain creation remains held, and uncertain attachment retains its case and refuses a blind rerun. An explicit synthetic photo retry cannot create another case.
 - Gradle passes the committed server path to tests and includes it in test-task inputs. The ordinary `android.yml` `testDebugUnitTest` run executes both classes. The standalone bridge also executes the transport class from the exact same source without requiring an Android SDK. Both use free Ubuntu runners and their normal CI gates.
 
