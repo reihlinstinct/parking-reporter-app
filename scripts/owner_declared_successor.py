@@ -190,14 +190,28 @@ class Successor:
 def read_fenced_snapshot(env, *, heads, trees):
     """Adapt the existing complete two-tree reader, checking ref drift around it.
 
+    The injected `heads` callback returns the two (ref, oid) pairs it read, and the pair is
+    asserted against ARCHIVE_REF and LEDGER_REF here: an adapter wired to the wrong refs is
+    refused instead of reading a fenced snapshot that archive_cas_payload does not write.
     This is an observation guard, not a cross-ref transaction or an ABA fence.
     """
-    before = tuple(heads(env))
-    require(len(before) == 2 and all(is_hex(oid, 40) for oid in before), 'private ref read refused')
+    def read_heads():
+        rows = heads(env)
+        require(isinstance(rows, (list, tuple)) and len(rows) == 2, 'private ref read refused')
+        pairs = []
+        for row in rows:
+            require(isinstance(row, (list, tuple)) and len(row) == 2, 'private ref read refused')
+            ref, oid = row
+            require(is_hex(oid, 40), 'private ref read refused')
+            pairs.append((ref, oid))
+        require(tuple(ref for ref, _ in pairs) == (ARCHIVE_REF, LEDGER_REF), 'private ref pair refused')
+        return tuple(oid for _, oid in pairs)
+
+    before = read_heads()
     result = trees(env)
     require(isinstance(result, list) and len(result) == 2 and all(type(x) is dict for x in result),
             'complete private trees unavailable')
-    require(tuple(heads(env)) == before, 'private refs moved during tree read')
+    require(read_heads() == before, 'private refs moved during tree read')
     snapshot = Snapshot(*before, *(tuple(sorted(rows.items())) for rows in result))
     snapshot.archive()
     return snapshot

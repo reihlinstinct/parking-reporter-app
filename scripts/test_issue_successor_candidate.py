@@ -3,8 +3,9 @@ import json
 import threading
 import unittest
 
-from owner_declared_successor import (ARCHIVE_REF, OWNER_BASIS, RECORD_PREFIX, REPO, ExactIntent,
-                                      Held, Snapshot, Successor, archive_cas_payload, blob_oid, read_fenced_snapshot)
+from owner_declared_successor import (ARCHIVE_REF, LEDGER_REF, OWNER_BASIS, RECORD_PREFIX, REPO,
+                                      ExactIntent, Held, Snapshot, Successor, archive_cas_payload,
+                                      blob_oid, read_fenced_snapshot)
 
 
 class Transport:
@@ -136,16 +137,25 @@ class SuccessorTest(unittest.TestCase):
 
 
     def test_snapshot_adapter_requires_both_reads_match_and_ledger_is_complete(self):
-        stable = ['1'*40,'2'*40]
+        stable = [(ARCHIVE_REF,'1'*40), (LEDGER_REF,'2'*40)]
         maps = [self.backend.entries, {'ledger.json':'3'*40}]
         snap = read_fenced_snapshot({}, heads=lambda env: stable, trees=lambda env: maps)
         self.assertEqual(snap.archive(), self.backend.entries)
-        moved = iter((stable, ['1'*40,'3'*40]))
+        moved = iter((stable, [(ARCHIVE_REF,'1'*40), (LEDGER_REF,'3'*40)]))
         with self.assertRaisesRegex(Held, 'moved'):
             read_fenced_snapshot({}, heads=lambda env: next(moved), trees=lambda env: maps)
         with self.assertRaisesRegex(Held, 'ledger'):
             read_fenced_snapshot({}, heads=lambda env: stable,
                                  trees=lambda env: [self.backend.entries, {'unrelated':'3'*40}])
+
+    def test_snapshot_adapter_refuses_a_pair_of_the_wrong_refs(self):
+        maps = [self.backend.entries, {'ledger.json':'3'*40}]
+        for pair in ([(LEDGER_REF,'1'*40), (ARCHIVE_REF,'2'*40)],
+                     [(ARCHIVE_REF,'1'*40), ('refs/heads/other','2'*40)],
+                     [(ARCHIVE_REF,'1'*40), (LEDGER_REF,'2'*40), (ARCHIVE_REF,'3'*40)],
+                     [(ARCHIVE_REF,'1'*40), (LEDGER_REF,'not-a-sha')]):
+            with self.subTest(pair=pair), self.assertRaises(Held):
+                read_fenced_snapshot({}, heads=lambda env, p=pair: p, trees=lambda env: maps)
 
 
 if __name__=='__main__': unittest.main()
