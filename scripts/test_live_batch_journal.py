@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import os
 import tempfile
 import unittest
@@ -204,6 +205,63 @@ run_mock_batch(j, m, Adapter())
                 second.reserve(m)
         finally:
             second.close()
+
+
+
+
+class SharedReservationAdmissionTest(unittest.TestCase):
+    """Direct transactional regression for exact-source admission at reserve."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
+        self.journal = BatchJournal(Path(self.temp.name)/'journal.db'); self.addCleanup(lambda: self.journal.close())
+        self.photo = 'a'*64
+        self.original = 'b'*64
+
+    def manifest(self, text, report_id, batch):
+        return dict(schemaVersion=2, batchId=batch, reports=[dict(
+            reportId=report_id, text=text, textSha256=hashlib.sha256(text.encode()).hexdigest(),
+            plate='', address='synthetic street 1', latitude=31.0, longitude=35.0,
+            capturedAt=None, subjectCode='1280', photos=[dict(path='photos/a.jpg', sha256=self.photo)])])
+
+    def complete_first(self):
+        self.journal.reserve(self.manifest('synthetic first', 'r1', 'b1'),
+                             origins={self.photo: self.original})
+        self.journal.begin_create('r1')
+        self.journal.record_case('r1', {'WebCaseIdInCRM':'synthetic-case'})
+        self.journal.begin_attachment('r1', self.photo)
+        self.journal.record_attachment('r1', self.photo)
+
+    def test_fresh_then_admitted_reuse_then_pending_refusal_in_one_journal(self):
+        self.complete_first()
+        # Consistent reuse admission at the shared reservation: distinct report,
+        # same original, admitted explicitly.
+        derivative = 'c'*64
+        admitted = self.manifest('synthetic second', 'r2', 'b2')
+        admitted['reports'][0]['photos'] = [dict(path='photos/b.jpg', sha256=derivative)]
+        self.journal.reserve(admitted, reuse_origins={derivative: self.original},
+                             origins={derivative: self.original},
+                             logical_issue_keys={'r2': 'd'*64})
+        # A second admission for the same original is refused while r2's
+        # attachment is still pending, inside the same reserve transaction.
+        derivative_c = 'e'*64
+        third = self.manifest('synthetic third', 'r3', 'b3')
+        third['reports'][0]['photos'] = [dict(path='photos/c.jpg', sha256=derivative_c)]
+        with self.assertRaisesRegex(InvalidBatch, 'unreconciled pending'):
+            self.journal.reserve(third, reuse_origins={derivative_c: self.original},
+                                 origins={derivative_c: self.original},
+                                 logical_issue_keys={'r3': 'f'*64})
+        # Refusal was atomic: no partial reservation remains.
+        self.assertIsNone(self.journal.db.execute("SELECT 1 FROM reports WHERE id='r3'").fetchone())
+        self.assertIsNone(self.journal.db.execute("SELECT 1 FROM reuse_admissions WHERE digest=?", (derivative_c,)).fetchone())
+        self.assertEqual('pending', self.journal.photo_origin_history(self.original))
+
+    def test_admission_refused_without_origin_provenance(self):
+        stranger = '9'*64
+        m = self.manifest('synthetic only', 'r1', 'b1')
+        m['reports'][0]['photos'] = [dict(path='photos/a.jpg', sha256=stranger)]
+        with self.assertRaisesRegex(InvalidBatch, 'provenance'):
+            self.journal.reserve(m, reuse_origins={stranger: '8'*64},
+                                 origins={stranger: '8'*64}, logical_issue_keys={'r1': 'd'*64})
 
 
 if __name__ == '__main__':
