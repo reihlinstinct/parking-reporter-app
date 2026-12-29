@@ -228,7 +228,7 @@ handshake failure in `URLError`, so the certificate error is recognised from the
 prints `GITHUB_READ_RECOVERED reason=<same token> attempt=<n> recovered_status=<status> ...`:
 `attempt=` names the last attempt that failed and the trailing `status=`, `content_type=` and
 `body_bytes=` describe that failed attempt, while `recovered_status=` is the status of the read that
-succeeded. Each earlier failure keeps its own `GITHUB_READ_RETRY` line above it. A 4xx, a redirect and an
+succeeded, in the same fixed vocabulary (`unknown` when the response carries no usable status). Each earlier failure keeps its own `GITHUB_READ_RETRY` line above it. A 4xx, a redirect and an
 oversize body are answers: each is refused on the first read with no retry.
 
 The only state that is re-read is "no check failed, required checks present, some still queued or

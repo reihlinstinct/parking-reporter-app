@@ -418,6 +418,33 @@ class ReadRetryTest(unittest.TestCase):
             'GITHUB_READ_RETRY reason=HTTP_503 attempt=2' + where +
             'GITHUB_READ_RECOVERED reason=HTTP_503 attempt=2 recovered_status=200' + where)
 
+    def test_a_recovered_read_sanitizes_a_non_integer_success_status(self):
+        # Issue #1193: the recovered line used str(status) raw, so a success response without a
+        # usable status printed recovered_status=None next to a sanitized status=.
+        import urllib.error
+
+        class NoStatus:
+            headers = {'Content-Type': 'application/json'}
+            def read(self, size): return b'{"total_count":0,"check_runs":[]}'
+            def __enter__(self): return self
+            def __exit__(self, *exc): return False
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls == 1:
+                    raise urllib.error.HTTPError(request.full_url, 503, 'synthetic', None, None)
+                return NoStatus()
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertIn('GITHUB_READ_RECOVERED reason=HTTP_503 attempt=1 recovered_status=unknown ',
+                      sink.getvalue())
+        self.assertNotIn('recovered_status=None', sink.getvalue())
+
     def test_a_5xx_that_never_recovers_stops_after_the_last_attempt(self):
         import urllib.error
 
