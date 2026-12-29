@@ -63,13 +63,13 @@ class EntryTests(unittest.TestCase):
  def test_scoped_ack_survives_only_the_exact_carrier_commit(self):
   self.exercise('mixed-transport-exact')
  def test_scoped_worker_rejects_detached_carrier_before_any_case_effect(self):
-  # A readable detached carrier is not a substitute for the approved child of the archive head,
-  # so the package is refused before it is staged (#1111).
+  # A readable detached carrier is not a substitute for the approved child of the archive head:
+  # verified_ack_source refuses it with 'additional archive changes after transport' (#1111).
   self.exercise('transport-detached')
  def test_scoped_worker_rejects_ledger_move_before_any_case_effect(self):
   # The worker refuses because the rescan digest no longer matches the approved acknowledgment
-  # once the ledger head moved; it does not reach the lineage helper's named ledger-revision
-  # branch. The refusal lines and the unreached staging call below pin that (#1111).
+  # once the ledger head moved, so the transport proof is never entered at all; the named
+  # ledger-revision branch cannot fire on this path (#1111).
   self.exercise('transport-ledger-moved')
  def exercise(self,mode):
   old_umask=os.umask(0o077)
@@ -240,6 +240,16 @@ class EntryTests(unittest.TestCase):
    def path(value):return work if value=='/tmp/approved-case-batch' else real_path(value)
    staged=[]
    def stage(destination,*args,**kwargs):staged.append(Path(destination));destination.write_bytes(transport_bytes)
+   # Record whether the transport proof was entered and, if it refused, its constant message.
+   # The staging call is made once on every run that reaches the fetch, so it cannot prove
+   # which check refused; this spy is what ties the refusal to its cause (#1111 review).
+   ack_proof=[]
+   real_ack_source=worker.verified_ack_source
+   def ack_source(*args,**kwargs):
+    ack_proof.append('entered')
+    try:return real_ack_source(*args,**kwargs)
+    except Exception as error:
+     ack_proof.append(str(error));raise
    real_run=subprocess.run
    def command(args,**kwargs):
     if args[0]=='git':
@@ -278,7 +288,7 @@ class EntryTests(unittest.TestCase):
    heads = [[archive_live.commit,ledger_live.commit]] * 2
    if mode=='history-moved':heads[1]=['f'*40,snap.commit]
    output=io.StringIO()
-   with patch.object(worker,'github_read',return_value=prior_run),patch('held_issue_recovery.IssueClaim',side_effect=claim),patch.object(worker,'history_snapshot',side_effect=history),patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=heads[0]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
+   with patch.object(worker,'github_read',return_value=prior_run),patch('held_issue_recovery.IssueClaim',side_effect=claim),patch.object(worker,'history_snapshot',side_effect=history),patch.dict(os.environ,env,clear=True),patch.object(worker.sys,'argv',['worker']),patch.object(worker,'Path',side_effect=path),patch.object(worker,'source_guard'),patch.object(worker,'take_bridge_identity',return_value={}),patch('fetch_live_batch.stage',side_effect=stage),patch.object(worker,'verified_ack_source',side_effect=ack_source),patch.object(worker.subprocess,'run',side_effect=command),patch.object(worker,'private_heads',side_effect=heads if mode=='history-moved' else None,return_value=heads[0]),patch.object(worker.urllib.request,'build_opener',return_value=HistoryOpen()),patch.object(worker,'private_trees',return_value=trees),patch('trial.l2tp.verify_municipal_routes',side_effect=verify_routes),patch('live_batch_hybrid.BridgeAdapter',Api),patch('ci_issue_batch.IssueClaim',side_effect=claim),patch('pathlib.Path.read_text',return_value='synthetic-classpath'),redirect_stdout(output):
     self.assertEqual(1 if blocked_streetlight or mode.startswith('transport-') or mode in {'history-moved','multi-fail','mixed-noack','mixed-cas-conflict','mixed-create-failure','mixed-presend-guard','mixed-ack-invalid','mixed-ack-persist','recover-bad-ack'} else 0,worker.main())
    invocation='CREATE_BRIDGE_INVOKED'
    verified='CREATE_ACK_VERIFIED'
@@ -310,9 +320,8 @@ class EntryTests(unittest.TestCase):
     self.assertEqual([],result['reports']);self.assertEqual(['close'],events);self.assertEqual({},written)
     self.assertEqual([],durable);self.assertEqual([],writes)
     self.assertNotIn('APPROVED_ISSUE_EFFECT',log)
-    # Pin the refusal to its cause instead of accepting any failure at this point (#1111):
-    # these three modes refuse at execute, before the package is ever staged, and the worker
-    # prints no exception text, so the stage line plus an unreached staging call is the proof.
+    # Pin the refusal to its stage as well (#1111): the worker prints no exception text, so the
+    # fixed failure, stage and stop lines are asserted exactly and the cause is asserted below.
     # The extra-archive-change mode is refused by the archive comparison (ValueError); the
     # carrier, ledger and legacy-acknowledgment modes by the batch validation (InvalidBatch).
     error='ValueError' if mode=='transport-extra-change' else 'InvalidBatch'
@@ -322,10 +331,18 @@ class EntryTests(unittest.TestCase):
                      [line for line in log.splitlines() if line.startswith(('APPROVED_BATCH_FAILURE',
                                                                            'APPROVED_BATCH_STAGE',
                                                                            'APPROVED_BATCH_STOPPED'))])
-    # The package is staged exactly once before the refusal, and nothing runs after it: an
-    # unrelated failure earlier in validation would leave this list empty, so the count is what
-    # ties the refusal to the transport cause rather than to any validation error (#1111).
-    self.assertEqual(1,len(staged),'the transport package is staged once, then refused')
+    # The staging call happens on every run that reaches the fetch, so it is a sanity check, not
+    # proof. The proof is where the transport check refused, or that it was never entered (#1111).
+    self.assertEqual(1,len(staged))
+    # A mode that enters the proof and raises there is refused by that exact transport check. A
+    # mode that enters it and does not raise passes the proof and is refused later, on the rescan
+    # digest mismatch against the approved acknowledgment, which is the distinction #1111 wants.
+    cause={'transport-detached':['entered','additional archive changes after transport'],
+           'transport-wrong-digest':['entered','pinned ciphertext changed'],
+           'transport-extra-change':['entered','archive changed beyond the pinned upload'],
+           'transport-ledger-moved':['entered'],
+           'transport-old-ack':['entered']}[mode]
+    self.assertEqual(cause,ack_proof,'the refusal must come from the transport cause named here')
     return
    if mode.startswith('recover'):
     journal=json.loads(decrypt_claim(written[target],pw))['record']

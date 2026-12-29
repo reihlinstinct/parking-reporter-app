@@ -158,11 +158,15 @@ still match. A readable detached carrier is
 not a substitute on this worker. The synthetic worker tests cover the exact
 carrier-only transition, refusal of a detached carrier or a moved ledger before
 preflight and reservations, and refusal of a legacy acknowledgment with no
-preselected path. Those refusals are pinned to their stage (`stage=execute`,
-`reason=VALIDATION`, `STOPPED_RECONCILE_NO_REPLAY`) with the package staged
-exactly once, so an unrelated earlier validation error cannot stand in for them;
-the worker prints no exception text, so the stage and the staging count are the
-evidence rather than a message. See #1109 for the regression and #1068/#1069 for the staged
+preselected path. Those refusals are pinned to their cause, not just their stage: the tests
+assert the exact failure, stage and stop lines (`stage=execute`,
+`reason=VALIDATION`, `STOPPED_RECONCILE_NO_REPLAY`) and then record where the
+transport proof was entered and what it raised. A detached carrier raises
+`additional archive changes after transport`, a wrong digest `pinned ciphertext
+changed`, and an extra archive change `archive changed beyond the pinned upload`;
+a moved ledger or a legacy acknowledgment passes the proof and is refused later,
+on the rescan digest mismatch against the approved acknowledgment. The staging
+call happens on every run that reaches the fetch, so it is only a sanity check. See #1109 for the regression and #1068/#1069 for the staged
 transport contract.
 
 Neither procedure changes the exclusive-writer, same-issue or no-replay checks.
