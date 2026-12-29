@@ -18,7 +18,7 @@ RECORD_KEYS = {'schemaVersion', 'manifest', 'runId', 'state', 'noReplay', 'photo
 
 def validate_recovery(value):
     need(isinstance(value, dict) and set(value) == {'heldBlob', 'heldRunId', 'nonIntake', 'evidenceSha256'} and
-         value['nonIntake'] == 'OWNER_ATTESTS_106_CONFIRMED_NON_INTAKE' and
+         value['nonIntake'] == 'OWNER_ATTESTS_CONFIRMED_NON_INTAKE' and
          isinstance(value['heldBlob'], str) and re.fullmatch('[0-9a-f]{40}', value['heldBlob']) and
          isinstance(value['heldRunId'], str) and re.fullmatch('[1-9][0-9]{0,29}', value['heldRunId']) and
          isinstance(value['evidenceSha256'], str) and re.fullmatch('[0-9a-f]{64}', value['evidenceSha256']),

@@ -56,7 +56,7 @@ class RecoveryTests(unittest.TestCase):
         self.archive = {}
         self.ledger = {'ledger.json': b'{"version":1,"reports":{},"photos":{}}'}
         self.oids = {hashlib.sha256(d).hexdigest(): blob(d) for p, d in self.files.items() if p != 'trial.json'}
-        self.recovery = dict(heldRunId='501', nonIntake='OWNER_ATTESTS_106_CONFIRMED_NON_INTAKE',
+        self.recovery = dict(heldRunId='501', nonIntake='OWNER_ATTESTS_CONFIRMED_NON_INTAKE',
                              evidenceSha256='a'*64)
         self.set_old()
         self.api = Ports()
@@ -134,6 +134,17 @@ class RecoveryTests(unittest.TestCase):
         other = bind(self.manifest, key_id=self.key_id, seed=self.seed,
                      kind='nonvehicle', stable_issue_id='other-issue')
         prior = dict(self.initial, issue=dict(other, stableIssueId='other-issue', keyId=self.key_id))
+        self.archive['api-issues/'+other['issueIdentity']+'.aesgcm'] = encrypt_record(prior, self.password)
+        with self.assertRaises(ValueError): self.run_recovery()
+        self.assertEqual([],self.puts)
+
+    def test_an_unclaimed_record_for_the_same_original_refuses(self):
+        # allow_unclaimed=True skips only the authenticated held record, never the whole history:
+        # a second unclaimed archive record for the same original must still stop the recovery.
+        other = bind(self.manifest, key_id=self.key_id, seed=self.seed,
+                     kind='nonvehicle', stable_issue_id='other-issue')
+        prior = dict(self.initial, issue=dict(other, stableIssueId='other-issue', keyId=self.key_id))
+        prior['record'] = dict(prior['record'], state='started')
         self.archive['api-issues/'+other['issueIdentity']+'.aesgcm'] = encrypt_record(prior, self.password)
         with self.assertRaises(ValueError): self.run_recovery()
         self.assertEqual([],self.puts)
