@@ -30,7 +30,7 @@ class ReservationTests(unittest.TestCase):
   self.admission=dict(issueIdentity=self.identity,kind='nonvehicle',manifestSha256=hashlib.sha256(canonical(self.p.manifest).encode()).hexdigest())
  def run_case(self):return execute(self.p.manifest,self.identity,self.admission,self.p.factory,self.p,self.p.guard,'synthetic-run',lambda *args:dict(self.evidence))
  def ack(self):self.admission['acknowledgment']=warning(self.p.manifest['originals'][0]['sha256'],self.identity,self.admission['manifestSha256'],self.evidence['snapshot'])
- def test_warning_without_reservation_or_municipal_calls(self):
+ def test_warning_reserves_and_records_on_claim(self):
   # Issue #1156: non-vehicle reuse now reserves with the warning recorded instead of stopping.
   r=self.run_case();self.assertEqual(r['state'],'complete');self.assertTrue(self.p.slots);self.assertTrue(self.p.events)
  def test_bound_acknowledgment_allows_one_issue(self):

@@ -29,10 +29,14 @@ failure merely because the photo was used before.
 ## Warning and conscious reuse
 
 A reused original is not itself a duplicate nonvehicle complaint. Admission produces a
-structured Warning showing that evidence already belongs to prior issues. The approved package
-must contain a specific acknowledgment bound to the reused original, new stable issue identity,
-new manifest digest and current historical evidence snapshot. A plain string claiming approval
-is not proof of owner permission; the operator must ground permission in the owner's request.
+structured Warning showing that evidence already belongs to prior issues. In this Python lane
+the acknowledgment is optional: without one the request warns, reserves and files, and the
+warning is recorded on the claim journal (it is not written into the receipt). An
+acknowledgment, when supplied, must be bound to the reused original, new stable issue identity,
+new manifest digest and current historical evidence snapshot; a mismatched one is refused, and
+one without verified transport lineage is refused before preflight. A plain string claiming
+approval is not proof of owner permission; the operator must ground permission in the owner's
+request.
 
 For this API-operated workflow, the owner has explicitly requested the separate infrastructure
 complaint and has now specified conscious reuse with Warning. That permits preparing the
@@ -77,7 +81,8 @@ is invented opportunistically on a submission path and no existing index is sile
 - Same original plus same real plate refuses twice; formatting normalization preserves identity.
 - Same original with two verified distinct plates creates independent cases without raw-image hold.
 - Same original supports two different nonvehicle issues, including two of the same category;
-  Warning acknowledgment is required and scoped to exact issue/manifest/evidence snapshot.
+  the Warning is produced for the reuse, an acknowledgment is optional in this lane, and a
+  supplied one is scoped to the exact issue/manifest/evidence snapshot.
 - Parking then bollards, then broken sign using the same untouched photo preserves all receipts.
 - Synthetic issue identity never populates municipal plate fields. No vehicle report can select
   nonvehicle admission to evade a same-plate hold. Category changes cannot silently relabel a car.

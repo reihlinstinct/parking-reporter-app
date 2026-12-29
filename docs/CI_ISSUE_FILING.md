@@ -28,8 +28,12 @@ Issue packages may contain multiple exact original/approved-photo pairs for a no
 request. Vehicle bindings remain single-original. Each pair is classified independently
 against the same two immutable complete history snapshots. A fresh pair is admitted only
 when no relevant alias exists; unknown or mismatched historical aliases refuse. Reuse of
-any member requires the exact warning bound to the entire ordered manifest and combined
-history digest. The primary original is only the warning locator, never the whole evidence.
+any member produces the warning bound to the entire ordered manifest and combined history
+digest. In this Python lane an acknowledgment is optional: with none, the reuse is admitted
+as a warning, reserves its journal, files, and records that warning on the claim record; a
+matching acknowledgment yields the acknowledged-warning decision, and a mismatched one is
+refused. An acknowledgment without verified transport lineage is refused before preflight.
+The primary original is only the warning locator, never the whole evidence.
 
 Multi-original nonvehicle identity uses a separate HMAC domain and the explicit stable issue
 ID. Reordering or extending evidence changes the manifest binding, not that logical issue
@@ -74,8 +78,10 @@ legacy distinct-vehicle sharedOriginals exception or change schema 1/2 rules.
 
 Both new and previously authenticated originals can enter this controller.
 Unknown legacy aliases still refuse. A nonvehicle member sharing the original
-with another member needs the exact bound REUSED_PHOTO acknowledgment even if
-no earlier historical claim exists. An acknowledgment in a package is not owner
+with another member takes the same Warning path as any other reuse, even if no
+earlier historical claim exists: without an acknowledgment it warns, reserves
+and files with the warning recorded on its claim record, and a supplied
+acknowledgment must match exactly. An acknowledgment in a package is not owner
 authority, which the caller must separately establish. Vehicle members never take
 the Warning path: reused vehicle evidence with its own verified real plate is
 admitted without a REUSED_PHOTO choice, and an acknowledgment attached to a
@@ -136,7 +142,8 @@ Before dispatch, check the evidence against the current claims archive; do
 not rely on memory or a prior run's result. Where reuse is detected, follow
 the existing bound warning and acknowledgment contract in
 [REPORT_IDENTITY_WARNING.md](REPORT_IDENTITY_WARNING.md). If history is
-uncertain or a required acknowledgment is unavailable, stop for reconciliation.
+uncertain, stop for reconciliation; a reuse the contract permits as a warning
+files with that warning recorded, and a mismatched acknowledgment stops.
 
 ### Staging a reused-photo package on a pinned source
 
