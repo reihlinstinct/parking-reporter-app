@@ -140,12 +140,70 @@ class ReadOnly(unittest.TestCase):
         ok=dict(self.env,READ_FROM_DAY='2026-09-22',READ_CASE_NUMBERS=','.join('2610-000000%d'%i for i in range(1,6))+'')
         self.assertEqual(self.read(ok,self.fake([]))['from'],'2026-09-22')
         self.assertEqual(self.read(dict(ok,READ_FROM_DAY='2026-11-23',READ_CASE_NUMBERS='2610-0000001/1'),self.fake([]))['from'],'2026-11-23')
+    def test_case_lookup_on_an_empty_list_matches_nothing_and_reports_no_fields(self):
+        # Issue #953: an empty incidents list in lookup mode must produce zero matches and an
+        # empty field_names sample, not an error and not a claim about the schema.
+        got = self.read(self.lookup_env(), self.fake([]))
+        self.assertEqual([], got['day_records'])
+        self.assertEqual([], got['field_names'])
+        self.assertEqual([], got['matched_numbers'])
+        self.assertEqual(['2610-0000001'], got['unmatched_numbers'])
+        self.assertEqual(0, got['total_records'])
+        self.assertFalse(got['schema_recognized'])
+        self.assertFalse(got['list_readable_for_lookup'])
+
+    def test_case_lookup_treats_disagreeing_allowlisted_fields_as_ambiguous(self):
+        # Issue #953: two allowlisted fields holding different numbers is ambiguity, never a match
+        # and never a clean readability signal.
+        record = dict(case_number='2610-0000001', CaseNumberInCRM='2610-0000002')
+        got = self.read(self.lookup_env(), self.fake([record]))
+        self.assertEqual([], got['day_records'])
+        self.assertEqual([], got['matched_numbers'])
+        self.assertEqual(1, got['ambiguous_records'])
+        self.assertFalse(got['list_readable_for_lookup'])
+        self.assertTrue(got['schema_recognized'])
+        self.assertEqual(['CaseNumberInCRM', 'case_number'], sorted(got['field_names']))
+
+    def test_case_lookup_scope_strips_whitespace_and_refuses_non_ascii_digits(self):
+        # Issue #953: the scope parser strips surrounding whitespace but only accepts ASCII digits,
+        # and a refused scope never reaches the network.
+        got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=' 2610-0000001 , 2610-0000002 '),
+                        self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+        self.assertEqual(['2610-0000001', '2610-0000002'], got['case_numbers'])
+        self.assertEqual(1, len(got['day_records']))
+        # Trailing ASCII whitespace and a trailing no-break space are both stripped, so the number
+        # is still accepted; non-ASCII digits are not ASCII and are refused before any network.
+        for numbers in ('2610-0000001\u00a0', ' 2610-0000001\t'):
+            with self.subTest(numbers=numbers):
+                got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers),
+                                self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+                self.assertEqual(['2610-0000001'], got['case_numbers'])
+                self.assertEqual(1, len(got['day_records']))
+        for numbers in ('\u0662\u0666\u0661\u0660-\u0660\u0660\u0660\u0660\u0660\u0660\u0661',):
+            with self.subTest(numbers=numbers):
+                transport = Fake([])
+                with self.assertRaises(r.ReadFailure) as caught:
+                    self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers), transport)
+                self.assertEqual(('CASE_SCOPE', []), (caught.exception.code, transport.calls))
+
     def test_case_lookup_workflow_passes_only_the_two_inputs_and_no_new_secret_or_write_path(self):
-        text=(Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text()
-        self.assertIn('READ_CASE_NUMBERS: ${{ inputs.case_numbers }}',text);self.assertIn('READ_FROM_DAY: ${{ inputs.from_day }}',text)
-        self.assertEqual(text.count('secrets.J106_APP_PASSWORD'),1);self.assertNotIn('contents: write',text)
-        self.assertIn("github.ref == 'refs/heads/submission/readonly-own-cases'",text)
-        self.assertIn('inputs.confirm == \'READ_OWN_CURRENT_DAY_CASES_ONCE\'',text)
+        # Issue #953: parse the workflow instead of matching substrings of its text, so a comment or
+        # a reformat cannot satisfy the assertions and a real value change cannot hide.
+        import yaml
+        workflow=yaml.safe_load((Path(__file__).resolve().parents[1]/'.github/workflows/case-readonly.yml').read_text())
+        self.assertEqual({'workflow_dispatch'},set(workflow[True]))
+        self.assertEqual({'contents':'read'},workflow['permissions'])
+        jobs=workflow['jobs'];self.assertEqual(['category-read'],list(jobs))
+        steps=jobs['category-read']['steps']
+        env={key:value for step in steps for key,value in (step.get('env') or {}).items()}
+        self.assertEqual('${{ inputs.case_numbers }}',env['READ_CASE_NUMBERS'])
+        self.assertEqual('${{ inputs.from_day }}',env['READ_FROM_DAY'])
+        text=json.dumps(workflow)
+        self.assertEqual(1,text.count('secrets.J106_APP_PASSWORD'))
+        self.assertNotIn('write',json.dumps(workflow['permissions']))
+        guard=json.dumps(workflow['jobs']['category-read'].get('if',''))
+        self.assertIn('refs/heads/submission/readonly-own-cases',guard)
+        self.assertIn('READ_OWN_CURRENT_DAY_CASES_ONCE',guard)
     def test_missing_wrong_future_past_and_overlong_scope_refuse_before_login(self):
         bad=[{},dict(READ_DAY='2026-11-24'),dict(READ_DAY='2026-11-22'),
              dict(READ_DAY='2026-11-23junk'),dict(READ_EXPIRES_AT='2026-11-23T12:00:00'),
