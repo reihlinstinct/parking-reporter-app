@@ -173,8 +173,11 @@ def _github_read(repository, path, env):
                   read_diagnostic(repository, path, status, content_type, len(raw)))
             raise
         if recovered is not None:
+            # The reason, attempt and trailing fields describe the attempt that failed; the read
+            # that succeeded is named by its own status, so the line cannot be misread as a 5xx
+            # answer or as a single failed attempt.
             print('GITHUB_READ_RECOVERED reason=' + recovered[0] + ' attempt=' + str(recovered[1]) +
-                  ' ' + recovered[2])
+                  ' recovered_status=' + str(status) + ' ' + recovered[2])
         return payload
 
 
