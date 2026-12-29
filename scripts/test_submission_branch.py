@@ -321,7 +321,7 @@ class ReadRetryTest(unittest.TestCase):
                  ' status=200 content_type=text/html body_bytes=' + str(len(body)) + '\n')
         self.assertEqual(sink.getvalue(),
                          'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1' + where +
-                         'GITHUB_READ_RECOVERED reason=INVALID_JSON attempt=1' + where)
+                         'GITHUB_READ_RECOVERED reason=INVALID_JSON attempt=1 recovered_status=200' + where)
         self.assertNotIn('credential-marker', sink.getvalue())
 
     def test_a_clean_read_prints_no_recovered_line(self):
@@ -389,8 +389,34 @@ class ReadRetryTest(unittest.TestCase):
         self.assertEqual(sink.getvalue(),
             'GITHUB_READ_RETRY reason=HTTP_503 attempt=1 endpoint=/repos/' + s.REPOSITORY + self.path +
             ' status=503 content_type=other body_bytes=unknown\n' +
-            'GITHUB_READ_RECOVERED reason=HTTP_503 attempt=1 endpoint=/repos/' + s.REPOSITORY + self.path +
-            ' status=503 content_type=other body_bytes=unknown\n')
+            'GITHUB_READ_RECOVERED reason=HTTP_503 attempt=1 recovered_status=200 endpoint=/repos/' +
+            s.REPOSITORY + self.path + ' status=503 content_type=other body_bytes=unknown\n')
+
+    def test_a_recovered_read_names_the_last_failed_attempt_and_the_successful_status(self):
+        # Issue #1184: two failures then a success must not read as one failed attempt, and the
+        # trailing status= is the failed attempt's, so the successful read names its own status.
+        import urllib.error
+
+        class Opener:
+            def __init__(self): self.calls = 0
+            def open(self, request, timeout=None):
+                self.calls += 1
+                if self.calls < 3:
+                    raise urllib.error.HTTPError(request.full_url, 503, 'synthetic', None, None)
+                return ReadRetryTest.Response(b'{"total_count":0,"check_runs":[]}')
+
+        opener, sink = Opener(), io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep') as sleep, redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 3)
+        self.assertEqual(sleep.call_count, 2)
+        where = (' endpoint=/repos/' + s.REPOSITORY + self.path +
+                 ' status=503 content_type=other body_bytes=unknown\n')
+        self.assertEqual(sink.getvalue(),
+            'GITHUB_READ_RETRY reason=HTTP_503 attempt=1' + where +
+            'GITHUB_READ_RETRY reason=HTTP_503 attempt=2' + where +
+            'GITHUB_READ_RECOVERED reason=HTTP_503 attempt=2 recovered_status=200' + where)
 
     def test_a_5xx_that_never_recovers_stops_after_the_last_attempt(self):
         import urllib.error
@@ -454,8 +480,8 @@ class ReadRetryTest(unittest.TestCase):
             'GITHUB_READ_RETRY reason=TRANSPORT class=URLError attempt=1 endpoint=/repos/' +
             s.REPOSITORY + self.path +
             ' status=unknown content_type=other body_bytes=unknown\n' +
-            'GITHUB_READ_RECOVERED reason=TRANSPORT class=URLError attempt=1 endpoint=/repos/' +
-            s.REPOSITORY + self.path +
+            'GITHUB_READ_RECOVERED reason=TRANSPORT class=URLError attempt=1 recovered_status=200' +
+            ' endpoint=/repos/' + s.REPOSITORY + self.path +
             ' status=unknown content_type=other body_bytes=unknown\n')
 
     def test_a_transport_failure_that_never_recovers_refuses_and_names_the_class(self):
@@ -536,9 +562,9 @@ class ReadRetryTest(unittest.TestCase):
                     'GITHUB_READ_RETRY reason=HTTP_' + str(status) + ' attempt=1 endpoint=/repos/' +
                     s.REPOSITORY + self.path + ' status=' + str(status) +
                     ' content_type=other body_bytes=unknown\n' +
-                    'GITHUB_READ_RECOVERED reason=HTTP_' + str(status) + ' attempt=1 endpoint=/repos/' +
-                    s.REPOSITORY + self.path + ' status=' + str(status) +
-                    ' content_type=other body_bytes=unknown\n')
+                    'GITHUB_READ_RECOVERED reason=HTTP_' + str(status) + ' attempt=1' +
+                    ' recovered_status=200 endpoint=/repos/' + s.REPOSITORY + self.path +
+                    ' status=' + str(status) + ' content_type=other body_bytes=unknown\n')
 
     def test_a_certificate_failure_is_refused_at_once_with_a_named_cause(self):
         import ssl
