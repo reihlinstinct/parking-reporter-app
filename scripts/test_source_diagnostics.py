@@ -102,6 +102,21 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(d.reason(ValueError('private /tmp/path secret=1')), 'reason=UNEXPECTED_ValueError')
         self.assertEqual(d.reason(InvalidBatch('contains /private path or digits 123')), 'reason=UNEXPECTED_InvalidBatch')
 
+    def test_a_transport_refusal_names_its_class_in_the_guard_vocabulary(self):
+        import http.client
+        import urllib.error
+        for error in [ConnectionResetError('synthetic'), TimeoutError('synthetic'),
+                      urllib.error.URLError('synthetic'), http.client.RemoteDisconnected('synthetic'),
+                      http.client.IncompleteRead(b''), BrokenPipeError('synthetic')]:
+            with self.subTest(cls=type(error).__name__):
+                self.assertEqual(d.reason(error), 'reason=TRANSPORT_' + type(error).__name__)
+        self.assertEqual(d.reason(ValueError('private /tmp/path secret=1')), 'reason=UNEXPECTED_ValueError')
+
+    def test_a_lookalike_class_name_cannot_choose_the_transport_token(self):
+        # Built with type() so the name matches without shadowing the builtin in this scope.
+        lookalike = type('ConnectionResetError', (Exception,), {})
+        self.assertEqual(d.reason(lookalike('synthetic')), 'reason=UNEXPECTED_ConnectionResetError')
+
     def test_adversarial_structured_attrs_are_not_trusted(self):
         for token, detail in [('CHECKS_PENDING\nprivate-canary', 'pending=1 names=gate'),
                               ('CHECKS_PENDING', 'pending=1 names=gate\nprivate-canary'),

@@ -200,7 +200,8 @@ working recovery source. Blank-source main keeps its prior review semantics.
 ## Early source-guard refusals
 
 A refused source guard prints one fixed line: `..._SOURCE_REFUSED reason=<TOKEN>`. Tokens are
-fixed literals, or `UNEXPECTED_<ExceptionClass>` for anything else. Nothing private and no response
+fixed literals, `TRANSPORT_<ExceptionClass>` for a transport failure whose class is in the read
+line's fixed transport vocabulary, or `UNEXPECTED_<ExceptionClass>` for anything else. Nothing private and no response
 body is printed. Check failures add counts and sanitized public check names
 (`CHECKS_FAILED failed=N pending=M names=...`, `CHECKS_PENDING pending=M names=...`).
 
