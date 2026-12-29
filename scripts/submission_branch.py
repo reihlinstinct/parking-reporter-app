@@ -113,6 +113,9 @@ def _read_once(repository, path, env):
 
 def _github_read(repository, path, env):
     # Only fixed GitHub repository endpoints. No user-supplied host or URL.
+    # The last retried failure, kept so a read that recovers leaves one line in the run log: a
+    # blip that repeats across runs is then visible instead of looking like a clean run (#1176).
+    recovered = None
     for attempt in range(1, READ_ATTEMPTS + 1):
         last = attempt == READ_ATTEMPTS
         try:
@@ -127,8 +130,10 @@ def _github_read(repository, path, env):
             if closer is not None:
                 closer()
             if error.code in RETRYABLE_HTTP and not last:
-                print('GITHUB_READ_RETRY reason=HTTP_' + str(error.code) + ' attempt=' + str(attempt) +
-                      ' ' + read_diagnostic(repository, path, error.code, None, None))
+                recovered = ('HTTP_' + str(error.code), attempt,
+                             read_diagnostic(repository, path, error.code, None, None))
+                print('GITHUB_READ_RETRY reason=' + recovered[0] + ' attempt=' + str(attempt) +
+                      ' ' + recovered[2])
                 time.sleep(READ_BACKOFF_SECONDS)
                 continue
             print('GITHUB_READ_REFUSED reason=HTTP_' +
@@ -143,8 +148,10 @@ def _github_read(repository, path, env):
                       read_diagnostic(repository, path, None, None, None))
                 raise
             if not last:
-                print('GITHUB_READ_RETRY reason=' + transport_reason(error) + ' attempt=' + str(attempt) +
-                      ' ' + read_diagnostic(repository, path, None, None, None))
+                recovered = (transport_reason(error), attempt,
+                             read_diagnostic(repository, path, None, None, None))
+                print('GITHUB_READ_RETRY reason=' + recovered[0] + ' attempt=' + str(attempt) +
+                      ' ' + recovered[2])
                 time.sleep(READ_BACKOFF_SECONDS)
                 continue
             print('GITHUB_READ_REFUSED reason=' + transport_reason(error) + ' ' +
@@ -153,16 +160,22 @@ def _github_read(repository, path, env):
         # An oversize body is refused on the first read: a retry cannot make it smaller.
         need(len(raw) <= 2 * 1024 * 1024, 'source response too large')
         try:
-            return json.loads(raw)
+            payload = json.loads(raw)
         except ValueError:
             if not last:
-                print('GITHUB_READ_RETRY reason=INVALID_JSON attempt=' + str(attempt) +
-                      ' ' + read_diagnostic(repository, path, status, content_type, len(raw)))
+                recovered = ('INVALID_JSON', attempt,
+                             read_diagnostic(repository, path, status, content_type, len(raw)))
+                print('GITHUB_READ_RETRY reason=' + recovered[0] + ' attempt=' + str(attempt) +
+                      ' ' + recovered[2])
                 time.sleep(READ_BACKOFF_SECONDS)
                 continue
             print('GITHUB_READ_REFUSED reason=INVALID_JSON ' +
                   read_diagnostic(repository, path, status, content_type, len(raw)))
             raise
+        if recovered is not None:
+            print('GITHUB_READ_RECOVERED reason=' + recovered[0] + ' attempt=' + str(recovered[1]) +
+                  ' ' + recovered[2])
+        return payload
 
 
 def pin_inputs(env, now=None):

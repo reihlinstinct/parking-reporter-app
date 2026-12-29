@@ -308,6 +308,30 @@ class ReadRetryTest(unittest.TestCase):
         self.assertEqual(opener.calls, 2)
         sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
 
+    def test_a_recovered_non_json_read_names_the_blip_once(self):
+        body = b'{"total_count":'
+        opener = self.Opener(self.Response(body, content_type='text/html; charset=utf-8'),
+                             self.Response(b'{"total_count":0,"check_runs":[]}'))
+        sink = io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(opener.calls, 2)
+        where = (' endpoint=/repos/' + s.REPOSITORY + self.path +
+                 ' status=200 content_type=text/html body_bytes=' + str(len(body)) + '\n')
+        self.assertEqual(sink.getvalue(),
+                         'GITHUB_READ_RETRY reason=INVALID_JSON attempt=1' + where +
+                         'GITHUB_READ_RECOVERED reason=INVALID_JSON attempt=1' + where)
+        self.assertNotIn('credential-marker', sink.getvalue())
+
+    def test_a_clean_read_prints_no_recovered_line(self):
+        opener = self.Opener(self.Response(b'{"total_count":0,"check_runs":[]}'))
+        sink = io.StringIO()
+        with patch.object(s.urllib.request, 'build_opener', return_value=opener), \
+             patch.object(s.time, 'sleep'), redirect_stdout(sink):
+            self.assertEqual(s.github_read(self.path, self.env), dict(total_count=0, check_runs=[]))
+        self.assertEqual(sink.getvalue(), '')
+
     def test_persistent_non_json_body_refuses_with_endpoint_status_type_and_length(self):
         body = b'<html>gateway</html>'
         opener = self.Opener(*[self.Response(body, content_type='text/html; charset=utf-8')
@@ -364,6 +388,8 @@ class ReadRetryTest(unittest.TestCase):
         sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
         self.assertEqual(sink.getvalue(),
             'GITHUB_READ_RETRY reason=HTTP_503 attempt=1 endpoint=/repos/' + s.REPOSITORY + self.path +
+            ' status=503 content_type=other body_bytes=unknown\n' +
+            'GITHUB_READ_RECOVERED reason=HTTP_503 attempt=1 endpoint=/repos/' + s.REPOSITORY + self.path +
             ' status=503 content_type=other body_bytes=unknown\n')
 
     def test_a_5xx_that_never_recovers_stops_after_the_last_attempt(self):
@@ -426,6 +452,9 @@ class ReadRetryTest(unittest.TestCase):
         sleep.assert_called_once_with(s.READ_BACKOFF_SECONDS)
         self.assertEqual(sink.getvalue(),
             'GITHUB_READ_RETRY reason=TRANSPORT class=URLError attempt=1 endpoint=/repos/' +
+            s.REPOSITORY + self.path +
+            ' status=unknown content_type=other body_bytes=unknown\n' +
+            'GITHUB_READ_RECOVERED reason=TRANSPORT class=URLError attempt=1 endpoint=/repos/' +
             s.REPOSITORY + self.path +
             ' status=unknown content_type=other body_bytes=unknown\n')
 
@@ -505,6 +534,9 @@ class ReadRetryTest(unittest.TestCase):
                 self.assertEqual(opener.calls, 2)
                 self.assertEqual(sink.getvalue(),
                     'GITHUB_READ_RETRY reason=HTTP_' + str(status) + ' attempt=1 endpoint=/repos/' +
+                    s.REPOSITORY + self.path + ' status=' + str(status) +
+                    ' content_type=other body_bytes=unknown\n' +
+                    'GITHUB_READ_RECOVERED reason=HTTP_' + str(status) + ' attempt=1 endpoint=/repos/' +
                     s.REPOSITORY + self.path + ' status=' + str(status) +
                     ' content_type=other body_bytes=unknown\n')
 
