@@ -162,21 +162,22 @@ class ReadOnly(unittest.TestCase):
         for endpoint in ['CreateCase','AddCaseFile','RegisterContact']:self.assertNotIn(endpoint,source)
 
     def test_case_lookup_reads_from_the_given_day_and_keeps_only_requested_numbers(self):
-        x=self.fake([dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
-                     dict(CaseNumberInCRM='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
+        x=self.fake([dict(case_number='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00'),
+                     dict(case_number='2610-0000002',status='synthetic other',createdon='2026-10-28T10:00:00'),
                      dict(note='mentions 2610-0000001 only inside a sentence')])
         got=self.read(self.lookup_env(),x)
-        self.assertEqual(got['day_records'],[dict(CaseNumberInCRM='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
+        self.assertEqual(got['day_records'],[dict(case_number='2610-0000001',status='synthetic open',createdon='2026-10-27T10:00:00')])
         self.assertEqual((got['total_records'],got['excluded_records'],got['from'],got['case_numbers']),(3,2,'2026-10-27',['2610-0000001']))
         self.assertEqual([c.method for c in x.calls],['POST','GET'])
         self.assertIn('/123456782?from=2026-10-27&caseType=2',x.calls[1].full_url)
     def test_case_lookup_matches_only_allowlisted_top_level_fields_and_reports_field_names(self):
         n='2610-0000001'
-        x=self.fake([dict(CaseNumberInCRM=n,s='a'),dict(WebCaseIdInCRM=' '+n+' '),dict(meta=dict(CaseNumberInCRM=n)),
-                     dict(note=n),dict(other=n),dict(CaseNumberInCRM=n+'9'),dict(CaseNumberInCRM=[n])])
+        x=self.fake([dict(case_number=n,s='a'),dict(WebCaseIdInCRM=' '+n+' '),dict(meta=dict(case_number=n)),
+                     dict(note=n),dict(other=n),dict(case_number=n+'9'),dict(case_number=[n])])
         got=self.read(self.lookup_env(),x)
-        self.assertEqual(len(got['day_records']),2);self.assertEqual(got['excluded_records'],5)
-        self.assertEqual(got['field_names'],['CaseNumberInCRM','WebCaseIdInCRM','meta','note','other','s'])
+        # The WebCaseIdInCRM-only record is not selectable now: identity is the anchored case_number.
+        self.assertEqual(len(got['day_records']),1);self.assertEqual(got['excluded_records'],6)
+        self.assertEqual(got['field_names'],['WebCaseIdInCRM','case_number','meta','note','other','s'])
     def test_case_lookup_matches_case_number_field_named_by_offline_schema(self):
         # Synthetic key-only fixture. Field names follow the offline schema evidence for the list route
         # (case_number, createdon, statusname, streetname, hasFiles); it is not a live response.
@@ -189,7 +190,7 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(got['field_names'],['case_number','createdon','hasFiles','meta','statusname','streetname'])
     def test_case_number_disagreeing_with_an_older_candidate_field_is_ambiguous(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,CaseNumberInCRM='2610-0000002'),dict(case_number='2610-0000003',WebCaseIdInCRM=n)]))
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,WebCaseIdInCRM='2610-0000002'),dict(case_number='2610-0000003',WebCaseIdInCRM=n)]))
         self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],2);self.assertFalse(got['list_readable_for_lookup'])
         self.assertEqual(got['unmatched_numbers'],[n])
     def test_case_lookup_unrecognized_schema_is_not_readable_for_lookup(self):
@@ -197,51 +198,68 @@ class ReadOnly(unittest.TestCase):
         self.assertEqual(got['day_records'],[]);self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
         self.assertEqual(got['field_names'],['createdon','somethingElse']);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
     def test_case_lookup_recognized_miss_and_hit_report_per_number_results_without_claiming_absence(self):
-        miss=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000009')]))
+        miss=self.read(self.lookup_env(),self.fake([dict(case_number='2610-0000009')]))
         self.assertTrue(miss['list_readable_for_lookup']);self.assertEqual(miss['day_records'],[]);self.assertEqual(miss['matched_numbers'],[]);self.assertEqual(miss['unmatched_numbers'],['2610-0000001'])
-        hit=self.read(self.lookup_env(),self.fake([dict(WebCaseIdInCRM='2610-0000001')]))
+        hit=self.read(self.lookup_env(),self.fake([dict(case_number='2610-0000001')]))
         self.assertEqual(len(hit['day_records']),1);self.assertEqual(hit['matched_numbers'],['2610-0000001']);self.assertEqual(hit['unmatched_numbers'],[])
     def test_case_lookup_blank_or_nonstring_allowlisted_fields_do_not_recognize_schema(self):
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='  '),dict(WebCaseIdInCRM=5),dict(CaseNumberInCRM=None)]))
+        got=self.read(self.lookup_env(),self.fake([dict(case_number='  '),dict(WebCaseIdInCRM=5),dict(case_number=None)]))
         self.assertFalse(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
     def test_case_lookup_conflicting_record_makes_the_list_unreadable_for_lookup(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002'),dict(CaseNumberInCRM='2610-0000009')]))
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,WebCaseIdInCRM='2610-0000002'),dict(case_number='2610-0000009')]))
         self.assertEqual(got['day_records'],[]);self.assertEqual(got['ambiguous_records'],1)
         self.assertTrue(got['schema_recognized']);self.assertFalse(got['list_readable_for_lookup'])
     def test_case_lookup_recognizes_schema_beyond_the_field_name_sample(self):
         n='2610-0000001'
-        many=[dict({'k%02d'%i:1}) for i in range(60)]+[dict(CaseNumberInCRM=n)]
+        many=[dict({'k%02d'%i:1}) for i in range(60)]+[dict(case_number=n)]
         got=self.read(self.lookup_env(),self.fake(many))
         self.assertEqual(len(got['day_records']),1);self.assertTrue(got['schema_recognized']);self.assertTrue(got['list_readable_for_lookup'])
     def test_case_lookup_suffixed_form_is_an_exact_match_miss_only(self):
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000001/1')]))
+        got=self.read(self.lookup_env(),self.fake([dict(case_number='2610-0000001/1')]))
         self.assertEqual(got['day_records'],[]);self.assertEqual(got['unmatched_numbers'],['2610-0000001'])
     def test_case_lookup_multiple_numbers_are_reported_individually(self):
         env=dict(self.env,READ_CASE_NUMBERS='2610-0000001,2610-0000002',READ_FROM='2026-10-27')
-        got=self.read(env,self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+        got=self.read(env,self.fake([dict(case_number='2610-0000001')]))
         self.assertEqual(got['matched_numbers'],['2610-0000001']);self.assertEqual(got['unmatched_numbers'],['2610-0000002'])
     def test_case_lookup_empty_list_returns_no_matches_and_no_field_names(self):
         got=self.read(self.lookup_env(),self.fake([]))
         self.assertEqual(got['day_records'],[]);self.assertEqual(got['field_names'],[]);self.assertEqual(got['total_records'],0);self.assertFalse(got['list_readable_for_lookup'])
     def test_case_lookup_field_names_union_covers_sparse_first_record_and_is_bounded(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(a=1),dict(CaseNumberInCRM=n,b=2)]))
-        self.assertEqual(got['field_names'],['CaseNumberInCRM','a','b'])
+        got=self.read(self.lookup_env(),self.fake([dict(a=1),dict(case_number=n,b=2)]))
+        self.assertEqual(got['field_names'],['a','b','case_number'])
         many=[dict({'k%02d'%i:1}) for i in range(60)]
         self.assertEqual(len(self.read(self.lookup_env(),self.fake(many))['field_names']),50)
     def test_case_lookup_fails_closed_when_candidate_fields_conflict(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM='2610-0000002',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n,WebCaseIdInCRM='2610-0000002')]))
+        got=self.read(self.lookup_env(),self.fake([dict(case_number='2610-0000002',WebCaseIdInCRM=n),dict(case_number=n,WebCaseIdInCRM='2610-0000002')]))
         self.assertEqual(got['day_records'],[])
     def test_case_lookup_candidate_fields_absent_blank_agreeing_or_single(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,WebCaseIdInCRM=' '+n),dict(CaseNumberInCRM='',WebCaseIdInCRM=n),dict(CaseNumberInCRM=n),dict(x=1),dict(CaseNumberInCRM='  ',WebCaseIdInCRM='  ')]))
-        self.assertEqual(len(got['day_records']),3)
-    def test_case_lookup_ignores_createdon_and_non_ascii_digit_values(self):
+        # A record with no top-level case_number is never selected: only the field the offline evidence
+        # names can carry the identity (issue #950), so the WebCaseIdInCRM-only record is not a match.
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,WebCaseIdInCRM=' '+n),dict(case_number='',WebCaseIdInCRM=n),dict(case_number=n),dict(x=1),dict(case_number='  ',WebCaseIdInCRM='  ')]))
+        self.assertEqual(len(got['day_records']),2)
+    def test_case_lookup_drops_records_outside_the_window_and_never_matches_non_ascii_digits(self):
         n='2610-0000001'
-        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,createdon='2001-01-01T00:00:00'),dict(CaseNumberInCRM='\u0662610-0000001')]))
-        self.assertEqual(len(got['day_records']),1)
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,createdon='2001-01-01T00:00:00'),
+                                                   dict(case_number='\u0662610-0000001',createdon='2026-10-27T10:00:00')]))
+        # read_from bounds the lookup on both sides, so the 2001 record is outside the window.
+        self.assertEqual(len(got['day_records']),0)
+    def test_case_lookup_never_selects_on_an_unverified_field_alone(self):
+        # Issue #950: only case_number names the case in the offline evidence, so a record that carries
+        # the number only in CaseNumberInCRM or WebCaseIdInCRM is never a hit.
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(CaseNumberInCRM=n,createdon='2026-10-27T10:00:00'),
+                                                   dict(WebCaseIdInCRM=n,createdon='2026-10-27T10:00:00')]))
+        self.assertEqual(got['day_records'],[]);self.assertEqual(got['matched_numbers'],[])
+        self.assertEqual(got['unmatched_numbers'],[n]);self.assertTrue(got['schema_recognized'])
+    def test_case_lookup_drops_a_record_older_than_the_window(self):
+        n='2610-0000001'
+        got=self.read(self.lookup_env(),self.fake([dict(case_number=n,createdon='2026-10-26T10:00:00'),
+                                                   dict(case_number=n,createdon='2026-10-27T10:00:00')]))
+        self.assertEqual([r['createdon'] for r in got['day_records']],['2026-10-27T10:00:00'])
     def test_case_lookup_on_an_empty_list_matches_nothing_and_reports_no_fields(self):
         # Issue #953: an empty incidents list in lookup mode must produce zero matches and an
         # empty field_names sample, not an error and not a claim about the schema.
@@ -257,20 +275,20 @@ class ReadOnly(unittest.TestCase):
     def test_case_lookup_treats_disagreeing_allowlisted_fields_as_ambiguous(self):
         # Issue #953: two allowlisted fields holding different numbers is ambiguity, never a match
         # and never a clean readability signal.
-        record = dict(case_number='2610-0000001', CaseNumberInCRM='2610-0000002')
+        record = dict(case_number='2610-0000001', WebCaseIdInCRM='2610-0000002')
         got = self.read(self.lookup_env(), self.fake([record]))
         self.assertEqual([], got['day_records'])
         self.assertEqual([], got['matched_numbers'])
         self.assertEqual(1, got['ambiguous_records'])
         self.assertFalse(got['list_readable_for_lookup'])
         self.assertTrue(got['schema_recognized'])
-        self.assertEqual(['CaseNumberInCRM', 'case_number'], sorted(got['field_names']))
+        self.assertEqual(['WebCaseIdInCRM', 'case_number'], sorted(got['field_names']))
 
     def test_case_lookup_scope_strips_whitespace_and_refuses_non_ascii_digits(self):
         # Issue #953: the scope parser strips surrounding whitespace but only accepts ASCII digits,
         # and a refused scope never reaches the network.
         got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=' 2610-0000001 , 2610-0000002 '),
-                        self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+                        self.fake([dict(case_number='2610-0000001')]))
         self.assertEqual(['2610-0000001', '2610-0000002'], got['case_numbers'])
         self.assertEqual(1, len(got['day_records']))
         # Trailing ASCII whitespace and a trailing no-break space are both stripped, so the number
@@ -278,7 +296,7 @@ class ReadOnly(unittest.TestCase):
         for numbers in ('2610-0000001\u00a0', ' 2610-0000001\t'):
             with self.subTest(numbers=numbers):
                 got = self.read(dict(self.lookup_env(), READ_CASE_NUMBERS=numbers),
-                                self.fake([dict(CaseNumberInCRM='2610-0000001')]))
+                                self.fake([dict(case_number='2610-0000001')]))
                 self.assertEqual(['2610-0000001'], got['case_numbers'])
                 self.assertEqual(1, len(got['day_records']))
         for numbers in ('\u0662\u0666\u0661\u0660-\u0660\u0660\u0660\u0660\u0660\u0660\u0661',):
@@ -343,9 +361,9 @@ class ReadOnly(unittest.TestCase):
     def test_case_lookup_never_keeps_a_record_dated_after_the_read_day(self):
         n='2610-0000001'
         got=self.read(self.lookup_env(),self.fake([
-            dict(CaseNumberInCRM=n,createdon='2026-11-24T09:00:00'),
-            dict(CaseNumberInCRM=n,createdon='2026-10-27T09:00:00'),
-            dict(CaseNumberInCRM=n)]))
+            dict(case_number=n,createdon='2026-11-24T09:00:00'),
+            dict(case_number=n,createdon='2026-10-27T09:00:00'),
+            dict(case_number=n)]))
         self.assertEqual([r.get('createdon') for r in got['day_records']],['2026-10-27T09:00:00',None])
         self.assertEqual(got['matched_numbers'],[n])
 

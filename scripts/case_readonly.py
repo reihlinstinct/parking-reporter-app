@@ -134,6 +134,11 @@ def assert_case_scope(env):
 # `case_number`. `CaseNumberInCRM` and `WebCaseIdInCRM` are older candidate names from saved submission state, kept only as
 # fallbacks. All names are exact, top-level and string-only; any disagreement among them is ambiguous.
 CASE_NUMBER_FIELDS = ('case_number', 'CaseNumberInCRM', 'WebCaseIdInCRM')
+# Only `case_number` names the case in the offline evidence for this route. The other two names came
+# from the saved submission state and are not verified on this route, so they are reported in
+# field_names and can mark a record
+# ambiguous, but they never select a record on their own (issue #950 stays open).
+IDENTITY_FIELD = 'case_number'
 # Key names are unioned over a bounded prefix so one sparse first record cannot hide the shape.
 FIELD_NAME_SAMPLE = 50
 
@@ -148,16 +153,26 @@ def is_ambiguous(record):
     # lookup over such a list cannot claim that a number is absent.
     return len(set(case_values(record))) > 1
 
-def mentions_case_number(record, numbers):
-    # Top-level allowlisted fields only, exact match after strip. Fail closed on ambiguity: when both
-    # candidate fields hold non-blank strings that disagree, the record's identity is unknown, so it is
-    # never selected.
+def selected_value(record):
+    # A record's identity for a lookup is its top-level `case_number`, exact after strip, and only when
+    # no other candidate field disagrees with it. A record without `case_number`, or one whose candidate
+    # fields disagree, is never selected: a hit must not rest on a field whose meaning on this route is
+    # unverified.
     if not isinstance(record, dict):
-        return False
-    values = case_values(record)
-    if len(set(values)) > 1:
-        return False
-    return any(value in numbers for value in values)
+        return None
+    anchor = record.get(IDENTITY_FIELD)
+    if not isinstance(anchor, str) or not anchor.strip():
+        return None
+    anchor = anchor.strip()
+    others = [record[field].strip() for field in CASE_NUMBER_FIELDS
+              if field != IDENTITY_FIELD and isinstance(record.get(field), str) and record[field].strip()]
+    if any(value != anchor for value in others):
+        return None
+    return anchor
+
+def mentions_case_number(record, numbers):
+    # Exact match on the anchored identity only; no nested or substring matching.
+    return selected_value(record) in numbers
 
 def exclusion_reason(record, day, start=None):
     # Same fail-closed filter as before, now with the exclusion class reported.
@@ -181,19 +196,11 @@ def exclusion_reason(record, day, start=None):
     except (ValueError, OverflowError):
         return 'malformed_timestamp'
 
-def later_than_day(record, day):
-    # main's reader never keeps a record that provably belongs to a later day. A record with no usable
-    # createdon cannot be shown to be later, so it stays selectable by exact case number.
-    value = record.get('createdon')
-    if not isinstance(value, str) or not re.fullmatch(
-            r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?', value):
-        return False
-    try:
-        stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    except (ValueError, OverflowError):
-        return False
-    local = stamp.astimezone(ZoneInfo('Asia/Jerusalem')).date() if stamp.tzinfo is not None else stamp.date()
-    return local > day
+def window_admits(record, day, start):
+    # The same window decision as the ordinary read, so read_from bounds the lookup on both sides and a
+    # naive timestamp at the edge is treated exactly as the ordinary read treats it. A record with no
+    # usable createdon cannot be shown to be outside the window and stays selectable.
+    return exclusion_reason(record, day, start) in (None, 'malformed_timestamp')
 
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))
@@ -256,7 +263,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
         # exact case number only, so createdon is not applied as a day filter here. A record that is
         # provably dated after the read day is still never kept.
         found = [record for record in incidents
-                 if mentions_case_number(record, lookup) and not later_than_day(record, day)]
+                 if mentions_case_number(record, lookup) and window_admits(record, day, start)]
         # Fail closed on an unverified schema (issue 950). A miss NEVER proves that a case does not
         # exist: the live list schema, number format (e.g. a "/NNN" suffix) and paging are unverified.
         # list_readable_for_lookup only says the response looked usable for this lookup. Callers must
@@ -266,7 +273,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
         recognized = any(isinstance(record.get(field), str) and record[field].strip()
                          for record in incidents for field in CASE_NUMBER_FIELDS)
         ambiguous = sum(1 for record in incidents if is_ambiguous(record))
-        matched = sorted({value for record in found for value in case_values(record) if value in lookup})
+        matched = sorted({selected_value(record) for record in found if selected_value(record) in lookup})
         return {'date':day.isoformat(), 'from':start.isoformat(), 'case_numbers':lookup,
                 'matched_numbers':matched, 'unmatched_numbers':sorted(n for n in lookup if n not in matched),
                 'schema_recognized':recognized, 'ambiguous_records':ambiguous,
