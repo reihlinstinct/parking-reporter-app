@@ -7,8 +7,10 @@ running" may be re-read within a short bound, and every read re-runs the WHOLE g
 expiry, evidence), never just the check list. Output is a fixed token plus counts and
 sanitized public check names. No private input, response body, credential or path is printed.
 """
+import http.client
 import re
 import time
+import urllib.error
 
 from live_batch_input import InvalidBatch
 
@@ -18,6 +20,13 @@ GOOD = {'success', 'skipped'}
 MAX_WAIT_SECONDS = 180
 NAME = re.compile(r'[A-Za-z0-9 ()_.:/#-]{1,60}\Z')
 TOKEN = re.compile(r'[A-Za-z][A-Za-z0-9 ,.\'-]{0,79}\Z')
+# A transport refusal is named the way the read line already names it: the class, from a fixed
+# vocabulary, and only when the error really is one of these types. Everything else keeps the
+# UNEXPECTED_ token, so a caller cannot choose its own token by naming a class (issue #1180).
+TRANSPORT_TYPES = (urllib.error.URLError, TimeoutError, http.client.HTTPException, OSError)
+TRANSPORT_CLASSES = frozenset({'URLError', 'TimeoutError', 'HTTPException', 'RemoteDisconnected',
+                               'IncompleteRead', 'ConnectionResetError', 'ConnectionAbortedError',
+                               'BrokenPipeError', 'SSLError', 'SSLCertVerificationError', 'OSError'})
 
 
 class SourcePending(InvalidBatch):
@@ -72,7 +81,10 @@ def reason(error):
     message = str(error)
     if isinstance(error, InvalidBatch) and TOKEN.fullmatch(message):
         return 'reason=' + re.sub(r'[^A-Z0-9]+', '_', message.upper()).strip('_')
-    return 'reason=UNEXPECTED_' + re.sub(r'[^A-Za-z0-9]', '', type(error).__name__)[:40]
+    name = re.sub(r'[^A-Za-z0-9]', '', type(error).__name__)[:40]
+    if name in TRANSPORT_CLASSES and isinstance(error, TRANSPORT_TYPES):
+        return 'reason=TRANSPORT_' + name
+    return 'reason=UNEXPECTED_' + name
 
 
 def guard_with_wait(guard_once, wait_seconds, sleep=time.sleep, clock=time.monotonic, interval=10):
