@@ -8,8 +8,10 @@ from live_batch_input import need
 def run(manifest, approval, *, key_id, seed, history, claim_factory, api, guard, run_id):
     """Caller supplies an authenticated exact approved envelope and fenced current history.
 
-    This controller does not establish owner authority. It recomputes admission and requires
-    the exact acknowledged warning, never creates one or silently treats reuse as approved.
+    This controller does not establish owner authority. It recomputes admission: a nonvehicle
+    reuse with no acknowledgment is admitted as a warning and files with that warning on its
+    claim record, a matching acknowledgment yields the acknowledged-warning decision, and a
+    mismatched one is refused. The controller never creates an acknowledgment.
     """
     need(isinstance(approval,dict) and set(approval)=={'kind','stableIssueId','admission'},
          'issue approval envelope refused')

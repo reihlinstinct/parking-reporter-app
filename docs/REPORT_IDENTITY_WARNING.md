@@ -81,7 +81,8 @@ is invented opportunistically on a submission path and no existing index is sile
 - Same original plus same real plate refuses twice; formatting normalization preserves identity.
 - Same original with two verified distinct plates creates independent cases without raw-image hold.
 - Same original supports two different nonvehicle issues, including two of the same category;
-  Warning acknowledgment is required and scoped to exact issue/manifest/evidence snapshot.
+  the Warning is produced for the reuse, an acknowledgment is optional in this lane, and a
+  supplied one is scoped to the exact issue/manifest/evidence snapshot.
 - Parking then bollards, then broken sign using the same untouched photo preserves all receipts.
 - Synthetic issue identity never populates municipal plate fields. No vehicle report can select
   nonvehicle admission to evade a same-plate hold. Category changes cannot silently relabel a car.

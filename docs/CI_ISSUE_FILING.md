@@ -78,8 +78,10 @@ legacy distinct-vehicle sharedOriginals exception or change schema 1/2 rules.
 
 Both new and previously authenticated originals can enter this controller.
 Unknown legacy aliases still refuse. A nonvehicle member sharing the original
-with another member needs the exact bound REUSED_PHOTO acknowledgment even if
-no earlier historical claim exists. An acknowledgment in a package is not owner
+with another member takes the same Warning path as any other reuse, even if no
+earlier historical claim exists: without an acknowledgment it warns, reserves
+and files with the warning recorded on its claim record, and a supplied
+acknowledgment must match exactly. An acknowledgment in a package is not owner
 authority, which the caller must separately establish. Vehicle members never take
 the Warning path: reused vehicle evidence with its own verified real plate is
 admitted without a REUSED_PHOTO choice, and an acknowledgment attached to a
@@ -140,7 +142,8 @@ Before dispatch, check the evidence against the current claims archive; do
 not rely on memory or a prior run's result. Where reuse is detected, follow
 the existing bound warning and acknowledgment contract in
 [REPORT_IDENTITY_WARNING.md](REPORT_IDENTITY_WARNING.md). If history is
-uncertain or a required acknowledgment is unavailable, stop for reconciliation.
+uncertain, stop for reconciliation; a reuse the contract permits as a warning
+files with that warning recorded, and a mismatched acknowledgment stops.
 
 ### Staging a reused-photo package on a pinned source
 
