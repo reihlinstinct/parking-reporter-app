@@ -67,6 +67,44 @@ class SafePush(unittest.TestCase):
         self.git('config', 'remote.origin.pushurl', 'https://github.com/reihlinstinct/another.git')
         self.assert_safe_failure(self.cli())
 
+    def test_refuses_credential_carrying_config_sections(self):
+        # Issue #1133: a credential can reach Git through keys that are not remote URLs, so the
+        # boundary refuses the key classes and any credential-bearing value, not just URLs.
+        cases = [
+            ('http.https://github.com/.extraheader', 'AUTHORIZATION: basic Zml4dHVyZQ=='),
+            ('credential.helper', 'store --file=/tmp/synthetic-credentials'),
+            ('lfs.https://github.com/reihlinstinct/synthetic.git.access', 'basic'),
+            ('core.sshCommand', 'ssh -i /tmp/synthetic-key'),
+            ('user.name', DUMMY),
+            ('remote.origin.fetch', 'https://' + DUMMY + '@github.com/reihlinstinct/synthetic.git'),
+        ]
+        for key, value in cases:
+            with self.subTest(key=key):
+                self.git('config', key, value)
+                self.assert_safe_failure(self.cli())
+                self.git('config', '--unset', key)
+
+    def test_credential_bearing_worktree_config_is_refused(self):
+        self.git('config', 'extensions.worktreeConfig', 'true')
+        self.git('config', '--worktree', 'http.https://github.com/.extraheader',
+                 'AUTHORIZATION: basic Zml4dHVyZQ==')
+        self.assert_safe_failure(self.cli())
+
+    def test_credential_free_remote_keys_still_push(self):
+        # The boundary must not refuse ordinary remote configuration: only credential material.
+        self.git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*')
+        self.git('config', 'branch.synthetic.remote', 'origin')
+        reached = []
+
+        def transport(args, **kw):
+            if 'push' in args:
+                reached.append(args[-2])
+                return subprocess.CompletedProcess(args, 0)
+            return subprocess.run(args, **kw)
+
+        publish_head(self.repo, ORIGIN, REF, self.secret, run=transport)
+        self.assertEqual([ORIGIN], reached)
+
     def test_linked_worktree_without_worktree_config_can_reach_push(self):
         linked = self.root / 'linked'
         self.git('worktree', 'add', '--quiet', '-b', 'synthetic-linked', str(linked))

@@ -119,15 +119,24 @@ For a branch push from a local publishing checkout, use
 sign the commit first. This helper publishes exactly that `HEAD`, uses no force
 or upstream options, and leaves the regular GitHub review and CI gates in place.
 It refuses credential-bearing config, rewrites, and an unexpected fetch or push
-origin. An isolated Git context prevents local configuration from redirecting
+origin. The refusal is value-based and not limited to remote URLs: a URL with
+userinfo, a supported token family, an include or rewrite rule, or a
+credential-carrying key class (`credential.*`, `core.sshCommand`, `lfs.*`,
+`http.*.extraheader` or `http.*.proxy`, `remote.*.pushurl`, `remote.*.proxy`,
+`submodule.*.url`) all stop the push before Git runs, and no refusal message
+repeats the rejected value. An isolated Git context prevents local configuration from redirecting
 the push. It discards subprocess output on success and failure. Verify the
 remote branch by a separate authenticated read; don't retry failures based only
 on the local exit status. Do not use this helper for repositories with required
 client-side hooks: the isolated publishing context does not use checkout hooks.
 
-Run `python3 scripts/test_runtime_secret_boundaries.py` and
-`python3 scripts/test_safe_git_push.py` before changing a credential-bearing
-boundary. The tests assemble synthetic sentinels, inject
+Run `python3 scripts/test_runtime_secret_boundaries.py`,
+`python3 scripts/test_safe_git_push.py` and
+`python3 -m unittest discover -s tests -p test_git_push_call_sites.py` before
+changing a credential-bearing boundary. The last one is the inventory guard: it
+fails if a push line in a workflow or a script carries credential material, if a
+workflow pushes to a URL instead of a remote name, or if a script pushes without
+going through the guarded helper. The tests assemble synthetic sentinels, inject
 failures, and check the complete rendered exception output. Never use a real
 credential in a regression test. Code/history scanning and error-path tests
 cover different failure modes; neither proves that a credential never leaked.

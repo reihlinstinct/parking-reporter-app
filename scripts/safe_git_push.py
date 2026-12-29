@@ -16,6 +16,20 @@ URL = re.compile(r'https://github\.com/reihlinstinct/[A-Za-z0-9][A-Za-z0-9._-]{0
 REF = re.compile(r'refs/heads/[A-Za-z0-9][A-Za-z0-9._/-]{0,180}\Z')
 SHA = re.compile(rb'[0-9a-f]{40}\n\Z')
 TOKEN_PREFIXES = ('github' + '_pat_', 'gh' + 'p_', 'gh' + 'o_', 'gh' + 'u_', 'gh' + 's_', 'gh' + 'r_')
+# Keys that carry credential material or run a command of their own are refused by name: a push
+# must reach GitHub through this module's askpass pipe and nothing else. Ordinary keys such as
+# remote.origin.fetch or a credential-free remote.origin.url stay allowed; the effective URL is
+# compared to the expected origin further down.
+CREDENTIAL_SECTIONS = tuple(x.encode() for x in (
+    'core.sshcommand', 'credential.', 'include.', 'includeif.', 'lfs.', 'url.'))
+# A .url value is not refused by name: a credential-free one is legitimate, and the effective
+# origin is compared to the expected URL below, so a credential-bearing one is already refused
+# by the value rules above.
+CREDENTIAL_SUFFIXES = tuple(x.encode() for x in ('.access', '.extraheader', '.proxy', '.pushurl'))
+# A URL with userinfo anywhere in the config is refused even under a key this module has not
+# enumerated, and so is a value that looks like a supported token family.
+USERINFO = re.compile(rb'https?://[^/\s]*@', re.IGNORECASE)
+TOKEN_VALUE = re.compile(rb'(?:' + b'|'.join(prefix.encode('ascii') for prefix in TOKEN_PREFIXES) + rb')')
 ASKPASS = '''#!/usr/bin/env python3
 import os
 from pathlib import Path
@@ -90,12 +104,18 @@ def publish_head(repo, expected_url, branch_ref, credential_file, *, run=subproc
             key = key.lower()
             if key == b'core.hookspath':
                 raise PushRefused('Configured client hooks require a separate publishing route')
-            if (key.startswith((b'include.', b'includeif.', b'url.')) or
-                    (key.startswith(b'remote.') and key.endswith((b'.url', b'.pushurl')) and
-                     re.search(rb'https?://[^/\s]*@', value, re.IGNORECASE)) or
-                    (key.startswith(b'branch.') and key.endswith(b'.remote') and
-                     re.search(rb'https?://[^/\s]*@', value, re.IGNORECASE))):
+            # Includes and rewrite rules change which host a URL resolves to, so they are
+            # refused outright rather than inspected.
+            if key.startswith((b'include.', b'includeif.', b'url.')):
                 raise PushRefused('Unsafe Git remote configuration; no push attempted')
+            # Credential material in any value, under any key, is refused before Git sees it:
+            # a URL userinfo or a supported token family is enough on its own.
+            if USERINFO.search(value) or TOKEN_VALUE.search(value):
+                raise PushRefused('Unsafe Git remote configuration; no push attempted')
+            if key.startswith(CREDENTIAL_SECTIONS) or (
+                    key.endswith(CREDENTIAL_SUFFIXES) and
+                    key.startswith((b'http.', b'remote.', b'submodule.'))):
+                raise PushRefused('Configured credential material requires a separate publishing route')
     origin = expected_url.encode('ascii') + b'\n'
     for options in (['--all'], ['--all', '--push']):
         if git(['remote', 'get-url', *options, 'origin'], capture=True) != origin:
