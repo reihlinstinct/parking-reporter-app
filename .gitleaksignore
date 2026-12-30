@@ -1,3 +1,7 @@
+# Each fingerprint names the commit the finding was reviewed at, so it
+# survives only while that commit id does. Land the reviewed PR with a
+# merge commit: a rebase-merge rewrites the ids and every fingerprint here
+# stops matching (#796).
 # Synthetic scanner regression literals in their original introduction only.
 ca8673429e57bbee06668196cd48649e09d4585d:scripts/test_secret_scan_allowances.py:generic-api-key:19
 ca8673429e57bbee06668196cd48649e09d4585d:scripts/test_secret_scan_allowances.py:generic-api-key:20

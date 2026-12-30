@@ -1,3 +1,12 @@
+# The allowlists below use targetRules, which needs 8.30 or later: an older
+# binary ignores the key and reports the synthetic fixtures as findings. This
+# line has to sit at the top level, where the CLI reads it and warns on a newer
+# requirement; under [extend] it is ignored without a word. The warning is not
+# an error, so the enforcement is the checksum-pinned 8.30.1 in
+# scripts/ci/install_gitleaks.sh and the exact version assertion in
+# scripts/test_secret_scan_allowances.py, not this line.
+minVersion = "8.30.1"
+
 [extend]
 useDefault = true
 
