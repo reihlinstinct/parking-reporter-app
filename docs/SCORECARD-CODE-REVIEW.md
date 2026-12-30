@@ -38,24 +38,30 @@ see a `COMMENTED` verdict, so the score is 0 no matter how the work is reviewed.
 ## Two ways out, and who decides
 
 1. **Record approvals in a state the API reflects.** Pally submits `APPROVE` when her verdict
-   is PASS and `CHANGES_REQUESTED` when it is not, keeping the verdict line in the body. That
-   makes the review state match the verdict, and Scorecard starts counting them. It changes a
-   working convention, so it needs the owner's decision and a matching edit to the Pally guide
-   and her skill.
+   is PASS and `CHANGES_REQUESTED` when it is not, keeping the verdict line in the body. Only
+   the `APPROVE` reviews would count for Scorecard; a `CHANGES_REQUESTED` would not. Two
+   effects make this a policy decision rather than a formatting one: an `APPROVE` counts as a
+   GitHub approval, so it carries weight in any required-approval gate and in the merge UI,
+   and a `CHANGES_REQUESTED` keeps the pull request from merging in GitHub until the next
+   review, which matches the intent of a blocking finding but puts a second mechanism beside
+   the gate's own. It changes a working convention, so it needs the owner's decision and a
+   matching edit to the Pally guide and her skill.
 2. **Document the equivalent gate and dismiss the alert with this evidence.** What this
    repository actually requires before a merge, stated as it is enforced here rather than as it
    is usually described:
    - green required checks at the head, from the branch protection on `main`;
    - a qualifying independent review on the pull request under the relaxed gate in
      [REVIEW_GATE.md](REVIEW_GATE.md) and the allowlist in `scripts/ci/review_gate.py`: a
-     nonempty, non-dismissed native review from an allowlisted reviewer that is not the author
-     and not a bot. It need not sit on the current head and need not carry a PASS verdict,
+     nonempty, non-dismissed native review from an allowlisted reviewer that is not the author,
+     not a bot, and does not declare itself non-independent. It need not sit on the current head
+     and need not carry a PASS verdict,
      though in this lane it does in practice. The gate records its result as three commit
      statuses, `Independent review gate`, `Qualified review completed` and `Review findings
      disposition`; all three are `success` on the merged head of every PR in the table above.
      They are not in the branch protection's required contexts, so the merge is conditioned on
      them by the gate's own workflow and the maintainer's practice rather than by protection;
-   - the privacy gate and the traffic-complaint-form gate, which do not depend on the review
+   - the three non-review gates in [REVIEW_GATE.md](REVIEW_GATE.md), privacy, the
+     traffic-complaint-form gate and the live-action gate, none of which depends on the review
      verdict.
 
    Signed commits are a merge convention here, not a check this repository runs: the working
