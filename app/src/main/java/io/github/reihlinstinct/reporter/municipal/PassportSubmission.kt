@@ -6,9 +6,11 @@ import io.github.reihlinstinct.reporter.security.ReporterSettings
 object PassportSubmission {
     // TODO: remove once a verified municipal passport contact type is supported.
     const val COMPATIBILITY_ID = "123456782"
-    // User-chosen: user states the 057 prefix is unassigned; unverified by us.
+    // Visibly non-real placeholder: the 050 mobile prefix with an all-zero subscriber, so
+    // the value cannot be read as a real subscriber number. It is sent only on the
+    // compatibility passport path, and the disclosure text names it to the reporter.
     // TODO remove with native international support.
-    const val INTERNATIONAL_PHONE_PLACEHOLDER = "0571234567"
+    const val INTERNATIONAL_PHONE_PLACEHOLDER = "0500000000"
     fun isIsraeliPhone(phone: String): Boolean = try {
         MunicipalPayloads.normalizePhone(phone).matches(Regex("05[0-9]{8}"))
     } catch (_: Exception) { false }

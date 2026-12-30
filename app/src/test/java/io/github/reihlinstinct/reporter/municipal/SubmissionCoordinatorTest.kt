@@ -161,6 +161,15 @@ class SubmissionCoordinatorTest {
             assertEquals(if (PassportSubmission.isIsraeliPhone(phone)) "0501234567" else PassportSubmission.INTERNATIONAL_PHONE_PLACEHOLDER, client.seenContact?.get("MobilePhoneNumber"))
         }
     }
+    @Test fun compatibilityPhonePlaceholderCannotReadAsARealSubscriberNumber() {
+        // The value is sent as the reporter's contact number on the compatibility path, so
+        // pin the property #1164 asked for: a mobile prefix with an all-zero subscriber.
+        assertTrue(
+            "placeholder reads as a real number: " + PassportSubmission.INTERNATIONAL_PHONE_PLACEHOLDER,
+            PassportSubmission.INTERNATIONAL_PHONE_PLACEHOLDER.matches(Regex("05[0-9]0{7}"))
+        )
+        assertTrue(PassportSubmission.isIsraeliPhone(PassportSubmission.INTERNATIONAL_PHONE_PLACEHOLDER))
+    }
     @Test fun israeliLandlinesRemainBlockedBeforeAnyNetwork() {
         for (passportMode in listOf(false, true)) for (phone in listOf("+97221234567", "97221234567", "021234567", "21234567", "26543210", "541234567", "501234567", "1234567", "14155552671", "+1234567", "+1234567890123456")) {
             val client = RecordingClient()
