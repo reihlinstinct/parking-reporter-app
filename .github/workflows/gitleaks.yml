@@ -33,6 +33,9 @@ jobs:
         env:
           GITLEAKS_BIN: ${{ runner.temp }}/pinned-gitleaks/gitleaks
         run: |
+          # The scripts skip when GITLEAKS_BIN is unset, which is right locally
+          # and wrong here: the pinned binary is the point of this step.
+          test -x "$GITLEAKS_BIN"
           python3 scripts/test_secret_scan_allowances.py
           python3 scripts/test_gitleaks_history.py
       - name: Scan full fetched history with unchanged repository policy

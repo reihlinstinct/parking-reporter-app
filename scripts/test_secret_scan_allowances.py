@@ -9,6 +9,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 BIN = os.environ.get('GITLEAKS_BIN')
 
+# A skip is right on a developer machine and wrong in CI: the pinned binary is
+# installed by scripts/ci/install_gitleaks.sh, so a missing one there means the
+# regression silently did not run.
+if os.environ.get('CI') and not BIN:
+    raise SystemExit('CI must set GITLEAKS_BIN to the checksum-verified 8.30.1 binary')
+
 
 @unittest.skipUnless(BIN, 'Set GITLEAKS_BIN to the verified 8.30.1 binary')
 class ScannerAllowanceTest(unittest.TestCase):
@@ -40,14 +46,25 @@ class ScannerAllowanceTest(unittest.TestCase):
             put(current+'registry/VehicleRegistryClientTest.kt', 'api_key = "' + 'syntheticOTHER' + 'key01234567890123456789' + '"\n')
             # Same known synthetic value outside the two exact paths must be detected.
             put('outside.kt', fixture)
+            # A different value in the LEGACY registry path must be detected: the
+            # allowance is one exact value, not the path.
+            put(legacy+'registry/VehicleRegistryClientTest.kt',
+                'api_key = "' + 'syntheticLEGACY' + 'key01234567890123456789' + '"\n')
             # A different credential rule in the allowed file must still be detected.
             token = 'gh'+'p_'+'Ab3Cd4Ef5Gh6Ij7Kl8Mn9Op0Qr1St2Uv3Wx4'
-            put(current+'security/ReviewRecoveryCodecTest.kt', comment+'token = "'+token+'"\n')
+            # The allowed codec COMMENT line with a real generic key under it must
+            # be detected: the allowance is that exact line, not the file. The
+            # github-pat rule keeps the second negative control from earlier.
+            other = 'syntheticOTHER' + 'key01234567890123456789'
+            put(current+'security/ReviewRecoveryCodecTest.kt',
+                comment + 'api_key = "' + other + '"\n' + 'token = "' + token + '"\n')
             code, findings = scan()
             self.assertNotEqual(0, code)
             pairs = {(f['File'], f['RuleID']) for f in findings}
             self.assertIn((current+'registry/VehicleRegistryClientTest.kt','generic-api-key'), pairs)
+            self.assertIn((legacy+'registry/VehicleRegistryClientTest.kt','generic-api-key'), pairs)
             self.assertIn(('outside.kt','generic-api-key'), pairs)
+            self.assertIn((current+'security/ReviewRecoveryCodecTest.kt','generic-api-key'), pairs)
             self.assertTrue(any(path == current+'security/ReviewRecoveryCodecTest.kt' and rule != 'generic-api-key'
                                 for path, rule in pairs))
 
