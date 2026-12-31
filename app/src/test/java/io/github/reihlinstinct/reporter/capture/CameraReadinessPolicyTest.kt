@@ -34,6 +34,29 @@ class CameraReadinessPolicyTest {
         assertTrue(policy.settled)
     }
 
+    @Test fun publishingHandsTheSettledValuesToTheScreenState() {
+        // What the screen actually does after every mutation: copy the outcome into Compose state,
+        // because a plain object read during composition would not trigger recomposition.
+        val policy = CameraReadinessPolicy()
+        var shownReady: Boolean? = null
+        var shownError: String? = null
+        policy.timedOut()
+        policy.publish({ shownReady = it }, { shownError = it })
+        assertEquals(false, shownReady)
+        assertEquals("capture.camera_unavailable", shownError)
+    }
+
+    @Test fun publishingAfterABindClearsTheErrorOnScreen() {
+        val policy = CameraReadinessPolicy()
+        policy.timedOut()
+        policy.bound()
+        var shownReady: Boolean? = null
+        var shownError: String? = null
+        policy.publish({ shownReady = it }, { shownError = it })
+        assertEquals(true, shownReady)
+        assertNull(shownError)
+    }
+
     @Test fun aLateBindOverridesTheTimeout() {
         val policy = CameraReadinessPolicy()
         policy.timedOut()

@@ -48,7 +48,7 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
         val handler = Handler(Looper.getMainLooper())
         val guard = Runnable {
             readiness.timedOut()
-            if (!ready && readiness.errorKey != null) error = readiness.errorKey
+            readiness.publish({ ready = it }, { error = it })
         }
         handler.postDelayed(guard, CAMERA_READY_TIMEOUT_MS)
         onDispose {
@@ -69,11 +69,10 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
                         readiness.bound()
-                        ready = readiness.ready
-                        error = readiness.errorKey
+                        readiness.publish({ ready = it }, { error = it })
                     } catch (_: Exception) {
                         readiness.bindFailed()
-                        error = readiness.errorKey
+                        readiness.publish({ ready = it }, { error = it })
                     }
                 }, ContextCompat.getMainExecutor(ctx))
             }

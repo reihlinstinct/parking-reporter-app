@@ -34,3 +34,15 @@ internal class CameraReadinessPolicy(private val unavailableKey: String = CAMERA
         if (!ready && errorKey == null) errorKey = unavailableKey
     }
 }
+
+/**
+ * Hand the settled values to the screen's Compose state.
+ *
+ * The screen does not read this object during composition - a plain object would not trigger
+ * recomposition. Every mutation is followed by this call, which writes the Compose state on the
+ * same main-thread callback, so the redraw follows from the Compose state itself.
+ */
+internal inline fun CameraReadinessPolicy.publish(onReady: (Boolean) -> Unit, onError: (String?) -> Unit) {
+    onReady(ready)
+    onError(errorKey)
+}
