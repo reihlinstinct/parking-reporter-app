@@ -159,6 +159,7 @@ class ReviewCaptureReportsExtractionTest {
         "ReviewTexts.kt" to "src/main/java/io/github/reihlinstinct/reporter/ui/ReviewTexts.kt",
         "ReportsScreen.kt" to "src/main/java/io/github/reihlinstinct/reporter/ui/ReportsScreen.kt",
         "CaptureScreen.kt" to "src/main/java/io/github/reihlinstinct/reporter/capture/CaptureScreen.kt",
+        "CameraReadinessPolicy.kt" to "src/main/java/io/github/reihlinstinct/reporter/capture/CameraReadinessPolicy.kt",
         "AppShell.kt" to "src/main/java/io/github/reihlinstinct/reporter/ui/AppShell.kt",
     )
 
@@ -190,7 +191,7 @@ class ReviewCaptureReportsExtractionTest {
     @Test
     fun everyUsedKeyExistsInAllFiveLanguagesAndEveryScreenKeyIsUsed() {
         val used = keysNamedIn("ReviewRecoveryControls.kt") + keysNamedIn("ReviewScreen.kt") + keysNamedIn("ReviewTexts.kt") +
-            keysNamedIn("ReportsScreen.kt") + keysNamedIn("CaptureScreen.kt")
+            keysNamedIn("ReportsScreen.kt") + keysNamedIn("CaptureScreen.kt") + keysNamedIn("CameraReadinessPolicy.kt")
         for (key in used) {
             val entry = catalog.rawEntry(key)
             assertTrue("$key is used but missing from strings.json", entry != null)

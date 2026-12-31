@@ -1,6 +1,8 @@
 package io.github.reihlinstinct.reporter.capture
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -21,19 +23,38 @@ import io.github.reihlinstinct.reporter.i18n.ProvideStringsIfMissing
 import java.io.File
 import java.util.UUID
 
+// How long the capture screen waits for CameraX before showing "camera unavailable". Well under the
+// e2e test's 30 s wait, so a hung emulator camera becomes a clear skip instead of a timeout.
+private const val CAMERA_READY_TIMEOUT_MS = 12_000L
+
 /** Permission must be granted by the caller. Original JPEG is written once, never re-encoded. */
 @Composable
 fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val capture = remember { ImageCapture.Builder().build() }
+    val readiness = remember { CameraReadinessPolicy() }
     var ready by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
     // A catalog key, translated when shown so it follows a language switch.
     var error by remember { mutableStateOf<String?>(null) }
     val providerFuture = remember { ProcessCameraProvider.getInstance(context) }
     DisposableEffect(lifecycle) {
-        onDispose { if (providerFuture.isDone) providerFuture.get().unbindAll() }
+        // CameraX can hang instead of failing: on an emulator without a usable virtual camera the
+        // provider future never completes, and bindToLifecycle can block, so neither `ready` nor
+        // `error` is ever set and the shutter stays disabled with no explanation. A user would sit
+        // in front of a dead screen. Bound the wait here and fall back to the same "camera
+        // unavailable" state the exception path already uses, so the screen always resolves.
+        val handler = Handler(Looper.getMainLooper())
+        val guard = Runnable {
+            readiness.timedOut()
+            readiness.publish({ ready = it }, { error = it })
+        }
+        handler.postDelayed(guard, CAMERA_READY_TIMEOUT_MS)
+        onDispose {
+            handler.removeCallbacks(guard)
+            if (providerFuture.isDone) providerFuture.get().unbindAll()
+        }
     }
     ProvideStringsIfMissing {
     val s = LocalStrings.current
@@ -47,8 +68,12 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
                         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
-                        ready = true
-                    } catch (_: Exception) { error = "capture.camera_unavailable" }
+                        readiness.bound()
+                        readiness.publish({ ready = it }, { error = it })
+                    } catch (_: Exception) {
+                        readiness.bindFailed()
+                        readiness.publish({ ready = it }, { error = it })
+                    }
                 }, ContextCompat.getMainExecutor(ctx))
             }
         }, modifier = Modifier.weight(1f).fillMaxWidth())
