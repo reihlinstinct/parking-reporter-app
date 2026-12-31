@@ -273,6 +273,15 @@ class SourceTest(unittest.TestCase):
         rows=self.checks+[dict(name=n,status='in_progress',conclusion=None) for n in ['submission-source','submit-one']]
         self.guard(checks=rows)
 
+    def test_packaging_rows_never_close_the_filing_route(self):
+        # Packaging is dispatched on main, so its row lands on the head this lane files from.
+        # A failed or still-running packaging attempt says nothing about the source's
+        # technical CI and must not make the head unfilable.
+        for row in [dict(name='package',status='completed',conclusion='failure'),
+                    dict(name='package',status='in_progress',conclusion=None),
+                    dict(name='package',status='completed',conclusion='success')]:
+            self.guard(checks=self.checks+[row])
+
     def test_bad_expiry_digest_private_ref_path_and_fence_refused(self):
         for change in [dict(SUBMISSION_EXPIRES_AT=self.now.isoformat()),
                        dict(SUBMISSION_EXPIRES_AT=(self.now+timedelta(hours=7)).isoformat()),
