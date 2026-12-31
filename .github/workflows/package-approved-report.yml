@@ -34,7 +34,7 @@ jobs:
     name: package
     # This lane builds a package and stops. It makes no municipal request, holds no
     # municipal or reporter credential, dispatches nothing and cannot create a case.
-    if: "${{ ((github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') || (github.repository == 'civic-form-tools/parking-reporter-app' && github.repository_id == '1475764912')) && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && github.ref == 'refs/heads/main' }}"
+    if: "${{ (github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') && (github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && github.ref == 'refs/heads/main') }}"
     environment: package-approved-report
     runs-on: ubuntu-24.04
     timeout-minutes: 30
