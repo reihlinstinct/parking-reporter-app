@@ -94,16 +94,17 @@ class CameraAppendE2eTest {
 
     @Test fun cameraShotIsAddedToTheSameReportAndClaimed() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        // Probe BEFORE driving the UI: android.yml configures no virtual camera, and CameraX
-        // then hangs binding instead of failing, so the capture screen shows neither shutter
-        // nor the unavailable message (run 45032927389 timed out on all three APIs). Skip
-        // ONLY on a successfully queried empty list: a missing service or a query failure is
-        // a broken environment and must fail loudly, never masquerade as "no camera".
+        // Probe BEFORE driving the UI: on an image whose camera never answers, CameraX hangs
+        // binding instead of failing, so the capture screen shows neither shutter nor the
+        // unavailable message (run 45032927389 timed out on all three APIs). android.yml now
+        // starts the emulator with an emulated back camera (issue 1213), so an empty list here
+        // means this image still has no camera: skip on a successfully queried empty list, and
+        // let a missing service or a failed query fail loudly rather than read as "no camera".
         val cameraManager = requireNotNull(context.getSystemService(CameraManager::class.java)) {
             "CameraManager service unavailable; environment is broken, not camera-less"
         }
         val cameraIds = cameraManager.cameraIdList.toList()
-        assumeTrue("Emulator has no camera device (android.yml configures no virtual camera); append not exercised",
+        assumeTrue("Emulator has no camera device even with -camera-back emulated (issue 1213); append not exercised",
             cameraIds.isNotEmpty())
         // Listing a camera id does not prove CameraX binds it (issue 1212): on an image whose virtual
         // camera never answers, the bind hangs and the screen shows neither shutter nor message. Probe
