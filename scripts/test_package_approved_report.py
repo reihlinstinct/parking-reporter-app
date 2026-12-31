@@ -121,10 +121,27 @@ class PackageLaneTests(unittest.TestCase):
             for prefix in ('cases/000/', 'cases/001/'):
                 archive.writestr(prefix + 'trial.json', b'{}')
         target = self.root / 'lifted.zip'
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'exactly one case'):
             lane._single_case_package(two, target, reader_pin)
         self.assertFalse(target.exists())
-        self.assertFalse(two.exists())
+        # The guard refuses before the batch zip is consumed, so the input survives.
+        self.assertTrue(two.exists())
+
+    def test_lifter_leaves_a_pre_existing_target_alone(self):
+        import zipfile
+        result = self.package()
+        pins = result['pins']
+        reader_pin = dict(trialSha256=pins['jsonSha256'], originalSha256=pins['originalSha256'],
+                          outgoingSha256=pins['outgoingSha256'])
+        two = self.root / 'two.zip'
+        with zipfile.ZipFile(two, 'x') as archive:
+            for prefix in ('cases/000/', 'cases/001/'):
+                archive.writestr(prefix + 'trial.json', b'{}')
+        target = self.root / 'occupied.zip'
+        target.write_bytes(b'not ours')
+        with self.assertRaisesRegex(ValueError, 'exactly one case'):
+            lane._single_case_package(two, target, reader_pin)
+        self.assertEqual(target.read_bytes(), b'not ours')
 
     def test_source_guard_accepts_only_green_completed_checks(self):
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
