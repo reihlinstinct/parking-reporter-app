@@ -94,6 +94,22 @@ class PackageLaneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.package()
 
+    def test_package_is_the_flat_single_case_layout_the_filing_lane_reads(self):
+        # The builder emits the batch layout; the filing lane's reader wants trial.json at
+        # the root. The lane must emit what the filer can actually read.
+        import zipfile
+        from approved_report import validate_package
+        result = self.package()
+        names = sorted(zipfile.ZipFile(self.out / 'approved-report-package.zip').namelist())
+        self.assertEqual(names, ['originals/photo-1.jpg', 'photos/approved-1.jpg', 'trial.json'])
+        self.assertFalse((self.out / 'approved-report-batch.zip').exists())
+        pins = result['pins']
+        reader_pin = dict(trialSha256=pins['jsonSha256'], originalSha256=pins['originalSha256'],
+                          outgoingSha256=pins['outgoingSha256'])
+        manifest, photos = validate_package(self.out / 'approved-report-package.zip', reader_pin)
+        self.assertEqual(manifest['report']['reportId'], 'one')
+        self.assertEqual(sorted(photos), ['photos/approved-1.jpg'])
+
     def test_source_guard_accepts_only_green_completed_checks(self):
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
                                     {'name': 'scan', 'status': 'completed', 'conclusion': 'skipped'}]), 2)
