@@ -39,20 +39,26 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
     // A catalog key, translated when shown so it follows a language switch.
     var error by remember { mutableStateOf<String?>(null) }
     val providerFuture = remember { ProcessCameraProvider.getInstance(context) }
-    DisposableEffect(lifecycle) {
-        // CameraX can hang instead of failing: on an emulator without a usable virtual camera the
-        // provider future never completes, and bindToLifecycle can block, so neither `ready` nor
-        // `error` is ever set and the shutter stays disabled with no explanation. A user would sit
-        // in front of a dead screen. Bound the wait here and fall back to the same "camera
-        // unavailable" state the exception path already uses, so the screen always resolves.
-        val handler = Handler(Looper.getMainLooper())
-        val guard = Runnable {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    // CameraX can hang instead of failing: on an emulator without a usable virtual camera the
+    // provider future never completes, and bindToLifecycle can block, so neither `ready` nor
+    // `error` is ever set and the shutter stays disabled with no explanation. A user would sit
+    // in front of a dead screen. Bound the wait here and fall back to the same "camera
+    // unavailable" state the exception path already uses, so the screen always resolves.
+    //
+    // The guard exists only while readiness is unresolved. Once the camera binds or the bind
+    // throws, it is cancelled: publishing from a stale timeout would write `error = null` and
+    // clear a `capture.failed` message that a capture error set in the meantime.
+    val readinessGuard = remember(readiness) {
+        Runnable {
             readiness.timedOut()
             readiness.publish({ ready = it }, { error = it })
         }
-        handler.postDelayed(guard, CAMERA_READY_TIMEOUT_MS)
+    }
+    DisposableEffect(lifecycle) {
+        mainHandler.postDelayed(readinessGuard, CAMERA_READY_TIMEOUT_MS)
         onDispose {
-            handler.removeCallbacks(guard)
+            mainHandler.removeCallbacks(readinessGuard)
             if (providerFuture.isDone) providerFuture.get().unbindAll()
         }
     }
@@ -69,9 +75,11 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
                         readiness.bound()
+                        mainHandler.removeCallbacks(readinessGuard)
                         readiness.publish({ ready = it }, { error = it })
                     } catch (_: Exception) {
                         readiness.bindFailed()
+                        mainHandler.removeCallbacks(readinessGuard)
                         readiness.publish({ ready = it }, { error = it })
                     }
                 }, ContextCompat.getMainExecutor(ctx))
