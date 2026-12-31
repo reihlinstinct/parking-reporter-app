@@ -45,6 +45,7 @@ EXPECTED_JOB_COUNTS = {
     'namespace-upgrade-proof.yml': 1,
     'persistent-preview.yml': 1,
     'privacy-guard.yml': 1,
+    'package-approved-report.yml': 1,
     'private-ocr-benchmark.yml': 1,
     'readme-dashboard.yml': 2,
     'release.yml': 2,
