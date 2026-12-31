@@ -28,6 +28,11 @@ REQUIRED_CHECKS = {'build', 'emulator', 'emulator (29)', 'emulator (30)', 'emula
                    'standalone', 'Scaffolding and policy checks', 'Python tooling smoke test',
                    'Live staging regression (first-install files dir)', 'layout',
                    'Scorecard regression guard'}
+# Check rows this lane and its sibling lane write themselves. Packaging is dispatched on
+# main, so its `package` row lands on the head this lane would file from; it describes that
+# packaging attempt, not the source's technical CI, and one failed packaging dispatch must
+# not close the filing route (docs/SUBMISSION_BRANCH.md, "Keeping the route open").
+LANE_CHECK_NAMES = frozenset({'submission-source', 'submit-one', 'package'})
 
 
 class RedirectRefused(ValueError):
@@ -282,7 +287,7 @@ def _source_guard_once(env, read):
     # This workflow's own checks are necessarily running. Everything else must
     # already have passed on the approved source commit. Explicit-source review
     # status was checked above; it is separate from this technical-CI inventory.
-    rows = [c for c in rows if c.get('name') not in {'submission-source', 'submit-one'}]
+    rows = [c for c in rows if c.get('name') not in LANE_CHECK_NAMES]
     names = {c['name'] for c in rows}
     need(REQUIRED_CHECKS <= names, 'source technical checks missing')
     diagnostics.check_green(rows, 'source technical CI is not green', REQUIRED_CHECKS)
