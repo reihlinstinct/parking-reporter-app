@@ -99,13 +99,27 @@ def verify_source(sha, token, repo, fetch=None):
 def _single_case_package(batch_zip, target, pin):
     """Rewrite the batch package as the flat single-case layout the filing lane reads."""
     from approved_report import validate_package
-    with zipfile.ZipFile(batch_zip) as source:
-        names = [name for name in source.namelist() if name.startswith(CASE_PREFIX)]
-        need(bool(names), 'package has no case')
-        with zipfile.ZipFile(target, 'x', zipfile.ZIP_DEFLATED) as archive:
-            for name in sorted(names):
-                archive.writestr(name[len(CASE_PREFIX):], source.read(name))
-    validate_package(target, pin)
+    try:
+        with zipfile.ZipFile(batch_zip) as source:
+            # The single-case assumption is stated here, not only in the caller: exactly
+            # one case directory, and it is the one this lane lifts.
+            cases = {name.split('/')[0] for name in source.namelist() if name.startswith('cases/')}
+            need(cases == {CASE_PREFIX.split('/')[0]}, 'package must hold exactly one case')
+            names = [name for name in source.namelist() if name.startswith(CASE_PREFIX)]
+            need(bool(names), 'package has no case')
+            with zipfile.ZipFile(target, 'x', zipfile.ZIP_DEFLATED) as archive:
+                for name in sorted(names):
+                    archive.writestr(name[len(CASE_PREFIX):], source.read(name))
+        validate_package(target, pin)
+    except BaseException:
+        # Leave nothing half-written behind: a local retry into the same directory must
+        # reach the real refusal, not the empty-directory check.
+        for path in (target, batch_zip):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        raise
     return target
 
 

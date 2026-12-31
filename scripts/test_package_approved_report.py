@@ -110,6 +110,22 @@ class PackageLaneTests(unittest.TestCase):
         self.assertEqual(manifest['report']['reportId'], 'one')
         self.assertEqual(sorted(photos), ['photos/approved-1.jpg'])
 
+    def test_lifter_refuses_more_than_one_case_and_cleans_up(self):
+        import zipfile
+        result = self.package()
+        pins = result['pins']
+        reader_pin = dict(trialSha256=pins['jsonSha256'], originalSha256=pins['originalSha256'],
+                          outgoingSha256=pins['outgoingSha256'])
+        two = self.root / 'two.zip'
+        with zipfile.ZipFile(two, 'x') as archive:
+            for prefix in ('cases/000/', 'cases/001/'):
+                archive.writestr(prefix + 'trial.json', b'{}')
+        target = self.root / 'lifted.zip'
+        with self.assertRaises(ValueError):
+            lane._single_case_package(two, target, reader_pin)
+        self.assertFalse(target.exists())
+        self.assertFalse(two.exists())
+
     def test_source_guard_accepts_only_green_completed_checks(self):
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
                                     {'name': 'scan', 'status': 'completed', 'conclusion': 'skipped'}]), 2)
