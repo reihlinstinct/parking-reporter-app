@@ -39,6 +39,18 @@ jobs:
           - api: "37.0"
             emu_gpu: guest
             emu_features: -feature -ReadColorBufferDma
+          # #1213: 33/34/35 only ever run here, so without a virtual camera the
+          # append e2e suite would skip on them every week and nothing would say
+          # so. The gate then requires the suite to have actually run.
+          - api: "33"
+            emu_features: -camera-back emulated
+            append_gate: "1"
+          - api: "34"
+            emu_features: -camera-back emulated
+            append_gate: "1"
+          - api: "35"
+            emu_features: -camera-back emulated
+            append_gate: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -81,9 +93,14 @@ jobs:
             adb shell am instrument -w -r il.sidewalks.reporter.test/androidx.test.runner.AndroidJUnitRunner > app/build/reports/androidTests/instrumentation.txt 2>&1; echo $? > app/build/reports/androidTests/instrumentation.rc; cat app/build/reports/androidTests/instrumentation.txt
             adb logcat -d -v threadtime > app/build/reports/androidTests/logcat.txt || true
             python3 scripts/test_summary.py --title 'Instrumented tests (emulator, API ${{ matrix.api }})' --instrumentation app/build/reports/androidTests/instrumentation.txt --check; echo $? > app/build/reports/androidTests/summary.rc
+            # #1213: on the camera legs the append suite must have run, not skipped. One line, and the
+            # code goes to a file: the action gives each script line its own sh, and a failure here must
+            # not skip the screenshot collection below. The recorded code is checked at the end.
+            if [ "${{ matrix.append_gate }}" = "1" ]; then python3 scripts/require_append_e2e_ran.py --instrumentation app/build/reports/androidTests/instrumentation.txt; else true; fi; echo $? > app/build/reports/androidTests/append-gate.rc
             for f in $(adb shell run-as il.sidewalks.reporter ls files/ | tr -d '\r' | grep '\.png$'); do adb shell run-as il.sidewalks.reporter cat "files/$f" > "app/build/reports/androidTests/screenshots/$f" || true; done
             test "$(cat app/build/reports/androidTests/instrumentation.rc)" = "0"
             test "$(cat app/build/reports/androidTests/summary.rc)" = "0"
+            test "$(cat app/build/reports/androidTests/append-gate.rc)" = "0"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
