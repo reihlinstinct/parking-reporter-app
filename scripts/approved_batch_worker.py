@@ -153,7 +153,10 @@ def _source_guard_once(env, read, pin=None):
     ids = [row.get('id') for row in rows if isinstance(row, dict)]
     need(len(ids) == total and all(type(i) is int and i > 0 for i in ids)
          and len(set(ids)) == total, incomplete)
-    rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch'}]
+    # This workflow's own rows, and the packaging lane's `package` row: packaging is
+    # dispatched on main, so its row lands on the head this lane files from and says
+    # nothing about the source's technical CI (issue #1220).
+    rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch', 'package'}]
     need(REQUIRED_CHECKS <= {r.get('name') for r in rows}, 'batch technical checks missing')
     diagnostics.check_green(rows, 'batch main technical CI not green', REQUIRED_CHECKS)
 

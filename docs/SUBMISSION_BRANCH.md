@@ -46,8 +46,8 @@ of 2026-12-31 after a day of merges, and is refused by the zero-behind rule, by
 design. There is no kept-aside branch that silently outranks main.
 
 What actually keeps the route open is therefore the state of the commit the
-lane has to file from, and two things on that commit can close it without any
-review failing:
+lane has to file from. After the lane-row fixes, one thing on that commit can
+still close a route without any review failing, and one used to:
 
 - A skipped check that is not a technical requirement of this lane. On a push
   to main the `README dashboard` workflow (readme-dashboard.yml) legitimately
@@ -56,13 +56,18 @@ review failing:
   only inside a suite that also skipped `Scorecard analysis`. So a packaging
   dispatch against a head that carries `publish = skipped` refuses with
   `required source check was skipped: publish` before it reads the package.
-- A failed `package` row. Packaging is dispatched on `main`, so its own check
-  row lands on the head it was dispatched from. The packaging lane ignores that
-  row (`SELF_CHECK_NAMES` in scripts/package_approved_report.py), so a failed
-  packaging attempt never blocks a later packaging dispatch; the filing lane
-  used to count it and refused the whole head. Filing now ignores its own rows
-  and the packaging lane's (`LANE_CHECK_NAMES` in scripts/submission_branch.py),
-  so a packaging attempt can no longer close the filing route either.
+- A failed `package` row, historically. Packaging is dispatched on `main`, so
+  its own check row lands on the head it was dispatched from. The packaging lane
+  ignores that row (`SELF_CHECK_NAMES` in scripts/package_approved_report.py), so
+  a failed packaging attempt never blocks a later packaging dispatch; the filing
+  lanes used to count it and refuse the whole head. They no longer do:
+  `submission-branch` ignores it through `LANE_CHECK_NAMES` in
+  scripts/submission_branch.py, and the batch, issue-batch and photo-append
+  routes ignore it in the shared worker guard
+  (`approved_batch_worker._source_guard_once`, which
+  `approved_photo_append.source_guard` wraps). The packaging lane also refuses
+  `source_sha` equal to its own dispatch head outright now, so that mis-pin
+  cannot leave the row in the first place.
 
 Operating rule that still holds: dispatch packaging from a source that carries
 no skipped `publish` row (a recent merge commit rather than the tip of main).
@@ -123,16 +128,24 @@ municipal request. Its `source_sha` is the exact green commit whose code builds 
 Two rules for the operator:
 
 - `source_sha` must be a commit other than the head of the ref you dispatch from. Dispatching a
-  workflow creates its own check run on that ref's head, so pinning `source_sha` to the same commit
-  makes the lane read its own in-flight run. The lane excludes only its exact own `package` check,
-  including a completed failure left by an earlier attempt on that commit, because that row is
-  evidence about a package attempt and not about the source. Every other run on the commit must still
-  be completed and green, and the lane reads every page of the inventory or refuses as incomplete.
-- A failed `package` check row left on main's head cannot be deleted, and every filing lane
-  (`submission-branch`, `approved-case-batch`, the hybrid) reads the whole check-run inventory on
-  main's head. One failed packaging attempt therefore refuses all of them until main advances by a
-  commit. Pin a prior fully green commit instead of main's tip, and re-dispatch rather than leaving a
-  red row behind.
+  workflow creates its own check run on that ref's head, so the lane refuses outright when
+  `source_sha` equals the dispatched head (`packaging source is the dispatch head`), before it reads
+  any check row, checks out the private package or reads anything. `dispatch_sha` must be absent or
+  an exact commit; an empty or malformed value is refused rather than skipped. For a source that is
+  not the dispatch head, the lane still excludes only its exact own `package` check, including a
+  completed failure left by an earlier attempt on that commit, because that row is evidence about a
+  package attempt and not about the source. Every other run on the commit must still be completed and
+  green, and the lane reads every page of the inventory or refuses as incomplete.
+- A failed `package` check row left on main's head cannot be deleted, so it used to refuse every
+  filing lane that read the whole inventory on that head. Since #1230 and #1231 none of them counts
+  it: `submission-branch` ignores it through `LANE_CHECK_NAMES`, and every route in the shared
+  worker guard (`approved_batch_worker._source_guard_once`: the approved-case batch, the issue
+  batches, the fenced direct case and the release route, plus the photo-append lane that wraps it)
+  ignores it beside its own `batch-source` and `submit-batch` rows. The separate
+  `live-batch-hybrid.yml` prepare workflow is disabled and runs no check-run guard of its own. What
+  still closes a route is a genuinely failed technical row, a missing required check, or a pending
+  one, so the operating rule is unchanged in spirit: pin a prior fully green commit rather than
+  main's tip, and do not leave a red technical row behind.
 
 ## General approved-report batch (`FILE_APPROVED_REPORT_BATCH_ONCE`)
 

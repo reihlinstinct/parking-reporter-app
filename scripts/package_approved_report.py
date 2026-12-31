@@ -70,9 +70,18 @@ def _api(path, token, urlopen=urllib.request.urlopen):
         need(False, 'source checks unreadable')
 
 
-def verify_source(sha, token, repo, fetch=None):
-    """Refuse a source that is not an exact commit with green completed checks."""
+def verify_source(sha, token, repo, fetch=None, dispatch_sha=None):
+    """Refuse a source that is not an exact commit with green completed checks.
+
+    Also refuse a source that is the head of the ref this dispatch runs on: the dispatch
+    writes its own check row there, so the lane would read that row instead of source
+    evidence. `dispatch_sha` must be absent or an exact commit, and must not equal `sha`;
+    the refusal happens before any check-run fetch, private checkout or package read.
+    """
     need(isinstance(sha, str) and re.fullmatch('[0-9a-f]{40}', sha), 'exact 40-hex source commit required')
+    need(dispatch_sha is None or (isinstance(dispatch_sha, str) and re.fullmatch('[0-9a-f]{40}', dispatch_sha)),
+         'dispatch head refused')
+    need(dispatch_sha is None or dispatch_sha != sha, 'packaging source is the dispatch head')
     need(isinstance(repo, str) and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo), 'repository refused')
     need(isinstance(token, str) and bool(token), 'checks token unavailable')
     fetch = fetch or _api

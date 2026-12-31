@@ -176,6 +176,14 @@ class SourceTest(unittest.TestCase):
         self.guard(checks=self.checks + [dict(id=500, name='batch-source',
                                              status='in_progress', conclusion=None)])
 
+    def test_packaging_rows_do_not_close_the_batch_lane(self):
+        # Packaging is dispatched on main, so its row lands on the head this lane files
+        # from; a failed or running packaging attempt is not source evidence (#1220).
+        self.guard(checks=self.checks + [dict(id=600, name='package',
+                                             status='completed', conclusion='failure')])
+        self.guard(checks=self.checks + [dict(id=601, name='package',
+                                             status='in_progress', conclusion=None)])
+
     def test_running_own_checks_do_not_deadlock(self):
         self.guard(checks=self.checks+[dict(id=i,name=n,status='in_progress',conclusion=None)
                                       for i,n in enumerate(('batch-source','submit-batch'),500)])

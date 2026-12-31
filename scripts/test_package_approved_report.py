@@ -183,6 +183,23 @@ class PackageLaneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'}], sha='a' * 39)
 
+    def test_source_guard_refuses_the_dispatch_head_as_its_own_source(self):
+        # A workflow dispatch writes a check row on the dispatched ref's head. Reading that head
+        # as the source makes the lane refuse itself and leaves a failed row behind (#1220).
+        green = [{'name': 'build', 'status': 'completed', 'conclusion': 'success'}]
+        payload = {'check_runs': green, 'total_count': len(green)}
+        def refuse_to_read(path, token):
+            raise AssertionError('the dispatch-head refusal must happen before any check read')
+        with self.assertRaisesRegex(ValueError, 'packaging source is the dispatch head'):
+            lane.verify_source('a' * 40, 'token', 'reihlinstinct/parking-reporter-app',
+                               fetch=refuse_to_read, dispatch_sha='a' * 40)
+        for bad in ('', 'main', 'a' * 39, 'g' * 40):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'dispatch head refused'):
+                lane.verify_source('a' * 40, 'token', 'reihlinstinct/parking-reporter-app',
+                                   fetch=refuse_to_read, dispatch_sha=bad)
+        self.assertEqual(lane.verify_source('a' * 40, 'token', 'reihlinstinct/parking-reporter-app',
+                                            fetch=lambda path, token: payload, dispatch_sha='b' * 40), 1)
+
     def test_source_guard_refuses_a_skipped_required_check(self):
         # A skipped required build or test says nothing about the source. Only the
         # checks that are skipped on purpose on this path stay green when skipped.
