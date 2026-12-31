@@ -165,6 +165,11 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_coverage_scope.py' -v
           python3 -m unittest discover -s tests -p 'test_upgrade*.py' -v
           python3 -m unittest discover -s tests -p 'test_namespace_upgrade_workflow.py' -v
+      - name: Append e2e gate and emulator script shape regressions (offline)
+        # The gate decides a device run, so its own tests must run without one.
+        run: |
+          python3 -m unittest discover -s tests -p 'test_require_append_e2e_ran.py' -v
+          python3 -m unittest discover -s tests -p 'test_emulator_script_shape.py' -v
       - name: Preview signing material staging regressions (synthetic only)
         run: python3 -m unittest discover -s tests -p 'test_preview_signing.py' -v
       - name: Standalone bridge dependency integrity tripwires

@@ -88,5 +88,35 @@ class EmulatorScriptShapeTest(unittest.TestCase):
         self.assertGreater(check_index, screenshots)
 
 
+class CIWiringTest(unittest.TestCase):
+    """A test nobody runs protects nothing.
+
+    tests/ suites are not covered by test_script_ci_coverage.py, which reads
+    only scripts/test_*.py, so each new tests/ file has to be wired by hand.
+    These two are the gate's own tests: wire them, and keep them wired.
+    """
+
+    WIRED = ('test_require_append_e2e_ran.py', 'test_emulator_script_shape.py')
+
+    def run_lines(self):
+        lines = []
+        for workflow in sorted((ROOT / '.github' / 'workflows').glob('*.yml')):
+            for line in workflow.read_text(encoding='utf-8').splitlines():
+                stripped = line.strip()
+                if stripped.startswith('#'):
+                    continue
+                if 'python' in stripped and 'unittest' in stripped:
+                    lines.append(stripped)
+        return lines
+
+    def test_both_suites_are_run_by_a_workflow(self):
+        lines = self.run_lines()
+        for suite in self.WIRED:
+            with self.subTest(suite=suite):
+                self.assertTrue(
+                    any(suite in line for line in lines),
+                    'no workflow runs ' + suite)
+
+
 if __name__ == '__main__':
     unittest.main()
