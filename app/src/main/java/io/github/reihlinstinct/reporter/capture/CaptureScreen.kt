@@ -51,12 +51,19 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
     // clear a `capture.failed` message that a capture error set in the meantime.
     val readinessGuard = remember(readiness) {
         Runnable {
+            // Fail-safe: if readiness settled while this was queued (a bind, a bind failure or
+            // an earlier timeout), publishing now would write a stale `error` over the screen.
+            if (!readiness.shouldPublishTimeout()) return@Runnable
             readiness.timedOut()
             readiness.publish({ ready = it }, { error = it })
         }
     }
     DisposableEffect(lifecycle) {
-        mainHandler.postDelayed(readinessGuard, CAMERA_READY_TIMEOUT_MS)
+        // The effect re-runs when its lifecycle key changes. Once readiness is settled the guard
+        // must not be armed again, or the same stale publish could reappear on a restart.
+        if (readiness.shouldPublishTimeout()) {
+            mainHandler.postDelayed(readinessGuard, CAMERA_READY_TIMEOUT_MS)
+        }
         onDispose {
             mainHandler.removeCallbacks(readinessGuard)
             if (providerFuture.isDone) providerFuture.get().unbindAll()

@@ -79,4 +79,19 @@ class CameraReadinessPolicyTest {
         assertTrue(policy.ready)
         assertNull(policy.errorKey)
     }
+
+    @Test fun theTimeoutOnlyPublishesWhileReadinessIsUnresolved() {
+        // The screen's guard asks this before arming and again before publishing, so a guard that
+        // was queued and then overtaken cannot write a stale error over the screen.
+        val policy = CameraReadinessPolicy()
+        assertTrue(policy.shouldPublishTimeout())
+        policy.bound()
+        assertFalse(policy.shouldPublishTimeout())
+        val failed = CameraReadinessPolicy()
+        failed.bindFailed()
+        assertFalse(failed.shouldPublishTimeout())
+        val expired = CameraReadinessPolicy()
+        expired.timedOut()
+        assertFalse(expired.shouldPublishTimeout())
+    }
 }
