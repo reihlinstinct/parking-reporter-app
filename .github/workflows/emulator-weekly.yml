@@ -39,9 +39,13 @@ jobs:
           - api: "37.0"
             emu_gpu: guest
             emu_features: -feature -ReadColorBufferDma
-          # #1213: 33/34/35 only ever run here, so without a virtual camera the
-          # append e2e suite would skip on them every week and nothing would say
-          # so. The gate then requires the suite to have actually run.
+          # #1213: without a virtual camera the append e2e suite skips, and this
+          # lane was the last place it could do so unnoticed (33/34/35 run only
+          # here). Every leg gets the camera and the gate except the experimental
+          # 37.0 probe, whose image is already unstable and gets nothing new.
+          - api: "29"
+            emu_features: -camera-back emulated
+            append_gate: "1"
           - api: "33"
             emu_features: -camera-back emulated
             append_gate: "1"
@@ -49,6 +53,9 @@ jobs:
             emu_features: -camera-back emulated
             append_gate: "1"
           - api: "35"
+            emu_features: -camera-back emulated
+            append_gate: "1"
+          - api: "36"
             emu_features: -camera-back emulated
             append_gate: "1"
     steps:

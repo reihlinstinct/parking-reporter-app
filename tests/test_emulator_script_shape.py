@@ -78,6 +78,18 @@ class EmulatorScriptShapeTest(unittest.TestCase):
                 # writes a passing code for the check that reads the file.
                 self.assertIn('else true', gate[0])
 
+    def test_android_yml_keeps_its_explicit_screenshot_copies_after_the_gate(self):
+        # The per-PR script copies eight named screenshots one by one; the generic
+        # run-as loop is not the whole evidence set, so pin the explicit copies.
+        lines = emulator_script_lines(WORKFLOWS[0])
+        gate_index = next(
+            i for i, line in enumerate(lines) if 'require_append_e2e_ran.py' in line)
+        explicit = [
+            i for i, line in enumerate(lines)
+            if 'screenshots/' in line and 'cat' in line and line.startswith('adb shell run-as')]
+        self.assertGreaterEqual(len(explicit), 8, 'expected the eight explicit copies')
+        self.assertTrue(all(i > gate_index for i in explicit))
+
     def test_append_gate_code_is_checked_after_evidence_collection(self):
         for workflow in WORKFLOWS:
             with self.subTest(workflow=workflow.name):
@@ -92,7 +104,8 @@ class EmulatorScriptShapeTest(unittest.TestCase):
                 self.assertGreater(check_index, gate_index)
                 # Everything the run keeps as evidence is collected before the checks.
                 screenshots = next(
-                    i for i, line in enumerate(lines) if 'screenshots/' in line and 'cat' in line)
+                    i for i, line in enumerate(lines)
+                    if 'screenshots/' in line and line.startswith('for f in'))
                 self.assertGreater(screenshots, gate_index)
                 self.assertGreater(check_index, screenshots)
 
