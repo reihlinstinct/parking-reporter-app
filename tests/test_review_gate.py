@@ -133,6 +133,18 @@ class ReviewGateTest(unittest.TestCase):
             with self.subTest(login=login):
                 self.assertFalse(evaluate(HEAD, [review(user={'login': login, 'type': 'User'})])[0])
 
+    def test_muse_exact_head_pass_and_identity_boundaries(self):
+        muse = review(user={'login': '0lorenzovonmatterhorn0-ctrl', 'type': 'User'})
+        self.assertTrue(evaluate(HEAD, [muse])[0])
+        self.assertFalse(evaluate('b' * 40, [muse])[0])
+        self.assertFalse(evaluate(HEAD, [muse], author='0lorenzovonmatterhorn0-ctrl')[0])
+        self.assertFalse(evaluate(HEAD, [review(user={'login': '0lorenzovonmatterhorn0-ctrl',
+                                                      'type': 'Bot'})])[0])
+        for login in ('0lorenzovonmatterhorn0', '0lorenzovonmatterhorn0-ctrl[bot]',
+                      '0Lorenzovonmatterhorn0-Ctrl'):
+            with self.subTest(login=login):
+                self.assertFalse(evaluate(HEAD, [review(user={'login': login, 'type': 'User'})])[0])
+
     def test_n9_exact_head_pass_and_identity_boundaries(self):
         n9 = review(user={'login': 'ayala-instinct', 'type': 'User'})
         self.assertTrue(evaluate(HEAD, [n9])[0])
