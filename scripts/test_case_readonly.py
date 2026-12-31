@@ -527,28 +527,65 @@ class SourceReview(unittest.TestCase):
         verify(env, read, now=NOW)
         self.assertEqual(calls, ['/commits/'+sha+'/status?per_page=100'])
 
+    def _trees(self, reviewed, head, changed=(), removed=(), compare=None, truncated=False):
+        """A read() that answers the guard's three calls with synthetic trees."""
+        from case_readonly_source_guard import protected_paths
+        base = {path: 'blob-%d' % index for index, path in enumerate(sorted(protected_paths()))}
+        executing = dict(base)
+        for path in changed:
+            executing[path] = 'blob-changed'
+        for path in removed:
+            executing.pop(path, None)
+        def tree(mapping, readme):
+            return dict(truncated=False, tree=[dict(path=k, type='blob', sha=v) for k, v in sorted(mapping.items())]
+                        + [dict(path='README.md', type='blob', sha=readme)])
+        calls = []
+        def read(path, env):
+            calls.append(path)
+            if path.startswith('/commits/'):
+                return self.GATE
+            if path.startswith('/compare/'):
+                return compare if compare is not None else dict(status='ahead', ahead_by=1, total_commits=1)
+            if path.startswith('/git/trees/' + reviewed):
+                return tree(base, 'readme-reviewed')
+            if path.startswith('/git/trees/' + head):
+                payload = tree(executing, 'readme-head')
+                payload['truncated'] = truncated
+                return payload
+            raise AssertionError('unexpected read ' + path)
+        return read, calls
     def test_reviewed_ancestor_without_protected_changes_passes(self):
         from case_readonly_source_guard import verify
-        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
-        def read(path,env):
-            calls.append(path)
-            if path.startswith('/commits/'): return self.GATE
-            return dict(status='ahead', ahead_by=3, total_commits=3,
-                        files=[dict(filename='README.md'), dict(filename='docs/SUBMISSION_BRANCH.md')])
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        read, calls = self._trees(reviewed, head)
         verify(env, read, now=NOW)
-        self.assertEqual(calls, ['/commits/'+reviewed+'/status?per_page=100', '/compare/'+reviewed+'...'+head])
-
+        self.assertEqual(calls, ['/commits/'+reviewed+'/status?per_page=100', '/compare/'+reviewed+'...'+head,
+                                 '/git/trees/'+reviewed+'?recursive=1', '/git/trees/'+head+'?recursive=1'])
+    def test_clean_merge_of_a_reviewed_head_passes(self):
+        # The regression this guards: the compare endpoint returns no changed-file list for a
+        # merge commit that introduces no tree change of its own. That must not read as a refusal
+        # when the files the reader executes are byte-identical to the reviewed source.
+        from case_readonly_source_guard import verify
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        read, calls = self._trees(reviewed, head, compare=dict(status='ahead', ahead_by=1, total_commits=1))
+        verify(env, read, now=NOW)
+        self.assertEqual(len(calls), 4)
     def test_protected_path_changed_after_review_is_refused(self):
-        from case_readonly_source_guard import verify, protected_paths
+        from case_readonly_source_guard import verify, protected_paths, Refusal
         reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
         for name in protected_paths():
             with self.subTest(path=name):
-                def read(path,env):
-                    if path.startswith('/commits/'): return self.GATE
-                    return dict(status='ahead', ahead_by=1, total_commits=1, files=[dict(filename=name)])
-                with self.assertRaisesRegex(ValueError,'protected source changed'):
+                read, _ = self._trees(reviewed, head, changed=[name])
+                with self.assertRaises(Refusal) as caught:
                     verify(env, read, now=NOW)
-
+                self.assertEqual(caught.exception.code, 'PROTECTED_DELTA')
+    def test_removed_protected_path_is_refused(self):
+        from case_readonly_source_guard import verify, Refusal
+        reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
+        read, _ = self._trees(reviewed, head, removed=['scripts/case_readonly.py'])
+        with self.assertRaises(Refusal) as caught:
+            verify(env, read, now=NOW)
+        self.assertEqual(caught.exception.code, 'PROTECTED_DELTA')
     def test_closure_is_computed_from_the_reader_imports(self):
         from case_readonly_source_guard import protected_paths
         closure = protected_paths()
@@ -558,48 +595,34 @@ class SourceReview(unittest.TestCase):
                      '.github/workflows/case-readonly.yml'):
             with self.subTest(path=name):
                 self.assertIn(name, closure)
-
     def test_compare_at_the_api_caps_is_refused(self):
-        from case_readonly_source_guard import verify
+        from case_readonly_source_guard import verify, Refusal
         reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
-        payloads = [dict(status='ahead', ahead_by=250, total_commits=250, files=[dict(filename='README.md')]),
-                    dict(status='ahead', ahead_by=3, total_commits=250, files=[dict(filename='README.md')]),
-                    dict(status='ahead', ahead_by=3, total_commits=3,
-                         files=[dict(filename='README.md') for _ in range(300)])]
-        for payload in payloads:
-            with self.subTest(payload=(payload['ahead_by'], payload['total_commits'], len(payload['files']))):
-                def read(path,env,payload=payload):
-                    if path.startswith('/commits/'): return self.GATE
-                    return payload
-                with self.assertRaisesRegex(ValueError,'inventory refused'):
+        for payload in [dict(status='ahead', ahead_by=250, total_commits=250),
+                        dict(status='ahead', ahead_by=3, total_commits=250),
+                        dict(status='ahead', ahead_by=400, total_commits=400)]:
+            with self.subTest(payload=(payload['ahead_by'], payload['total_commits'])):
+                read, _ = self._trees(reviewed, head, compare=payload)
+                with self.assertRaises(Refusal) as caught:
                     verify(env, read, now=NOW)
-
-    def test_renamed_protected_path_is_refused(self):
-        from case_readonly_source_guard import verify
+                self.assertEqual(caught.exception.code, 'INVENTORY')
+    def test_truncated_tree_is_refused(self):
+        from case_readonly_source_guard import verify, Refusal
         reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
-        def read(path,env):
-            if path.startswith('/commits/'): return self.GATE
-            return dict(status='ahead', ahead_by=1, total_commits=1,
-                        files=[dict(filename='scripts/case_readonly_renamed.py',
-                                    previous_filename='scripts/case_readonly.py')])
-        with self.assertRaisesRegex(ValueError,'protected source changed'):
+        read, _ = self._trees(reviewed, head, truncated=True)
+        with self.assertRaises(Refusal) as caught:
             verify(env, read, now=NOW)
-
-    def test_non_ancestor_and_unknown_compare_are_refused(self):
-        from case_readonly_source_guard import verify
+        self.assertEqual(caught.exception.code, 'INVENTORY')
+    def test_non_ancestor_compare_is_refused(self):
+        from case_readonly_source_guard import verify, Refusal
         reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head)
-        for payload in [dict(status='diverged', ahead_by=1, behind_by=1, total_commits=2, files=[dict(filename='README.md')]),
-                        dict(status='behind', ahead_by=0, behind_by=4, total_commits=4, files=[dict(filename='README.md')]),
-                        dict(status='ahead', ahead_by=1, total_commits=1, files=[]),
-                        dict(status='ahead', ahead_by=400, total_commits=400, files=[dict(filename='README.md')]),
-                        dict(status='ahead', ahead_by=1, total_commits=1)]:
-            with self.subTest(payload=payload):
-                def read(path,env,payload=payload):
-                    if path.startswith('/commits/'): return self.GATE
-                    return payload
-                with self.assertRaises(ValueError):
+        for payload in [dict(status='diverged', ahead_by=1, behind_by=1, total_commits=2),
+                        dict(status='behind', ahead_by=0, behind_by=4, total_commits=4)]:
+            with self.subTest(payload=payload['status']):
+                read, _ = self._trees(reviewed, head, compare=payload)
+                with self.assertRaises(Refusal) as caught:
                     verify(env, read, now=NOW)
-
+                self.assertEqual(caught.exception.code, 'ANCESTOR')
     def test_unreviewed_source_refuses_before_compare(self):
         from case_readonly_source_guard import verify
         reviewed='a'*40; head='b'*40; env=dict(ReadOnly.env, READ_SOURCE_SHA=reviewed, GITHUB_SHA=head); calls=[]
@@ -630,7 +653,7 @@ class SourceReview(unittest.TestCase):
         # No source binding env: refuses before any network, exact fixed line on stderr, nothing on stdout.
         self.assertEqual(refused.returncode,1)
         self.assertEqual(refused.stdout,'')
-        self.assertEqual(refused.stderr,'READ_ONLY_SOURCE_REFUSED\n')
+        self.assertEqual(refused.stderr,'READ_ONLY_SOURCE_REFUSED_DAY_SCOPE\n')
     def test_fixed_day_boundaries_use_valid_source_and_reader(self):
         from case_readonly_source_guard import verify
         sha='a'*40;env=dict(ReadOnly.env,READ_SOURCE_SHA=sha,GITHUB_SHA=sha)

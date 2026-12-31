@@ -9,6 +9,17 @@ from submission_branch import github_read
 # The workflow that wires the reader together is protected by path; everything
 # else is derived from what the reader imports, so a module added to the reader
 # later is protected without anyone remembering to list it.
+# Fixed refusal vocabulary. The workflow step prints one of these, so a refusal is
+# diagnosable from the log alone without printing a path, a value or an exception.
+REFUSAL_CODES = frozenset({'INPUT', 'DAY_SCOPE', 'REVIEW_GATE', 'ANCESTOR', 'INVENTORY',
+                           'PROTECTED_DELTA'})
+
+class Refusal(ValueError):
+    """A refused source, carrying one fixed code from REFUSAL_CODES."""
+    def __init__(self, code, message='source refused'):
+        self.code = code if code in REFUSAL_CODES else 'INPUT'
+        super().__init__(message)
+
 WORKFLOW = '.github/workflows/case-readonly.yml'
 ENTRY = ('scripts/case_readonly_source_guard.py',)
 # The compare endpoint lists at most 250 commits and 300 changed files. Reaching
@@ -92,36 +103,59 @@ def _reviewed(sha, env, read):
     result = read('/commits/' + sha + '/status?per_page=100', env)
     statuses = result.get('statuses', [])
     if result.get('total_count') != len(statuses) or len(statuses) > 100:
-        raise ValueError('review inventory refused')
+        raise Refusal('INVENTORY', 'review inventory refused')
     gates = [s for s in statuses if s.get('context') == 'Independent review gate']
     if len(gates) != 1 or gates[0].get('state') != 'success':
-        raise ValueError('exact source independent review required')
+        raise Refusal('REVIEW_GATE', 'exact source independent review required')
+
+
+def _tree_blobs(sha, env, read):
+    """Every blob in the commit's tree, by path. Truncation is a refusal, never a pass."""
+    result = read('/git/trees/' + sha + '?recursive=1', env)
+    if not isinstance(result, dict) or result.get('truncated') is not False:
+        raise Refusal('INVENTORY', 'tree inventory refused')
+    entries = result.get('tree')
+    if not isinstance(entries, list):
+        raise Refusal('INVENTORY', 'tree inventory refused')
+    blobs = {}
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get('type') == 'blob' and isinstance(entry.get('path'), str):
+            blobs[entry['path']] = entry.get('sha')
+    return blobs
 
 
 def _unchanged_protected_paths(sha, head, env, read, protected):
+    """A clean merge of a reviewed head counts as reviewed: only a protected delta refuses.
+
+    The previous version asked the compare endpoint for its changed-file list and refused
+    when that list came back empty while the commits differed - which is exactly what the
+    API returns for a merge commit that introduces no tree change of its own. The guard now
+    compares the two trees directly, so the question it answers is the one the design asks:
+    are the files the reader executes byte-identical to the reviewed source?
+    """
     if sha == head:
         return
     result = read('/compare/' + sha + '...' + head, env)
     if result.get('status') not in ('ahead', 'identical'):
-        raise ValueError('reviewed source is not an ancestor of the executing commit')
+        raise Refusal('ANCESTOR', 'reviewed source is not an ancestor of the executing commit')
     if result.get('total_commits', 0) >= MAX_COMMITS or result.get('ahead_by', 0) >= MAX_COMMITS:
-        raise ValueError('compare inventory refused')
-    files = result.get('files')
-    if not isinstance(files, list) or len(files) >= MAX_FILES:
-        raise ValueError('compare file inventory refused')
-    if result.get('total_commits') and not files:
-        raise ValueError('compare file inventory refused')
-    for entry in files:
-        if entry.get('filename') in protected or entry.get('previous_filename') in protected:
-            raise ValueError('protected source changed after review')
+        raise Refusal('INVENTORY', 'compare inventory refused')
+    reviewed = _tree_blobs(sha, env, read)
+    executing = _tree_blobs(head, env, read)
+    for path in sorted(protected):
+        if reviewed.get(path) != executing.get(path):
+            raise Refusal('PROTECTED_DELTA', 'protected source changed after review')
 
 
 def verify(env, read=github_read, now=None):
-    assert_read_day(now, env)
+    try:
+        assert_read_day(now, env)
+    except Exception:
+        raise Refusal('DAY_SCOPE', 'current-day scope refused') from None
     sha = env.get('READ_SOURCE_SHA', '')
     head = env.get('GITHUB_SHA', '')
     if not re.fullmatch('[0-9a-f]{40}', sha) or not re.fullmatch('[0-9a-f]{40}', head):
-        raise ValueError('source SHA refused')
+        raise Refusal('INPUT', 'source SHA refused')
     protected = protected_paths()
     _reviewed(sha, env, read)
     _unchanged_protected_paths(sha, head, env, read, protected)
@@ -130,6 +164,9 @@ def verify(env, read=github_read, now=None):
 if __name__ == '__main__':
     try:
         verify(os.environ)
+    except Refusal as refusal:
+        raise SystemExit('READ_ONLY_SOURCE_REFUSED_' + refusal.code) from None
     except Exception:
-        raise SystemExit('READ_ONLY_SOURCE_REFUSED') from None
+        # Anything unexpected is still a refusal, and still a fixed word.
+        raise SystemExit('READ_ONLY_SOURCE_REFUSED_UNKNOWN') from None
     print('READ_ONLY_EXACT_SOURCE_VERIFIED')

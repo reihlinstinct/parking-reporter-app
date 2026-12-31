@@ -54,3 +54,13 @@ The established helper (`parking_report.api106.list_cases`) applies an Israeli I
 To tell the remaining two apart on the next authorized run, an HTTP failure on either request now appends one fixed enum derived from the APIM `Ocp-Apim-Error-Source` response header: `GATEWAY`, `BACKEND`, or `UNKNOWN` (absent, unreadable or any other value). The value is mapped through a two-entry allowlist, so no arbitrary header text can reach the public diagnostic. `..._HTTP_403_GATEWAY_...` means the key's product or operation scope is the problem and the fix is with the API subscription, not this code; `..._HTTP_403_BACKEND_...` means the gateway admitted the call and the municipal backend refused the session or identity.
 
 Neither change relaxes success admission, retries a request, follows a redirect or emits a body, URL or identity. The 403 itself is not fixed by this note or by those two diagnostics: issue #950 stays open until a guarded read actually succeeds, and the next dispatch needs its own exact-source independent review.
+
+## Source guard: a clean merge of a reviewed head, and a diagnosable refusal
+
+The 2026-12-31 dispatch (run 52887433804) refused at the source guard with the single word `READ_ONLY_SOURCE_REFUSED`, eleven seconds in, before the VPN and before any municipal request. The reviewed source was the head that had been independently reviewed at its exact SHA; the executing commit was the merge commit that landed it.
+
+The guard refused because of how it asked the question, not because of what changed. It read the compare endpoint's changed-file list and refused when that list was empty while the commit count was not - which is exactly what the API returns for a merge commit that introduces no tree change of its own. The files the reader executes were byte-identical to the reviewed source.
+
+The guard now compares the two trees directly: it lists every blob in the reviewed tree and in the executing tree and refuses only when a protected path's blob differs, is absent on one side, or the listing is truncated. A clean merge of an independently reviewed head therefore passes, and the question the guard answers is the one the design asks - are the executed files identical to the reviewed ones.
+
+A refusal now also says which condition refused, as one fixed word from a closed set, with no path, value or exception text: `INPUT`, `DAY_SCOPE`, `REVIEW_GATE`, `ANCESTOR`, `INVENTORY`, `PROTECTED_DELTA`, and `UNKNOWN` for anything unexpected. The exit marker is `READ_ONLY_SOURCE_REFUSED_<CODE>`. The compare caps and the tree-truncation check still refuse rather than pass, and nothing here widens admission: a protected delta is still a refusal, whatever the commit graph looks like.
