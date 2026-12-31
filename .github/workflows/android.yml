@@ -154,6 +154,18 @@ jobs:
         # Weekly probes cover 29/33/34/35/36/37.0. API 26 is deliberately
         # uncovered after its CI image failures; minSdk remains 26.
         api: ["29", "30", "36"]
+        include:
+          # #1213: the append gate is matrix data, never an API number written into the
+          # script. The back camera is job-wide on this lane, so every leg states its own
+          # gate explicitly: 29 gates the append suite (unchanged coverage), 30 and 36 do
+          # not here - both are gated in the weekly matrix. A new leg without an entry
+          # fails tests/test_emulator_script_shape.py rather than silently not gating.
+          - api: "29"
+            append_gate: "1"
+          - api: "30"
+            append_gate: "0"
+          - api: "36"
+            append_gate: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -230,10 +242,11 @@ jobs:
             adb shell getprop > app/build/reports/androidTests/emulator-properties.txt || true
             python3 scripts/test_summary.py --title 'Instrumented tests (emulator, API ${{ matrix.api }})' --instrumentation app/build/reports/androidTests/instrumentation.txt --check; echo $? > app/build/reports/androidTests/summary.rc
             # The append suite may skip on an image without a camera, but not on every leg (issue 1213).
+            # Which legs gate comes from the matrix (append_gate), not from an API number here.
             # Kept to one line, and the exit code goes to a file: the action gives each script line
             # its own sh, and a gate that failed here would abort the evidence collection below.
             # The recorded code is checked with the other required evidence at the end.
-            if [ "${{ matrix.api }}" = "29" ]; then python3 scripts/require_append_e2e_ran.py --instrumentation app/build/reports/androidTests/instrumentation.txt; else true; fi; echo $? > app/build/reports/androidTests/append-gate.rc
+            if [ "${{ matrix.append_gate }}" = "1" ]; then python3 scripts/require_append_e2e_ran.py --instrumentation app/build/reports/androidTests/instrumentation.txt; else true; fi; echo $? > app/build/reports/androidTests/append-gate.rc
             for f in $(adb shell run-as il.sidewalks.reporter ls files/ | tr -d '\r' | grep '\.png$'); do adb shell run-as il.sidewalks.reporter cat "files/$f" > "app/build/reports/androidTests/screenshots/$f" || true; done
             # Best-effort: a crashed run must still reach the presence checks
             # below, which are the real gate on required evidence files.

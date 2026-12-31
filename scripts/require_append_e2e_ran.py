@@ -23,13 +23,21 @@ CODE_LINE = re.compile(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)')
 
 
 def outcomes(lines):
-    """Map (class, test) to the status codes seen, in order."""
+    """Map (class, test) to the status codes seen, in order.
+
+    A record closes at its terminal code (anything but the `1` start code), so a later
+    code that arrives with no class/test of its own can never be credited to the test
+    that just finished, and a new class never inherits the previous class's test name.
+    The start code keeps the record open: `am instrument -r` may emit the start and the
+    terminal code for one test without repeating its class and test lines.
+    """
     seen = {}
     current_class = current_test = None
     for line in lines:
         match = CLASS_LINE.search(line)
         if match:
             current_class = match.group(1)
+            current_test = None
             continue
         match = TEST_LINE.search(line)
         if match:
@@ -38,6 +46,8 @@ def outcomes(lines):
         match = CODE_LINE.search(line)
         if match and current_class and current_test:
             seen.setdefault((current_class, current_test), []).append(match.group(1))
+            if match.group(1) != '1':
+                current_test = None
     return seen
 
 
