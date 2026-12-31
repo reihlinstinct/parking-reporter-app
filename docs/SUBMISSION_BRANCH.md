@@ -92,8 +92,10 @@ Two rules for the operator:
 
 - `source_sha` must be a commit other than the head of the ref you dispatch from. Dispatching a
   workflow creates its own check run on that ref's head, so pinning `source_sha` to the same commit
-  makes the lane read its own in-flight run. The lane excludes only its own `package` check; every
-  other run on the commit must still be completed and green.
+  makes the lane read its own in-flight run. The lane excludes only its exact own `package` check,
+  including a completed failure left by an earlier attempt on that commit, because that row is
+  evidence about a package attempt and not about the source. Every other run on the commit must still
+  be completed and green, and the lane reads every page of the inventory or refuses as incomplete.
 - A failed `package` check row left on main's head cannot be deleted, and every filing lane
   (`submission-branch`, `approved-case-batch`, the hybrid) reads the whole check-run inventory on
   main's head. One failed packaging attempt therefore refuses all of them until main advances by a

@@ -33,6 +33,7 @@ GREEN_CONCLUSIONS = ('success', 'skipped', 'neutral')
 # not about the source, so it is excluded exactly as the filing lane excludes its
 # own two checks. Every other run on the commit must still be completed and green.
 SELF_CHECK_NAMES = frozenset({'package'})
+MAX_PAGES = 10
 
 
 def sha256_file(path):
@@ -62,9 +63,25 @@ def verify_source(sha, token, repo, fetch=None):
     need(isinstance(repo, str) and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo), 'repository refused')
     need(isinstance(token, str) and bool(token), 'checks token unavailable')
     fetch = fetch or _api
-    payload = fetch('/repos/%s/commits/%s/check-runs?per_page=100' % (repo, sha), token)
-    runs = payload.get('check_runs') if isinstance(payload, dict) else None
-    need(isinstance(runs, list) and bool(runs), 'source has no check runs')
+    # Read every page, or refuse. A head with more than one page of check runs
+    # must not pass on the strength of page one alone, and a shifting total
+    # means the inventory changed while it was being read.
+    runs, total, page = [], None, 1
+    while page <= MAX_PAGES:
+        payload = fetch('/repos/%s/commits/%s/check-runs?per_page=100&page=%d' % (repo, sha, page), token)
+        need(isinstance(payload, dict), 'source checks unreadable')
+        batch, count = payload.get('check_runs'), payload.get('total_count')
+        need(isinstance(batch, list) and isinstance(count, int) and count >= 0,
+             'source check evidence incomplete')
+        total = count if total is None else total
+        need(count == total, 'source check evidence incomplete')
+        runs.extend(batch)
+        if len(runs) >= total:
+            break
+        need(bool(batch), 'source check evidence incomplete')
+        page += 1
+    need(total == len(runs), 'source check evidence incomplete')
+    need(bool(runs), 'source has no check runs')
     for run in runs:
         need(isinstance(run, dict), 'source check run refused')
     runs = [run for run in runs if run.get('name') not in SELF_CHECK_NAMES]
