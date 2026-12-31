@@ -22,14 +22,19 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Restore exact dependency-only cache
+      - name: Compute dependency-only cache identity
+        id: dependency-identity
+        run: python3 scripts/dependency_cache_identity.py
+      - name: Restore exact or compatible trusted dependency-only cache
         id: dependency-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
             !~/.gradle/caches/modules-2/**/*.lock
-          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v1-${{ hashFiles('settings.gradle.kts', 'build.gradle.kts', 'app/build.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/**') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-${{ steps.dependency-identity.outputs.exact }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-android-modules-v2-${{ steps.dependency-identity.outputs.compatibility }}-
       - run: sh scripts/prepare_wrapper.sh
       - name: Resolve pinned plugins before building (bounded KSP-only retry)
         run: python3 scripts/warm_gradle_plugins.py
