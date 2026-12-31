@@ -285,7 +285,7 @@ def _source_guard_once(env, read):
     rows = [c for c in rows if c.get('name') not in {'submission-source', 'submit-one'}]
     names = {c['name'] for c in rows}
     need(REQUIRED_CHECKS <= names, 'source technical checks missing')
-    diagnostics.check_green(rows, 'source technical CI is not green')
+    diagnostics.check_green(rows, 'source technical CI is not green', REQUIRED_CHECKS)
     return pin
 
 

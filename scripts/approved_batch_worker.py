@@ -155,7 +155,7 @@ def _source_guard_once(env, read, pin=None):
          and len(set(ids)) == total, incomplete)
     rows = [r for r in rows if r.get('name') not in {'batch-source', 'submit-batch'}]
     need(REQUIRED_CHECKS <= {r.get('name') for r in rows}, 'batch technical checks missing')
-    diagnostics.check_green(rows, 'batch main technical CI not green')
+    diagnostics.check_green(rows, 'batch main technical CI not green', REQUIRED_CHECKS)
 
 
 def admission_guard(source, routes):

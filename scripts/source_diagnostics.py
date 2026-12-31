@@ -15,6 +15,9 @@ import urllib.error
 from live_batch_input import InvalidBatch
 
 GOOD = {'success', 'skipped'}
+# A check that did not run says nothing about the source. For a name the lane requires it is a
+# refusal, not green; only checks that are skipped on purpose on this path may stay green.
+SKIPPED = {'skipped'}
 # Below the 5-minute timeout-minutes of the submission-source/batch-source jobs, so a bounded
 # wait still leaves room for the reads and the clean CHECKS_PENDING line before Actions kills the job.
 MAX_WAIT_SECONDS = 180
@@ -47,10 +50,17 @@ def _names(rows):
     return ','.join(clean)
 
 
-def check_green(rows, message):
-    """Raise unless every row is completed with a good conclusion. Never admits anything else."""
+def check_green(rows, message, required=frozenset()):
+    """Raise unless every row is completed with a good conclusion. Never admits anything else.
+
+    `required` names the checks this lane cannot do without. A required check that was skipped
+    or neutral did not run, so it is refused exactly like a failure; a scheduled or conditional
+    check outside `required` may still be skipped on purpose.
+    """
     unfinished = [r for r in rows if r.get('status') != 'completed']
-    failed = [r for r in rows if r.get('status') == 'completed' and r.get('conclusion') not in GOOD]
+    failed = [r for r in rows if r.get('status') == 'completed'
+              and (r.get('conclusion') not in GOOD
+                   or (r.get('conclusion') in SKIPPED and r.get('name') in required))]
     if failed:
         raise SourceRefusal(message, 'CHECKS_FAILED', f'failed={len(failed)} pending={len(unfinished)} names={_names(failed)}')
     if unfinished:
