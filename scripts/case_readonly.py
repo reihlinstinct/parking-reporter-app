@@ -31,12 +31,29 @@ class ReadFailure(ValueError):
         self.code = code if code in ERROR_CODES else 'INTERNAL'
         super().__init__(message)
 
+APIM_ERROR_SOURCE = {'gateway': 'GATEWAY', 'backend': 'BACKEND'}
+# Fixed vocabulary for the one APIM discriminator we may report. Any other header
+# value, an absent header and an unreadable header all collapse to UNKNOWN, so no
+# arbitrary header text can reach the public diagnostic.
+def apim_error_source(error):
+    try:
+        value = error.headers.get('Ocp-Apim-Error-Source') if error.headers is not None else None
+    except Exception:
+        return 'UNKNOWN'
+    if not isinstance(value, str):
+        return 'UNKNOWN'
+    return APIM_ERROR_SOURCE.get(value.strip().lower(), 'UNKNOWN')
+
 def safe_failure_code(error, phase=None):
     """Never return exception text, URLs, payloads or arbitrary field names."""
     if isinstance(error, ReadFailure):
         return error.code if error.code in ERROR_CODES else 'INTERNAL'
     if isinstance(error, urllib.error.HTTPError):
-        return 'HTTP_' + str(error.code) if type(error.code) is int and 300 <= error.code <= 599 else 'INTERNAL'
+        if not (type(error.code) is int and 300 <= error.code <= 599):
+            return 'INTERNAL'
+        # Which layer refused: the APIM gateway (key, product, operation scope) or
+        # the municipal backend (session token, identity). Fixed enum only.
+        return 'HTTP_' + str(error.code) + '_' + apim_error_source(error)
     if isinstance(error, json.JSONDecodeError): return 'INVALID_JSON'
     if isinstance(error, UnicodeError): return 'INVALID_ENCODING'
     # A typed TLS failure is transport even if raised across the staging boundary.
@@ -105,6 +122,21 @@ def history_start(day, env=None):
         return start
     except (ValueError, TypeError, OverflowError):
         raise ReadFailure('DAY_SCOPE', 'history window refused') from None
+
+def identity_checksum_ok(value):
+    """Israeli ID checksum, the same gate the established helper applies.
+
+    A nine-digit string that fails the checksum cannot be the reporter identity the
+    municipality registered, so the request is refused locally instead of spending a
+    live GET that would come back as an opaque 403.
+    """
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9]{9}', value) or value == '000000000':
+        return False
+    total = 0
+    for index, digit in enumerate(value):
+        weighted = int(digit) * (1 + index % 2)
+        total += weighted if weighted < 10 else weighted - 9
+    return total % 10 == 0
 
 def assert_case_scope(env):
     """Optional case-number lookup over the same bounded window as an ordinary read.
@@ -208,7 +240,7 @@ def run(env, opener, clock=None, phase=lambda value: None):
     start = history_start(day, env)
     lookup = assert_case_scope(env)
     identity = env['REPORTER_ID_NUMBER']
-    if not re.fullmatch(r'[0-9]{9}', identity):
+    if not identity_checksum_ok(identity):
         raise ReadFailure('IDENTITY', 'identity refused')
     headers = {'Content-Type':'text/plain','User-Agent':'App 106',
                'Ocp-Apim-Subscription-Key':env['J106_SUBSCRIPTION_KEY']}

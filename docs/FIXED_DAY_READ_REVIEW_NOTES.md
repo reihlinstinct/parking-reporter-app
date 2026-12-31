@@ -38,3 +38,19 @@ This is an observability fix, not a claim that the underlying live failure is fi
 ## Optional history window (READ_FROM)
 
 `READ_FROM` (workflow input `read_from`, at most 90 days before today, never after it) widens the read to the window READ_FROM..today. The request is still one login and one GET with only the documented lower bound `from=`; no upper-bound parameter is sent because none is verified. Records outside the window, including any future-dated record, are dropped by the local exclusion loop before staging, so they are never written, encrypted or uploaded (`excluded_records` counts them). The result gains one key, `from`; `date`, `day_records`, `total_records` and `excluded_records` are unchanged. `tests/test_shared_municipal_reader.py` reads the existing fields by name. The workflow encrypts `day-records.json` as an opaque file. No in-repository production consumer reads the three new exclusion counters; the authorized operator reading the decrypted evidence can use them to distinguish malformed timestamps, ambiguous local dates and out-of-window records. The filtered records themselves never accompany those counts. Without `READ_FROM` the read is the single current day as before.
+
+## Endpoint-specific 403 on the cases request (2026-12-08 and 2026-12-31)
+
+Two authorized dispatches failed at the same place with the same fixed code: `READ_ONLY_FAILED_CASES_REQUEST_HTTP_403_NO_CASE_WRITES`, on 2026-12-08 and again on 2026-12-31 (run 52880427349). In both runs the exact-source guard passed, the VPN connected, and `Login` succeeded - the failure is raised at the `GetContactCases` GET, not at login.
+
+That narrows the cause without a further live call. The subscription key and the network path are demonstrably usable for `Login` in the same run, on the same host, through the same tunnel, so a blanket key or IP refusal is excluded. What remains is specific to the cases route:
+
+- the reporter identity sent as the last path segment is not the identity the municipality registered for this account;
+- the subscription key's product does not include this operation, which APIM answers at the gateway;
+- the backend rejects the session token or identity for this route specifically.
+
+The established helper (`parking_report.api106.list_cases`) applies an Israeli ID checksum to the reporter identity before it sends anything. This reader only checked nine digits, so a malformed or unregistered identity would spend a live GET and come back as an opaque 403. It now applies the same checksum locally and refuses with `IDENTITY` before any request.
+
+To tell the remaining two apart on the next authorized run, an HTTP failure on either request now appends one fixed enum derived from the APIM `Ocp-Apim-Error-Source` response header: `GATEWAY`, `BACKEND`, or `UNKNOWN` (absent, unreadable or any other value). The value is mapped through a two-entry allowlist, so no arbitrary header text can reach the public diagnostic. `..._HTTP_403_GATEWAY_...` means the key's product or operation scope is the problem and the fix is with the API subscription, not this code; `..._HTTP_403_BACKEND_...` means the gateway admitted the call and the municipal backend refused the session or identity.
+
+Neither change relaxes success admission, retries a request, follows a redirect or emits a body, URL or identity. The 403 itself is not fixed by this note or by those two diagnostics: issue #950 stays open until a guarded read actually succeeds, and the next dispatch needs its own exact-source independent review.
