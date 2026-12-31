@@ -29,11 +29,16 @@ ENVELOPE = ('openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter
 MAX_CASES = 1
 MAX_HOURS = 6
 # A source commit carries a few checks that are skipped on purpose on this path
-# (Scorecard does not run on every push, the weekly scan is scheduled, and one
-# Run summary row is skipped). Skipped and neutral stay green for those names
-# only: a required build or test that was skipped is not evidence of a green
-# source, so it refuses.
-OPTIONAL_CHECK_NAMES = frozenset({'Scorecard analysis', 'scan-weekly', 'Run summary'})
+# (Scorecard does not run on every push and the weekly scan is scheduled), and the
+# scorecard workflow's own summary is skipped with it. Skipped and neutral stay
+# green for those names only: a required build or test that was skipped is not
+# evidence of a green source, so it refuses.
+OPTIONAL_CHECK_NAMES = frozenset({'Scorecard analysis', 'scan-weekly'})
+# 'Run summary' is not a unique job name: android.yml and the release workflows use
+# it too, and one of those gates skipping must not pass as green. The scorecard
+# suite's summary is only tolerated when Scorecard analysis itself was skipped on
+# the same commit.
+CONDITIONAL_CHECK_NAMES = frozenset({'Run summary'})
 OPTIONAL_CONCLUSIONS = ('skipped', 'neutral')
 CASE_PREFIX = 'cases/000/'
 # This lane's own check run is necessarily in flight, or stale from an earlier
@@ -94,15 +99,23 @@ def verify_source(sha, token, repo, fetch=None):
         need(isinstance(run, dict), 'source check run refused')
     runs = [run for run in runs if run.get('name') not in SELF_CHECK_NAMES]
     need(bool(runs), 'source has no check runs of its own')
+    optional = set(OPTIONAL_CHECK_NAMES)
+    if any(run.get('name') == 'Scorecard analysis' and run.get('conclusion') in OPTIONAL_CONCLUSIONS
+           for run in runs):
+        optional |= CONDITIONAL_CHECK_NAMES
+    green = 0
     for run in runs:
         name = run.get('name') if isinstance(run.get('name'), str) else 'unnamed'
         need(run.get('status') == 'completed', 'source check not completed: ' + name)
         conclusion = run.get('conclusion')
         if conclusion in OPTIONAL_CONCLUSIONS:
-            need(name in OPTIONAL_CHECK_NAMES, 'required source check was skipped: ' + name)
+            need(name in optional, 'required source check was skipped: ' + name)
             continue
         need(conclusion == 'success',
              'source check not green: %s = %s' % (name, conclusion))
+        if name not in optional:
+            green += 1
+    need(green > 0, 'source has no green required check')
     return len(runs)
 
 

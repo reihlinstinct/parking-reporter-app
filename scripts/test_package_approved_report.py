@@ -193,6 +193,25 @@ class PackageLaneTests(unittest.TestCase):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
                        {'name': 'emulator (29)', 'status': 'completed', 'conclusion': 'skipped'}])
 
+    def test_a_skipped_summary_is_only_optional_with_a_skipped_scorecard(self):
+        # 'Run summary' is used by several workflows. The scorecard suite's own summary
+        # may be skipped, but a skipped required summary gate must not pass as green.
+        with self.assertRaisesRegex(ValueError, 'required source check was skipped: Run summary'):
+            run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
+                       {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}])
+        self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
+                                    {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped'},
+                                    {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}]), 3)
+
+    def test_source_guard_needs_at_least_one_green_required_check(self):
+        # Optional skips alone say nothing about the source.
+        with self.assertRaisesRegex(ValueError, 'source has no green required check'):
+            run_guard([{'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped'},
+                       {'name': 'scan-weekly', 'status': 'completed', 'conclusion': 'skipped'},
+                       {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}])
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'package', 'status': 'completed', 'conclusion': 'failure'}])
+
     def test_source_guard_excludes_only_this_lane_own_check_run(self):
         # The lane's own run is necessarily in flight, or stale from an earlier
         # attempt, on the commit it verifies. It is evidence about the package,
