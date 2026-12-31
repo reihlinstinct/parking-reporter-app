@@ -1,6 +1,7 @@
 package io.github.reihlinstinct.reporter
 
 import android.Manifest
+import android.content.Context
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import androidx.compose.runtime.mutableStateOf
@@ -10,9 +11,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.camera.core.CameraSelector
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.common.util.concurrent.ListenableFuture
 import io.github.reihlinstinct.reporter.ledger.ReportDatabase
 import io.github.reihlinstinct.reporter.security.ReporterSettings
 import io.github.reihlinstinct.reporter.ui.AppShell
@@ -26,6 +30,34 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Before
 import org.junit.Test
+
+
+/** What the bounded CameraX provider probe observed. */
+private enum class ProviderState { BOUND, NO_CAMERA, TIMEOUT }
+
+/** How long the provider probe waits before calling the environment broken (issue 1212). */
+private const val CAMERA_PROVIDER_BUDGET_MS = 15_000L
+
+/**
+ * Ask CameraX itself whether a camera can be bound, with a budget (issue 1212).
+ *
+ * `CameraManager.cameraIdList` only lists devices; it does not prove the provider binds one. The
+ * probe runs on a background thread because the provider future completes on the main looper, and
+ * it never blocks that looper while waiting.
+ */
+private fun probeCameraProvider(context: Context, budgetMs: Long = CAMERA_PROVIDER_BUDGET_MS): ProviderState {
+    var requested: ListenableFuture<ProcessCameraProvider>? = null
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        requested = ProcessCameraProvider.getInstance(context)
+    }
+    val provider = requireNotNull(requested) { "CameraX provider future was not created" }
+    val deadline = System.currentTimeMillis() + budgetMs
+    while (!provider.isDone && System.currentTimeMillis() < deadline) Thread.sleep(50)
+    if (!provider.isDone) return ProviderState.TIMEOUT
+    val bound = runCatching { provider.get() }.getOrNull() ?: return ProviderState.TIMEOUT
+    return if (bound.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ||
+        bound.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) ProviderState.BOUND else ProviderState.NO_CAMERA
+}
 
 /**
  * Camera append on the real AppShell and the real CameraX CaptureScreen, with the emulator's own camera.
@@ -63,6 +95,19 @@ class CameraAppendE2eTest {
         val cameraIds = cameraManager.cameraIdList.toList()
         assumeTrue("Emulator has no camera device (android.yml configures no virtual camera); append not exercised",
             cameraIds.isNotEmpty())
+        // Listing a camera id does not prove CameraX binds it (issue 1212): on an image whose virtual
+        // camera never answers, the bind hangs and the screen shows neither shutter nor message. Probe
+        // the provider with its own budget so an absent camera skips with a reason and a provider that
+        // never answers fails loudly instead of being reported as "no camera".
+        when (probeCameraProvider(context)) {
+            ProviderState.BOUND -> Unit
+            ProviderState.NO_CAMERA -> assumeTrue(
+                "CameraManager lists ${cameraIds.size} camera id(s) but CameraX reports no camera; append not exercised",
+                false)
+            ProviderState.TIMEOUT -> throw AssertionError(
+                "CameraX provider did not answer within ${CAMERA_PROVIDER_BUDGET_MS}ms on an emulator that lists " +
+                    "camera id(s) $cameraIds; that is a broken camera environment, not a camera-less one (issue 1212)")
+        }
         seedSyntheticCityTopics()
         io.github.reihlinstinct.reporter.i18n.UiPrefsLanguageStore.of(context)
             .set(io.github.reihlinstinct.reporter.i18n.AppCatalog.defaultCode(context))
