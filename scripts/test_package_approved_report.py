@@ -1,4 +1,5 @@
 """Synthetic only: approved-report packaging lane round-trip, refusals and source guard."""
+import datetime
 import json
 from pathlib import Path
 import subprocess
@@ -61,7 +62,7 @@ class PackageLaneTests(unittest.TestCase):
         self.assertEqual(pins['cases'], 1)
         for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256', 'outerSha256'):
             self.assertRegex(pins[field], r'^[0-9a-f]{64}$')
-        self.assertIn('+', pins['expiresAt'][-6:])
+        self.assertRegex(pins['expiresAt'][-6:], r'^[+-]\d\d:\d\d$')
 
     def test_encrypted_package_decrypts_with_the_filing_lane_envelope(self):
         self.package()
@@ -88,8 +89,11 @@ class PackageLaneTests(unittest.TestCase):
             self.package()
 
     def test_refuses_without_a_key_and_into_a_used_directory(self):
-        with self.assertRaises(ValueError):
-            lane.package(self.spec_path, self.out, lane.MAX_HOURS, key=None)
+        # Patch the ambient key explicitly: the refusal must not depend on what
+        # the machine running the tests happens to have exported.
+        with patch.dict(lane.os.environ, {'TRIAL_DATA_KEY': ''}):
+            with self.assertRaises(ValueError):
+                lane.package(self.spec_path, self.out, lane.MAX_HOURS, key=None)
         (self.out / 'leftover').write_text('x', encoding='utf-8')
         with self.assertRaises(ValueError):
             self.package()
@@ -142,6 +146,26 @@ class PackageLaneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exactly one case'):
             lane._single_case_package(two, target, reader_pin)
         self.assertEqual(target.read_bytes(), b'not ours')
+
+    def test_cli_refuses_a_non_numeric_expiry_without_a_traceback(self):
+        # The lane's refusals are one-line ValueError messages; a bare int() here
+        # used to escape as a Python traceback instead.
+        for value in ('six', '', '6.5', '-1', '6x'):
+            with self.subTest(value=value), self.assertRaises(ValueError) as caught:
+                lane.main([str(self.spec_path), str(self.out), value])
+            self.assertEqual(str(caught.exception), 'approval expiry refused')
+        with self.assertRaises(ValueError):
+            lane.main([str(self.spec_path)])
+        with self.assertRaises(ValueError):
+            lane.main([str(self.spec_path), str(self.out), '6', 'extra'])
+
+    def test_expiry_offset_is_recorded_whatever_its_sign(self):
+        # A negative UTC offset must not look like a failure: the assertion pins
+        # the shape of the offset, not its sign.
+        zone = datetime.timezone(datetime.timedelta(hours=-5))
+        pins = lane.package(self.spec_path, self.out, 2, key=PASSWORD,
+                            now=datetime.datetime(2026, 12, 31, 9, 0, tzinfo=zone))['pins']
+        self.assertRegex(pins['expiresAt'], r'^2026-12-31T11:00:00-05:00$')
 
     def test_source_guard_accepts_only_green_completed_checks(self):
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},

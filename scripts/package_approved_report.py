@@ -187,7 +187,11 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
 
 def main(argv):
     need(len(argv) in (2, 3), 'usage: package_approved_report.py SPEC.json OUT_DIR [EXPIRES_HOURS]')
-    hours = int(argv[2]) if len(argv) == 3 else MAX_HOURS
+    hours = MAX_HOURS
+    if len(argv) == 3:
+        # A non-numeric value must refuse in the lane's own shape, not with a traceback.
+        need(re.fullmatch(r'[0-9]{1,3}', argv[2]) is not None, 'approval expiry refused')
+        hours = int(argv[2])
     result = package(argv[0], argv[1], hours)
     print(json.dumps(dict(encrypted=result['encrypted'], pins=result['pins']), sort_keys=True))
     return 0
