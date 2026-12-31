@@ -117,7 +117,21 @@ class ReviewGateTest(unittest.TestCase):
         self.assertFalse(evaluate(HEAD, [tab, review(id=2, user={'login': 'reihl-tab'}, state='DISMISSED')])[0])
         self.assertFalse(evaluate(HEAD, [tab, review(id=2, user={'login': 'reihl-poke'}, state='CHANGES_REQUESTED')])[0])
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/review-gate.yml').read_text()
-        self.assertIn("REVIEWERS = {'reihl', 'reihl-poke', 'reihl-folk', 'reihl-tab', 'reihl-pally', 'ayala-instinct'}", workflow)
+        for login in ('reihl', 'reihl-poke', 'reihl-folk', 'reihl-tab', 'reihl-pally',
+                      'ayala-instinct', 'solbergay-dotcom'):
+            with self.subTest(login=login):
+                self.assertIn(login, gate.REVIEWERS)
+                self.assertIn(login, workflow)
+
+    def test_base44_exact_head_pass_and_identity_boundaries(self):
+        base44 = review(user={'login': 'solbergay-dotcom', 'type': 'User'})
+        self.assertTrue(evaluate(HEAD, [base44])[0])
+        self.assertFalse(evaluate('b' * 40, [base44])[0])
+        self.assertFalse(evaluate(HEAD, [base44], author='solbergay-dotcom')[0])
+        self.assertFalse(evaluate(HEAD, [review(user={'login': 'solbergay-dotcom', 'type': 'Bot'})])[0])
+        for login in ('solbergay', 'solbergay-dotcom[bot]', 'Solbergay-Dotcom'):
+            with self.subTest(login=login):
+                self.assertFalse(evaluate(HEAD, [review(user={'login': login, 'type': 'User'})])[0])
 
     def test_n9_exact_head_pass_and_identity_boundaries(self):
         n9 = review(user={'login': 'ayala-instinct', 'type': 'User'})
