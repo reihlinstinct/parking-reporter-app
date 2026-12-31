@@ -14,8 +14,11 @@ import urllib.error
 BASE = 'https://api.jerusalem.muni.il/CRMCityConnect/api/jerusalem/'
 MAX_BYTES = 16 * 1024 * 1024
 
+MAX_CASE_NUMBERS = 5
+CASE_NUMBER = re.compile(r'[0-9]{4}-[0-9]{4,9}(?:/[0-9]{1,3})?')
+
 ERROR_CODES = frozenset({
-    'IDENTITY', 'LOGIN_SIZE', 'LOGIN_SHAPE', 'LOGIN_RESULT_MISSING', 'LOGIN_RESULT', 'LOGIN_TOKEN',
+    'IDENTITY', 'CASE_SCOPE', 'LOGIN_SIZE', 'LOGIN_SHAPE', 'LOGIN_RESULT_MISSING', 'LOGIN_RESULT', 'LOGIN_TOKEN',
     'CASES_SIZE', 'CASES_SHAPE', 'CASES_RESULT_MISSING', 'CASES_RESULT', 'CASES_LIST',
     'CASES_ITEM', 'DAY_SCOPE', 'CONFIG_MISSING', 'INVALID_JSON',
     'INVALID_ENCODING', 'TIMEOUT', 'TRANSPORT', 'LOCAL_IO', 'INTERNAL',
@@ -103,6 +106,74 @@ def history_start(day, env=None):
     except (ValueError, TypeError, OverflowError):
         raise ReadFailure('DAY_SCOPE', 'history window refused') from None
 
+def assert_case_scope(env):
+    """Optional case-number lookup over the same bounded window as an ordinary read.
+
+    Needs READ_CASE_NUMBERS (1 to 5 case numbers, comma separated) and the READ_FROM
+    window that bounds the request; the window itself is validated by history_start.
+    Returns None for the ordinary current-day read, or the requested numbers.
+    Scope only: not a grant of permission.
+    """
+    raw = env.get('READ_CASE_NUMBERS')
+    if not raw:
+        return None  # Unset workflow input arrives blank: the ordinary current-day read.
+    try:
+        if not isinstance(raw, str) or not env.get('READ_FROM'):
+            raise ValueError()
+        numbers = [part.strip() for part in raw.split(',')]
+        if not 1 <= len(numbers) <= MAX_CASE_NUMBERS or len(set(numbers)) != len(numbers):
+            raise ValueError()
+        if any(not CASE_NUMBER.fullmatch(number) for number in numbers):
+            raise ValueError()
+        return numbers
+    except (KeyError, ValueError, TypeError):
+        raise ReadFailure('CASE_SCOPE', 'case lookup scope refused') from None
+
+# Offline schema evidence (not a verified live response from this tool): the 106 app list route returns
+# {"incidents": [...]} and the established own-case reader records the case number as top-level
+# `case_number`. `CaseNumberInCRM` and `WebCaseIdInCRM` are older candidate names from saved submission state, kept only as
+# fallbacks. All names are exact, top-level and string-only; any disagreement among them is ambiguous.
+CASE_NUMBER_FIELDS = ('case_number', 'CaseNumberInCRM', 'WebCaseIdInCRM')
+# Only `case_number` names the case in the offline evidence for this route. The other two names came
+# from the saved submission state and are not verified on this route, so they are reported in
+# field_names and can mark a record
+# ambiguous, but they never select a record on their own (issue #950 stays open).
+IDENTITY_FIELD = 'case_number'
+# Key names are unioned over a bounded prefix so one sparse first record cannot hide the shape.
+FIELD_NAME_SAMPLE = 50
+
+def case_values(record):
+    if not isinstance(record, dict):
+        return []
+    return [record[field].strip() for field in CASE_NUMBER_FIELDS
+            if isinstance(record.get(field), str) and record[field].strip()]
+
+def is_ambiguous(record):
+    # Both candidate fields hold non-blank strings that disagree: the record is never selected, so a
+    # lookup over such a list cannot claim that a number is absent.
+    return len(set(case_values(record))) > 1
+
+def selected_value(record):
+    # A record's identity for a lookup is its top-level `case_number`, exact after strip, and only when
+    # no other candidate field disagrees with it. A record without `case_number`, or one whose candidate
+    # fields disagree, is never selected: a hit must not rest on a field whose meaning on this route is
+    # unverified.
+    if not isinstance(record, dict):
+        return None
+    anchor = record.get(IDENTITY_FIELD)
+    if not isinstance(anchor, str) or not anchor.strip():
+        return None
+    anchor = anchor.strip()
+    others = [record[field].strip() for field in CASE_NUMBER_FIELDS
+              if field != IDENTITY_FIELD and isinstance(record.get(field), str) and record[field].strip()]
+    if any(value != anchor for value in others):
+        return None
+    return anchor
+
+def mentions_case_number(record, numbers):
+    # Exact match on the anchored identity only; no nested or substring matching.
+    return selected_value(record) in numbers
+
 def exclusion_reason(record, day, start=None):
     # Same fail-closed filter as before, now with the exclusion class reported.
     # Returns None when the record is kept. Counts only; no record content.
@@ -125,10 +196,17 @@ def exclusion_reason(record, day, start=None):
     except (ValueError, OverflowError):
         return 'malformed_timestamp'
 
+def window_admits(record, day, start):
+    # The same window decision as the ordinary read, so read_from bounds the lookup on both sides and a
+    # naive timestamp at the edge is treated exactly as the ordinary read treats it. A record with no
+    # usable createdon cannot be shown to be outside the window and stays selectable.
+    return exclusion_reason(record, day, start) in (None, 'malformed_timestamp')
+
 def run(env, opener, clock=None, phase=lambda value: None):
     clock = clock or (lambda: datetime.now(timezone.utc))
     day = assert_read_day(clock(), env)
     start = history_start(day, env)
+    lookup = assert_case_scope(env)
     identity = env['REPORTER_ID_NUMBER']
     if not re.fullmatch(r'[0-9]{9}', identity):
         raise ReadFailure('IDENTITY', 'identity refused')
@@ -180,6 +258,29 @@ def run(env, opener, clock=None, phase=lambda value: None):
         raise ReadFailure('CASES_ITEM', 'case shape refused')
     # Keep the bounded own-reporter day slice encrypted. Match plates only after
     # private decryption; no report identifiers belong in public source code.
+    if lookup:
+        # The request is bounded by the same READ_FROM window as an ordinary read and matching is by
+        # exact case number only, so createdon is not applied as a day filter here. A record that is
+        # provably dated after the read day is still never kept.
+        found = [record for record in incidents
+                 if mentions_case_number(record, lookup) and window_admits(record, day, start)]
+        # Fail closed on an unverified schema (issue 950). A miss NEVER proves that a case does not
+        # exist: the live list schema, number format (e.g. a "/NNN" suffix) and paging are unverified.
+        # list_readable_for_lookup only says the response looked usable for this lookup. Callers must
+        # not report "not found" from it alone. It is deliberately weak: one record with a non-blank
+        # string in an allowlisted field is enough, even if that value is not in case-number format.
+        # field_names lists the keys of only the first FIELD_NAME_SAMPLE records: treat it as a sample.
+        recognized = any(isinstance(record.get(field), str) and record[field].strip()
+                         for record in incidents for field in CASE_NUMBER_FIELDS)
+        ambiguous = sum(1 for record in incidents if is_ambiguous(record))
+        matched = sorted({selected_value(record) for record in found if selected_value(record) in lookup})
+        return {'date':day.isoformat(), 'from':start.isoformat(), 'case_numbers':lookup,
+                'matched_numbers':matched, 'unmatched_numbers':sorted(n for n in lookup if n not in matched),
+                'schema_recognized':recognized, 'ambiguous_records':ambiguous,
+                'list_readable_for_lookup':recognized and ambiguous == 0,
+                'day_records':found, 'total_records':len(incidents),
+                'excluded_records':len(incidents)-len(found),
+                'field_names':sorted({key for record in incidents[:FIELD_NAME_SAMPLE] for key in record})}
     kept = []
     excluded = {'malformed_timestamp': 0, 'ambiguous_timezone': 0, 'outside_authorized_day': 0}
     for record in incidents:

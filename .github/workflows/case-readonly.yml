@@ -18,6 +18,10 @@ on:
         type: string
         required: false
         description: Optional first day YYYY-MM-DD of a history window ending today, at most 90 days back
+      case_numbers:
+        type: string
+        required: false
+        description: Optional lookup, 1 to 5 of this reporter's own case numbers, comma separated (needs read_from)
       expires_at:
         type: string
         required: true
@@ -63,6 +67,7 @@ jobs:
           REPORTER_ID_NUMBER: ${{ secrets.REPORTER_ID_NUMBER }}
           READ_DAY: ${{ inputs.read_day }}
           READ_FROM: ${{ inputs.read_from }}
+          READ_CASE_NUMBERS: ${{ inputs.case_numbers }}
           READ_EXPIRES_AT: ${{ inputs.expires_at }}
         run: python3 scripts/case_readonly.py
       - name: Encrypt own day evidence before any upload
