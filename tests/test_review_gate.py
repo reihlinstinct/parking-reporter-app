@@ -118,7 +118,7 @@ class ReviewGateTest(unittest.TestCase):
         self.assertFalse(evaluate(HEAD, [tab, review(id=2, user={'login': 'reihl-poke'}, state='CHANGES_REQUESTED')])[0])
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/review-gate.yml').read_text()
         for login in ('reihl', 'reihl-poke', 'reihl-folk', 'reihl-tab', 'reihl-pally',
-                      'ayala-instinct', 'solbergay-dotcom'):
+                      'ayala-instinct', 'solbergay-dotcom', '0lorenzovonmatterhorn0-ctrl'):
             with self.subTest(login=login):
                 self.assertIn(login, gate.REVIEWERS)
                 self.assertIn(login, workflow)
