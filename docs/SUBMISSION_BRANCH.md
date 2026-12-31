@@ -83,6 +83,23 @@ Progress and the receipt are written to one primary claim (the leading original)
 Several approved cases are still dispatched one at a time, each with its own
 case identity and receipt.
 
+## Packaging one approved report (`package-approved-report.yml`)
+
+The packaging lane builds, validates, encrypts and pins one approved report and stops. It makes no
+municipal request. Its `source_sha` is the exact green commit whose code builds the package.
+
+Two rules for the operator:
+
+- `source_sha` must be a commit other than the head of the ref you dispatch from. Dispatching a
+  workflow creates its own check run on that ref's head, so pinning `source_sha` to the same commit
+  makes the lane read its own in-flight run. The lane excludes only its own `package` check; every
+  other run on the commit must still be completed and green.
+- A failed `package` check row left on main's head cannot be deleted, and every filing lane
+  (`submission-branch`, `approved-case-batch`, the hybrid) reads the whole check-run inventory on
+  main's head. One failed packaging attempt therefore refuses all of them until main advances by a
+  commit. Pin a prior fully green commit instead of main's tip, and re-dispatch rather than leaving a
+  red row behind.
+
 ## General approved-report batch (`FILE_APPROVED_REPORT_BATCH_ONCE`)
 
 The existing main-only batch workflow also accepts `FILE_APPROVED_REPORT_BATCH_ONCE` for 1..20

@@ -103,6 +103,25 @@ class PackageLaneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'}], sha='a' * 39)
 
+    def test_source_guard_excludes_only_this_lane_own_check_run(self):
+        # The lane's own run is necessarily in flight, or stale from an earlier
+        # attempt, on the commit it verifies. It is evidence about the package,
+        # never about the source, so it is ignored exactly as the filing lane
+        # ignores its own two checks.
+        for own in ({'name': 'package', 'status': 'in_progress', 'conclusion': None},
+                    {'name': 'package', 'status': 'completed', 'conclusion': 'failure'},
+                    {'name': 'package', 'status': 'completed', 'conclusion': 'success'}):
+            with self.subTest(own=own):
+                self.assertEqual(run_guard([{'name': 'build', 'status': 'completed',
+                                             'conclusion': 'success'}, own]), 1)
+        # A real source check stays decisive even beside an excluded own row.
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'failure'},
+                       {'name': 'package', 'status': 'completed', 'conclusion': 'success'}])
+        # An own row alone is no evidence that the source is green.
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'package', 'status': 'completed', 'conclusion': 'success'}])
+
 
 if __name__ == '__main__':
     unittest.main()

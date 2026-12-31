@@ -28,6 +28,11 @@ ENVELOPE = ('openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter
 MAX_CASES = 1
 MAX_HOURS = 6
 GREEN_CONCLUSIONS = ('success', 'skipped', 'neutral')
+# This lane's own check run is necessarily in flight, or stale from an earlier
+# attempt, at the commit it is asked to verify. It is evidence about the package,
+# not about the source, so it is excluded exactly as the filing lane excludes its
+# own two checks. Every other run on the commit must still be completed and green.
+SELF_CHECK_NAMES = frozenset({'package'})
 
 
 def sha256_file(path):
@@ -62,6 +67,9 @@ def verify_source(sha, token, repo, fetch=None):
     need(isinstance(runs, list) and bool(runs), 'source has no check runs')
     for run in runs:
         need(isinstance(run, dict), 'source check run refused')
+    runs = [run for run in runs if run.get('name') not in SELF_CHECK_NAMES]
+    need(bool(runs), 'source has no check runs of its own')
+    for run in runs:
         name = run.get('name') if isinstance(run.get('name'), str) else 'unnamed'
         need(run.get('status') == 'completed', 'source check not completed: ' + name)
         need(run.get('conclusion') in GREEN_CONCLUSIONS,
