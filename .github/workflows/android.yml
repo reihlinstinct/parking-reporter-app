@@ -189,9 +189,10 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          # -camera-back/-camera-front emulated: without them the append e2e suite skipped on every API
-          # level because CameraManager listed no camera at all, so the append path was never exercised (#1213).
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          # -camera-back emulated: without it the append e2e suite skipped on every API level because
+          # CameraManager listed no camera at all, so the append path was never exercised (#1213).
+          # No -camera-front: CaptureScreen binds the back camera only.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
           script: |
             sh gradlew --no-daemon assembleDebug assembleDebugAndroidTest
             adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -228,6 +229,11 @@ jobs:
             adb shell dumpsys meminfo il.sidewalks.reporter > app/build/reports/androidTests/memory-after-tests.txt || true
             adb shell getprop > app/build/reports/androidTests/emulator-properties.txt || true
             python3 scripts/test_summary.py --title 'Instrumented tests (emulator, API ${{ matrix.api }})' --instrumentation app/build/reports/androidTests/instrumentation.txt --check; echo $? > app/build/reports/androidTests/summary.rc
+            # The append suite may skip on an image without a camera, but not on every leg (issue 1213).
+            # Kept to one line, and the exit code goes to a file: the action gives each script line
+            # its own sh, and a gate that failed here would abort the evidence collection below.
+            # The recorded code is checked with the other required evidence at the end.
+            if [ "${{ matrix.api }}" = "29" ]; then python3 scripts/require_append_e2e_ran.py --instrumentation app/build/reports/androidTests/instrumentation.txt; else true; fi; echo $? > app/build/reports/androidTests/append-gate.rc
             for f in $(adb shell run-as il.sidewalks.reporter ls files/ | tr -d '\r' | grep '\.png$'); do adb shell run-as il.sidewalks.reporter cat "files/$f" > "app/build/reports/androidTests/screenshots/$f" || true; done
             # Best-effort: a crashed run must still reach the presence checks
             # below, which are the real gate on required evidence files.
@@ -254,6 +260,7 @@ jobs:
             test -s app/build/reports/androidTests/ocr-comparison.json
             test "$(cat app/build/reports/androidTests/instrumentation.rc)" = "0"
             test "$(cat app/build/reports/androidTests/summary.rc)" = "0"
+            test "$(cat app/build/reports/androidTests/append-gate.rc)" = "0"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
