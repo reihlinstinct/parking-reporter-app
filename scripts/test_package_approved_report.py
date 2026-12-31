@@ -169,7 +169,9 @@ class PackageLaneTests(unittest.TestCase):
 
     def test_source_guard_accepts_only_green_completed_checks(self):
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
-                                    {'name': 'scan', 'status': 'completed', 'conclusion': 'skipped'}]), 2)
+                                    {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped'},
+                                    {'name': 'scan-weekly', 'status': 'completed', 'conclusion': 'neutral'},
+                                    {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}]), 4)
         for runs in ([{'name': 'build', 'status': 'completed', 'conclusion': 'failure'}],
                      [{'name': 'build', 'status': 'in_progress', 'conclusion': None}],
                      [{'name': 'build', 'status': 'completed', 'conclusion': 'cancelled'}],
@@ -178,6 +180,18 @@ class PackageLaneTests(unittest.TestCase):
                 run_guard(runs)
         with self.assertRaises(ValueError):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'}], sha='a' * 39)
+
+    def test_source_guard_refuses_a_skipped_required_check(self):
+        # A skipped required build or test says nothing about the source. Only the
+        # checks that are skipped on purpose on this path stay green when skipped.
+        for name in ('build', 'test (3.11)', 'emulator (29)', 'Python tooling smoke test'):
+            for conclusion in ('skipped', 'neutral'):
+                with self.subTest(name=name, conclusion=conclusion), \
+                        self.assertRaisesRegex(ValueError, 'required source check was skipped'):
+                    run_guard([{'name': name, 'status': 'completed', 'conclusion': conclusion}])
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
+                       {'name': 'emulator (29)', 'status': 'completed', 'conclusion': 'skipped'}])
 
     def test_source_guard_excludes_only_this_lane_own_check_run(self):
         # The lane's own run is necessarily in flight, or stale from an earlier

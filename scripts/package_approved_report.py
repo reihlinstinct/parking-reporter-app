@@ -28,7 +28,13 @@ from live_batch_input import need
 ENVELOPE = ('openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter', '200000', '-salt')
 MAX_CASES = 1
 MAX_HOURS = 6
-GREEN_CONCLUSIONS = ('success', 'skipped', 'neutral')
+# A source commit carries a few checks that are skipped on purpose on this path
+# (Scorecard does not run on every push, the weekly scan is scheduled, and one
+# Run summary row is skipped). Skipped and neutral stay green for those names
+# only: a required build or test that was skipped is not evidence of a green
+# source, so it refuses.
+OPTIONAL_CHECK_NAMES = frozenset({'Scorecard analysis', 'scan-weekly', 'Run summary'})
+OPTIONAL_CONCLUSIONS = ('skipped', 'neutral')
 CASE_PREFIX = 'cases/000/'
 # This lane's own check run is necessarily in flight, or stale from an earlier
 # attempt, at the commit it is asked to verify. It is evidence about the package,
@@ -91,8 +97,12 @@ def verify_source(sha, token, repo, fetch=None):
     for run in runs:
         name = run.get('name') if isinstance(run.get('name'), str) else 'unnamed'
         need(run.get('status') == 'completed', 'source check not completed: ' + name)
-        need(run.get('conclusion') in GREEN_CONCLUSIONS,
-             'source check not green: %s = %s' % (name, run.get('conclusion')))
+        conclusion = run.get('conclusion')
+        if conclusion in OPTIONAL_CONCLUSIONS:
+            need(name in OPTIONAL_CHECK_NAMES, 'required source check was skipped: ' + name)
+            continue
+        need(conclusion == 'success',
+             'source check not green: %s = %s' % (name, conclusion))
     return len(runs)
 
 
