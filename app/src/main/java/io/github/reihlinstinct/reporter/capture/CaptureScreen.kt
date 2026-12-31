@@ -33,6 +33,7 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val capture = remember { ImageCapture.Builder().build() }
+    val readiness = remember { CameraReadinessPolicy() }
     var ready by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
     // A catalog key, translated when shown so it follows a language switch.
@@ -46,7 +47,8 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
         // unavailable" state the exception path already uses, so the screen always resolves.
         val handler = Handler(Looper.getMainLooper())
         val guard = Runnable {
-            if (!ready && error == null) error = "capture.camera_unavailable"
+            readiness.timedOut()
+            if (!ready && readiness.errorKey != null) error = readiness.errorKey
         }
         handler.postDelayed(guard, CAMERA_READY_TIMEOUT_MS)
         onDispose {
@@ -66,8 +68,13 @@ fun CaptureScreen(onCaptured: (File) -> Unit, onCancel: () -> Unit) {
                         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycle, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
-                        ready = true
-                    } catch (_: Exception) { error = "capture.camera_unavailable" }
+                        readiness.bound()
+                        ready = readiness.ready
+                        error = readiness.errorKey
+                    } catch (_: Exception) {
+                        readiness.bindFailed()
+                        error = readiness.errorKey
+                    }
                 }, ContextCompat.getMainExecutor(ctx))
             }
         }, modifier = Modifier.weight(1f).fillMaxWidth())
