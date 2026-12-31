@@ -169,9 +169,11 @@ class PackageLaneTests(unittest.TestCase):
 
     def test_source_guard_accepts_only_green_completed_checks(self):
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
-                                    {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped'},
+                                    {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped',
+                                     'check_suite': {'id': 7}},
                                     {'name': 'scan-weekly', 'status': 'completed', 'conclusion': 'neutral'},
-                                    {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}]), 4)
+                                    {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped',
+                                     'check_suite': {'id': 7}}]), 4)
         for runs in ([{'name': 'build', 'status': 'completed', 'conclusion': 'failure'}],
                      [{'name': 'build', 'status': 'in_progress', 'conclusion': None}],
                      [{'name': 'build', 'status': 'completed', 'conclusion': 'cancelled'}],
@@ -193,22 +195,32 @@ class PackageLaneTests(unittest.TestCase):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
                        {'name': 'emulator (29)', 'status': 'completed', 'conclusion': 'skipped'}])
 
-    def test_a_skipped_summary_is_only_optional_with_a_skipped_scorecard(self):
-        # 'Run summary' is used by several workflows. The scorecard suite's own summary
-        # may be skipped, but a skipped required summary gate must not pass as green.
+    def test_a_skipped_summary_is_only_optional_inside_the_scorecard_suite(self):
+        # 'Run summary' is used by several workflows. Only the summary in the suite that
+        # carries the skipped Scorecard analysis may be skipped; the same name in another
+        # suite is a required gate that did not run.
         with self.assertRaisesRegex(ValueError, 'required source check was skipped: Run summary'):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
                        {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}])
         self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
-                                    {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped'},
-                                    {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}]), 3)
+                                    {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped',
+                                     'check_suite': {'id': 11}},
+                                    {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped',
+                                     'check_suite': {'id': 11}}]), 3)
+        # Same name, different suite: still refused, even though scorecard was skipped.
+        with self.assertRaisesRegex(ValueError, 'required source check was skipped: Run summary'):
+            run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
+                       {'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped',
+                        'check_suite': {'id': 11}},
+                       {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped',
+                        'check_suite': {'id': 12}}])
 
     def test_source_guard_needs_at_least_one_green_required_check(self):
         # Optional skips alone say nothing about the source.
         with self.assertRaisesRegex(ValueError, 'source has no green required check'):
-            run_guard([{'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped'},
-                       {'name': 'scan-weekly', 'status': 'completed', 'conclusion': 'skipped'},
-                       {'name': 'Run summary', 'status': 'completed', 'conclusion': 'skipped'}])
+            run_guard([{'name': 'Scorecard analysis', 'status': 'completed', 'conclusion': 'skipped',
+                        'check_suite': {'id': 7}},
+                       {'name': 'scan-weekly', 'status': 'completed', 'conclusion': 'skipped'}])
         with self.assertRaises(ValueError):
             run_guard([{'name': 'package', 'status': 'completed', 'conclusion': 'failure'}])
 

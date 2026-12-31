@@ -99,9 +99,15 @@ def verify_source(sha, token, repo, fetch=None):
         need(isinstance(run, dict), 'source check run refused')
     runs = [run for run in runs if run.get('name') not in SELF_CHECK_NAMES]
     need(bool(runs), 'source has no check runs of its own')
+    # 'Run summary' exists in several workflows. Only the scorecard suite's own
+    # summary may be skipped, so the allowance is scoped to the check suite that
+    # carries the skipped Scorecard analysis, never to the bare name.
     optional = set(OPTIONAL_CHECK_NAMES)
-    if any(run.get('name') == 'Scorecard analysis' and run.get('conclusion') in OPTIONAL_CONCLUSIONS
-           for run in runs):
+    scorecard_suites = {(run.get('check_suite') or {}).get('id') for run in runs
+                        if run.get('name') == 'Scorecard analysis'
+                        and run.get('conclusion') in OPTIONAL_CONCLUSIONS
+                        and isinstance((run.get('check_suite') or {}).get('id'), int)}
+    if scorecard_suites:
         optional |= CONDITIONAL_CHECK_NAMES
     green = 0
     for run in runs:
@@ -109,6 +115,11 @@ def verify_source(sha, token, repo, fetch=None):
         need(run.get('status') == 'completed', 'source check not completed: ' + name)
         conclusion = run.get('conclusion')
         if conclusion in OPTIONAL_CONCLUSIONS:
+            if name in CONDITIONAL_CHECK_NAMES:
+                suite = (run.get('check_suite') or {}).get('id')
+                need(isinstance(suite, int) and suite in scorecard_suites,
+                     'required source check was skipped: ' + name)
+                continue
             need(name in optional, 'required source check was skipped: ' + name)
             continue
         need(conclusion == 'success',
