@@ -57,7 +57,7 @@ private fun probeCameraProvider(context: Context, budgetMs: Long = CAMERA_PROVID
     while (!future.isDone && SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
     if (!future.isDone) return ProviderState.TIMEOUT
     // A future that completed exceptionally answered with an error; that is not a timeout, and
-    // saying so keeps the failure message honest (Pally, review of a1870c05).
+    // saying so keeps the failure message honest (issue 1212).
     val provider = try {
         future.get()
     } catch (error: java.util.concurrent.ExecutionException) {
