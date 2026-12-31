@@ -22,8 +22,11 @@ def approved_spec(root):
         originals=['original.jpg'], outgoing=['outgoing.jpg'])])
 
 
-def run_guard(runs, sha='a' * 40):
-    payload = {'check_runs': runs}
+def run_guard(runs, sha='a' * 40, total=None, pages=None):
+    payload = {'check_runs': runs, 'total_count': len(runs) if total is None else total}
+    if pages is not None:
+        return lane.verify_source(sha, 'token', 'reihlinstinct/parking-reporter-app',
+                                  fetch=lambda path, token: pages[int(path.rsplit('page=', 1)[1]) - 1])
     return lane.verify_source(sha, 'token', 'reihlinstinct/parking-reporter-app',
                               fetch=lambda path, token: payload)
 
@@ -102,6 +105,51 @@ class PackageLaneTests(unittest.TestCase):
                 run_guard(runs)
         with self.assertRaises(ValueError):
             run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'}], sha='a' * 39)
+
+    def test_source_guard_excludes_only_this_lane_own_check_run(self):
+        # The lane's own run is necessarily in flight, or stale from an earlier
+        # attempt, on the commit it verifies. It is evidence about the package,
+        # never about the source, so it is ignored exactly as the filing lane
+        # ignores its own two checks.
+        for own in ({'name': 'package', 'status': 'in_progress', 'conclusion': None},
+                    {'name': 'package', 'status': 'completed', 'conclusion': 'failure'},
+                    {'name': 'package', 'status': 'completed', 'conclusion': 'success'}):
+            with self.subTest(own=own):
+                self.assertEqual(run_guard([{'name': 'build', 'status': 'completed',
+                                             'conclusion': 'success'}, own]), 1)
+        # A real source check stays decisive even beside an excluded own row.
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'failure'},
+                       {'name': 'package', 'status': 'completed', 'conclusion': 'success'}])
+        # An own row alone is no evidence that the source is green.
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'package', 'status': 'completed', 'conclusion': 'success'}])
+
+    def test_source_guard_evaluates_names_that_merely_resemble_its_own(self):
+        # Only the exact own name is excluded; a neighbouring job name is a
+        # source check like any other and a failure there still refuses.
+        for name in ('package-detail', 'Packages', 'package '):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
+                           {'name': name, 'status': 'completed', 'conclusion': 'failure'}])
+
+    def test_source_guard_reads_every_page_or_refuses(self):
+        green = {'name': 'build', 'status': 'completed', 'conclusion': 'success'}
+        red = {'name': 'scan', 'status': 'completed', 'conclusion': 'failure'}
+        # A failed row on page two is found, not hidden behind page one.
+        pages = [{'check_runs': [green] * 100, 'total_count': 101},
+                 {'check_runs': [red], 'total_count': 101}]
+        with self.assertRaises(ValueError):
+            run_guard([], pages=pages)
+        # A total that claims more rows than are served refuses as incomplete.
+        pages = [{'check_runs': [green], 'total_count': 2}, {'check_runs': [], 'total_count': 2}]
+        with self.assertRaises(ValueError):
+            run_guard([], pages=pages)
+        # A total that shifts between pages refuses as incomplete.
+        pages = [{'check_runs': [green], 'total_count': 2},
+                 {'check_runs': [green], 'total_count': 3}]
+        with self.assertRaises(ValueError):
+            run_guard([], pages=pages)
 
 
 if __name__ == '__main__':
