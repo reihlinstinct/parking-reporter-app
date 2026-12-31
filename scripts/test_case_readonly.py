@@ -439,13 +439,30 @@ class SafeDiagnostics(unittest.TestCase):
         secret='SYNTHETIC-PRIVATE-TOKEN'
         error=HTTPError('https://example.invalid/'+secret,403,secret,{},io.BytesIO(secret.encode()))
         status,messages,calls,saved=self.invoke([error])
-        self.assertEqual(messages,['READ_ONLY_FAILED_LOGIN_REQUEST_HTTP_403_NO_CASE_WRITES'])
+        self.assertEqual(messages,['READ_ONLY_FAILED_LOGIN_REQUEST_HTTP_403_UNKNOWN_NO_CASE_WRITES'])
         self.assertNotIn(secret,''.join(messages));self.assertEqual(len(calls),1)
+    def test_identity_checksum_fails_before_network(self):
+        # 123456781 is nine digits but fails the Israeli ID checksum, so the reader
+        # must refuse locally rather than spend a live GET that would 403 opaquely.
+        status,messages,calls,saved=self.invoke([],env=dict(self.env,REPORTER_ID_NUMBER='123456781'))
+        self.assertEqual(messages,['READ_ONLY_FAILED_PREFLIGHT_IDENTITY_NO_CASE_WRITES'])
+        self.assertEqual((status,calls,saved),(1,[],False))
+    def test_apim_error_source_is_reported_as_a_fixed_enum_only(self):
+        from urllib.error import HTTPError
+        for header,expected in [('gateway','GATEWAY'),('backend','BACKEND'),('Gateway','GATEWAY'),
+                                ('PRIVATE-SYNTHETIC-VALUE','UNKNOWN'),(None,'UNKNOWN')]:
+            headers={} if header is None else {'Ocp-Apim-Error-Source':header}
+            error=HTTPError('https://example.invalid/SYNTHETIC-TOKEN',403,'SYNTHETIC-BODY',headers,None)
+            status,messages,calls,saved=self.invoke([dict(Success=True,Token='synthetic'),error])
+            self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_403_'+expected+'_NO_CASE_WRITES'])
+            self.assertNotIn('SYNTHETIC-TOKEN',''.join(messages))
+            if header not in (None,'Gateway'):
+                self.assertNotIn(header,''.join(messages))
     def test_get_http_failure_is_not_retried_or_logged_as_login_failure(self):
         from urllib.error import HTTPError
         error=HTTPError('https://example.invalid/SYNTHETIC-TOKEN',502,'SYNTHETIC-BODY',{},None)
         status,messages,calls,saved=self.invoke([dict(Success=True,Token='synthetic'),error])
-        self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_502_NO_CASE_WRITES'])
+        self.assertEqual(messages,['READ_ONLY_FAILED_CASES_REQUEST_HTTP_502_UNKNOWN_NO_CASE_WRITES'])
         self.assertEqual((status,len(calls),saved),(1,2,False))
     def test_cases_response_shape_and_json_errors_do_not_emit_payloads(self):
         for reply,code in [(b'[]','CASES_SHAPE'),(dict(is_success=1,incidents=[]),'CASES_RESULT'),
@@ -482,7 +499,7 @@ class SafeDiagnostics(unittest.TestCase):
     def test_http_status_boundaries_and_non_int_codes(self):
         from urllib.error import HTTPError
         # These are classifier allowlist edges, not HTTP protocol boundaries.
-        for value,code in [(299,'INTERNAL'),(300,'HTTP_300'),(599,'HTTP_599'),(600,'INTERNAL'),
+        for value,code in [(299,'INTERNAL'),(300,'HTTP_300_UNKNOWN'),(599,'HTTP_599_UNKNOWN'),(600,'INTERNAL'),
                            (None,'INTERNAL'),(500.0,'INTERNAL'),('500','INTERNAL'),(True,'INTERNAL')]:
             self.assertEqual(r.safe_failure_code(HTTPError('private',value,'private',{},None)),code,value)
     def test_response_read_interruptions_are_transport_not_local_io(self):
