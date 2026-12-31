@@ -13,7 +13,8 @@ import urllib.error
 import urllib.request
 
 CONTEXT = 'Independent review gate'
-REVIEWERS = {'reihl', 'reihl-poke', 'reihl-folk', 'reihl-tab', 'reihl-pally', 'ayala-instinct'}
+REVIEWERS = {'reihl', 'reihl-poke', 'reihl-folk', 'reihl-tab', 'reihl-pally', 'ayala-instinct',
+             'solbergay-dotcom'}
 PASS = re.compile(r'^Verdict:\s*PASS\b', re.I)
 VERDICT = re.compile(r'\bVerdict\b', re.I)
 BLOCK = re.compile(r'\b(?:FAIL|BLOCK|CHANGES\s+REQUESTED)\b', re.I)
