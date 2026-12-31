@@ -224,6 +224,16 @@ class PackageLaneTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_guard([], pages=pages)
 
+    def test_source_guard_refuses_an_inventory_beyond_the_page_cap(self):
+        green = {'name': 'build', 'status': 'completed', 'conclusion': 'success'}
+        # Exactly ten full pages is read in full and accepted.
+        ten = [{'check_runs': [green] * 100, 'total_count': 1000} for _ in range(10)]
+        self.assertEqual(run_guard([], pages=ten), 1000)
+        # An eleventh page exists, so the inventory cannot be read within the cap.
+        eleven = [{'check_runs': [green] * 100, 'total_count': 1100} for _ in range(10)]
+        with self.assertRaisesRegex(ValueError, 'source check evidence incomplete'):
+            run_guard([], pages=eleven)
+
 
 if __name__ == '__main__':
     unittest.main()
