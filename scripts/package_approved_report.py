@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import zipfile
 import urllib.error
 import urllib.request
 
@@ -28,6 +29,7 @@ ENVELOPE = ('openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter
 MAX_CASES = 1
 MAX_HOURS = 6
 GREEN_CONCLUSIONS = ('success', 'skipped', 'neutral')
+CASE_PREFIX = 'cases/000/'
 # This lane's own check run is necessarily in flight, or stale from an earlier
 # attempt, at the commit it is asked to verify. It is evidence about the package,
 # not about the source, so it is excluded exactly as the filing lane excludes its
@@ -94,6 +96,41 @@ def verify_source(sha, token, repo, fetch=None):
     return len(runs)
 
 
+def _single_case_package(batch_zip, target, pin):
+    """Rewrite the batch package as the flat single-case layout the filing lane reads."""
+    from approved_report import validate_package
+    created = consumed = False
+    try:
+        with zipfile.ZipFile(batch_zip) as source:
+            # The single-case assumption is stated here, not only in the caller: exactly
+            # one case directory, and it is the one this lane lifts.
+            root = CASE_PREFIX.split('/')[0] + '/'
+            cases = {name.split('/')[1] for name in source.namelist()
+                     if name.startswith(root) and name.count('/') >= 2}
+            need(cases == {CASE_PREFIX.split('/')[1]}, 'package must hold exactly one case')
+            names = [name for name in source.namelist() if name.startswith(CASE_PREFIX)]
+            need(bool(names), 'package has no case')
+            with zipfile.ZipFile(target, 'x', zipfile.ZIP_DEFLATED) as archive:
+                created = True
+                for name in sorted(names):
+                    archive.writestr(name[len(CASE_PREFIX):], source.read(name))
+            consumed = True
+        validate_package(target, pin)
+    except BaseException:
+        # Leave nothing half-written behind: a local retry into the same directory must
+        # reach the real refusal, not the empty-directory check. Only remove what this
+        # call itself created or consumed.
+        for path, owned in ((target, created), (batch_zip, consumed)):
+            if not owned:
+                continue
+            try:
+                path.unlink()
+            except OSError:
+                pass
+        raise
+    return target
+
+
 def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
     """Build, validate, encrypt and pin one approved report. Returns the pin set."""
     spec_path, out_dir = Path(spec_path), Path(out_dir)
@@ -111,7 +148,14 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
     need(len(spec['cases']) == MAX_CASES, 'this lane packages exactly one approved case')
 
     package_path = out_dir / 'approved-report-package.zip'
-    result = builder.build(spec, package_path, spec_path.parent)
+    batch_path = out_dir / 'approved-report-batch.zip'
+    result = builder.build(spec, batch_path, spec_path.parent)
+    # The builder emits the multi-case batch layout (manifest.json plus cases/NNN/). The
+    # filing lane's single-report reader wants the flat layout, so the one case is lifted
+    # to the root and the result is validated by that lane's own reader before encryption:
+    # a package the filer cannot read is refused here, not ten minutes into a dispatch.
+    _single_case_package(batch_path, package_path, result['pins'][0])
+    batch_path.unlink()
     encrypted = out_dir / 'approved-report-package.zip.enc'
     environment = dict(os.environ, TRIAL_DATA_KEY=key)
     try:
@@ -130,7 +174,7 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
                 jsonSha256=pin['trialSha256'],
                 originalSha256=pin['originalSha256'],
                 outgoingSha256=pin['outgoingSha256'],
-                packageSha256=result['sha256'],
+                packageSha256=sha256_file(package_path),
                 cases=result['cases'],
                 expiresAt=(now + timedelta(hours=expires_hours)).isoformat(timespec='seconds'))
     need(re.fullmatch('[0-9a-f]{64}', pins['outerSha256']) is not None, 'outer digest refused')
