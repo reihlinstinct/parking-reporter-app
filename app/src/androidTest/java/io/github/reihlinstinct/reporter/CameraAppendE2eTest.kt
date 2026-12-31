@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.hardware.camera2.CameraManager
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
@@ -33,7 +34,7 @@ import org.junit.Test
 
 
 /** What the bounded CameraX provider probe observed. */
-private enum class ProviderState { BOUND, NO_CAMERA, TIMEOUT }
+private enum class ProviderState { BOUND, NO_CAMERA, TIMEOUT, PROVIDER_ERROR }
 
 /** How long the provider probe waits before calling the environment broken (issue 1212). */
 private const val CAMERA_PROVIDER_BUDGET_MS = 15_000L
@@ -50,13 +51,22 @@ private fun probeCameraProvider(context: Context, budgetMs: Long = CAMERA_PROVID
     InstrumentationRegistry.getInstrumentation().runOnMainSync {
         requested = ProcessCameraProvider.getInstance(context)
     }
-    val provider = requireNotNull(requested) { "CameraX provider future was not created" }
-    val deadline = System.currentTimeMillis() + budgetMs
-    while (!provider.isDone && System.currentTimeMillis() < deadline) Thread.sleep(50)
-    if (!provider.isDone) return ProviderState.TIMEOUT
-    val bound = runCatching { provider.get() }.getOrNull() ?: return ProviderState.TIMEOUT
-    return if (bound.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ||
-        bound.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) ProviderState.BOUND else ProviderState.NO_CAMERA
+    val future = requireNotNull(requested) { "CameraX provider future was not created" }
+    // Monotonic clock: a wall-clock jump must not shorten or stretch the budget.
+    val deadline = SystemClock.elapsedRealtime() + budgetMs
+    while (!future.isDone && SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
+    if (!future.isDone) return ProviderState.TIMEOUT
+    // A future that completed exceptionally answered with an error; that is not a timeout, and
+    // saying so keeps the failure message honest (issue 1212).
+    val provider = try {
+        future.get()
+    } catch (error: java.util.concurrent.ExecutionException) {
+        return ProviderState.PROVIDER_ERROR
+    } catch (error: java.util.concurrent.CancellationException) {
+        return ProviderState.PROVIDER_ERROR
+    }
+    return if (provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) ||
+        provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) ProviderState.BOUND else ProviderState.NO_CAMERA
 }
 
 /**
@@ -107,6 +117,9 @@ class CameraAppendE2eTest {
             ProviderState.TIMEOUT -> throw AssertionError(
                 "CameraX provider did not answer within ${CAMERA_PROVIDER_BUDGET_MS}ms on an emulator that lists " +
                     "camera id(s) $cameraIds; that is a broken camera environment, not a camera-less one (issue 1212)")
+            ProviderState.PROVIDER_ERROR -> throw AssertionError(
+                "CameraX provider answered with an error instead of a camera list, on an emulator that lists " +
+                    "camera id(s) $cameraIds; the environment is broken, not camera-less (issue 1212)")
         }
         seedSyntheticCityTopics()
         io.github.reihlinstinct.reporter.i18n.UiPrefsLanguageStore.of(context)
