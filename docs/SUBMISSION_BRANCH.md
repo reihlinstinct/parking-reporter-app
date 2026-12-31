@@ -37,6 +37,34 @@ contents token in this new environment through secure setup. Repository-level
 VPN, municipal-login and encryption-key secrets already exist. Never widen a
 private-token grant to use a broad account token as a shortcut.
 
+## Keeping the route open
+
+The source rule above has a consequence worth stating plainly: a branch kept
+aside as a filing source is usable only while it contains current main. A
+`submission/stable-main-*` branch cut on an earlier day is 60 commits behind
+after a day of merges and is refused by the zero-behind rule, by design. There
+is no kept-aside branch that silently outranks main.
+
+What actually keeps the route open is therefore the state of the commit the
+lane has to file from, and two things on that commit can close it without any
+review failing:
+
+- A skipped check that is not a technical requirement of this lane. On a push
+  to main some workflows legitimately skip a `publish` job, and the packaging
+  lane treats every skipped row outside the scorecard suite as fatal, so a
+  packaging dispatch against that head refuses with `required source check was
+  skipped: publish` before it reads the package.
+- A failed `package` row. Packaging is dispatched on `main`, so its own check
+  row lands on the head it was dispatched from. One failed packaging attempt
+  puts `package = failure` on that head, and the filing lane refuses any
+  non-success row on its source. The documented remedy is to let main advance,
+  which is a poor thing to have to do while a case is waiting.
+
+Until the lanes tolerate their own rows and a legitimately skipped job, treat
+these as operating rules: dispatch packaging from a source that carries no
+skipped `publish` row (a recent merge commit rather than the tip of main), and
+never leave a failed packaging dispatch on the head you intend to file from.
+
 ## Execution
 
 Dispatch `submission-branch.yml` from that fresh branch exactly once. Confirm
