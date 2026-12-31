@@ -1,0 +1,128 @@
+"""Approved report -> dispatch-ready encrypted package and pin set. Offline, data only.
+
+Input is an approved spec JSON in the exact shape build_report_batch_package.py accepts,
+together with the originals and outgoing JPEGs it names. The package is built by that
+builder, which reads it back through the worker validator and the compiled production
+preflight, then encrypted with the same openssl envelope the filing lane decrypts with
+TRIAL_DATA_KEY. Output is the encrypted package plus dispatch-pins.json - the exact pins a
+submission dispatch consumes.
+
+This lane produces a package. It never contacts the municipality, never dispatches a
+workflow, never writes a case, and never holds municipal or reporter credentials.
+"""
+import hashlib
+import json
+import os
+from datetime import datetime, timedelta
+from pathlib import Path
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+import build_report_batch_package as builder
+from live_batch_input import need
+
+ENVELOPE = ('openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter', '200000', '-salt')
+MAX_CASES = 1
+MAX_HOURS = 6
+GREEN_CONCLUSIONS = ('success', 'skipped', 'neutral')
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _api(path, token, urlopen=urllib.request.urlopen):
+    request = urllib.request.Request('https://api.github.com' + path, headers={
+        'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'package-approved-report'})
+    try:
+        with urlopen(request, timeout=30) as response:
+            return json.loads(response.read().decode('utf-8'))
+    except urllib.error.HTTPError as error:
+        need(False, 'source checks unreadable: HTTP %d' % error.code)
+    except (OSError, ValueError):
+        need(False, 'source checks unreadable')
+
+
+def verify_source(sha, token, repo, fetch=None):
+    """Refuse a source that is not an exact commit with green completed checks."""
+    need(isinstance(sha, str) and re.fullmatch('[0-9a-f]{40}', sha), 'exact 40-hex source commit required')
+    need(isinstance(repo, str) and re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo), 'repository refused')
+    need(isinstance(token, str) and bool(token), 'checks token unavailable')
+    fetch = fetch or _api
+    payload = fetch('/repos/%s/commits/%s/check-runs?per_page=100' % (repo, sha), token)
+    runs = payload.get('check_runs') if isinstance(payload, dict) else None
+    need(isinstance(runs, list) and bool(runs), 'source has no check runs')
+    for run in runs:
+        need(isinstance(run, dict), 'source check run refused')
+        name = run.get('name') if isinstance(run.get('name'), str) else 'unnamed'
+        need(run.get('status') == 'completed', 'source check not completed: ' + name)
+        need(run.get('conclusion') in GREEN_CONCLUSIONS,
+             'source check not green: %s = %s' % (name, run.get('conclusion')))
+    return len(runs)
+
+
+def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
+    """Build, validate, encrypt and pin one approved report. Returns the pin set."""
+    spec_path, out_dir = Path(spec_path), Path(out_dir)
+    need(spec_path.is_file(), 'approved spec missing')
+    need(out_dir.is_dir() and not any(out_dir.iterdir()), 'output directory must exist and be empty')
+    need(type(expires_hours) is int and 0 < expires_hours <= MAX_HOURS,
+         'approval expiry must be within six hours')
+    key = key if key is not None else os.environ.get('TRIAL_DATA_KEY')
+    need(isinstance(key, str) and len(key) >= 16, 'encryption key unavailable')
+    try:
+        spec = json.loads(spec_path.read_text(encoding='utf-8'))
+    except (ValueError, UnicodeError, OSError):
+        need(False, 'approved spec refused')
+    need(isinstance(spec, dict) and isinstance(spec.get('cases'), list), 'approved spec refused')
+    need(len(spec['cases']) == MAX_CASES, 'this lane packages exactly one approved case')
+
+    package_path = out_dir / 'approved-report-package.zip'
+    result = builder.build(spec, package_path, spec_path.parent)
+    encrypted = out_dir / 'approved-report-package.zip.enc'
+    environment = dict(os.environ, TRIAL_DATA_KEY=key)
+    try:
+        subprocess.run(ENVELOPE + ('-in', str(package_path), '-out', str(encrypted),
+                                   '-pass', 'env:TRIAL_DATA_KEY'),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=120, env=environment)
+    except (OSError, subprocess.SubprocessError):
+        need(False, 'package encryption failed')
+    need(encrypted.is_file() and encrypted.stat().st_size > 0, 'encrypted package missing')
+
+    pin = result['pins'][0]
+    now = now or datetime.now().astimezone()
+    pins = dict(schemaVersion=1,
+                outerSha256=sha256_file(encrypted),
+                jsonSha256=pin['trialSha256'],
+                originalSha256=pin['originalSha256'],
+                outgoingSha256=pin['outgoingSha256'],
+                packageSha256=result['sha256'],
+                cases=result['cases'],
+                expiresAt=(now + timedelta(hours=expires_hours)).isoformat(timespec='seconds'))
+    need(re.fullmatch('[0-9a-f]{64}', pins['outerSha256']) is not None, 'outer digest refused')
+    for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256'):
+        need(re.fullmatch('[0-9a-f]{64}', pins[field]) is not None, field + ' refused')
+    (out_dir / 'dispatch-pins.json').write_text(
+        json.dumps(pins, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    return dict(encrypted=str(encrypted), package=str(package_path), pins=pins)
+
+
+def main(argv):
+    need(len(argv) in (2, 3), 'usage: package_approved_report.py SPEC.json OUT_DIR [EXPIRES_HOURS]')
+    hours = int(argv[2]) if len(argv) == 3 else MAX_HOURS
+    result = package(argv[0], argv[1], hours)
+    print(json.dumps(dict(encrypted=result['encrypted'], pins=result['pins']), sort_keys=True))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main(sys.argv[1:]))

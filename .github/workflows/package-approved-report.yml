@@ -1,0 +1,107 @@
+name: Package one approved report for a submission dispatch (offline, no municipal write)
+'on':
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: PACKAGE_APPROVED_REPORT_ONCE
+        required: true
+        type: string
+      source_sha:
+        description: Exact approved green source commit (full 40-hex)
+        required: true
+        type: string
+      private_ref:
+        description: Immutable private commit holding the approved spec and photos
+        required: true
+        type: string
+      private_spec_path:
+        description: Approved spec JSON path inside that private commit (opaque)
+        required: true
+        type: string
+      expires_hours:
+        description: Hours until the approval expires (1-6)
+        required: false
+        default: '6'
+        type: string
+permissions:
+  contents: read
+  checks: read
+concurrency:
+  group: package-approved-report
+  cancel-in-progress: false
+jobs:
+  package:
+    name: package
+    # This lane builds a package and stops. It makes no municipal request, holds no
+    # municipal or reporter credential, dispatches nothing and cannot create a case.
+    if: "${{ ((github.repository == 'reihlinstinct/parking-reporter-app' && github.repository_id == '1411863751') || (github.repository == 'civic-form-tools/parking-reporter-app' && github.repository_id == '1475764912')) && github.actor_id == '337939899' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && github.ref == 'refs/heads/main' }}"
+    environment: package-approved-report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+    - name: Refuse any other confirmation token
+      env:
+        PACKAGE_CONFIRM: ${{ inputs.confirm }}
+      run: |
+        set -euo pipefail
+        test "$PACKAGE_CONFIRM" = PACKAGE_APPROVED_REPORT_ONCE
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+        ref: ${{ inputs.source_sha }}
+    - name: Verify the checked-out source is the exact approved green commit
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        PACKAGE_SOURCE_SHA: ${{ inputs.source_sha }}
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$PACKAGE_SOURCE_SHA"
+        cd scripts
+        python3 -c "import os, package_approved_report as lane; print(lane.verify_source(os.environ['PACKAGE_SOURCE_SHA'], os.environ['GITHUB_TOKEN'], os.environ['GITHUB_REPOSITORY']), 'green checks')"
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        repository: reihlinstinct/parking-reports
+        ref: ${{ inputs.private_ref }}
+        token: ${{ secrets.BATCH_PRIVATE_CONTENTS_TOKEN }}
+        path: private
+        persist-credentials: false
+    - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+      with:
+        distribution: temurin
+        java-version: '17'
+        cache: gradle
+    - name: Compile the strict production bridge and pinned tooling only (no test matrix)
+      run: |
+        sh scripts/verify_bridge_wrapper.sh
+        sh scripts/gradle_bridge_compile.sh writeBatchBridgeClasspath
+        test -s app/build/batch-bridge/classpath.txt
+    - name: Build, validate, encrypt and pin the approved package
+      env:
+        TRIAL_DATA_KEY: ${{ secrets.TRIAL_DATA_KEY }}
+        PACKAGE_SPEC: private/${{ inputs.private_spec_path }}
+        PACKAGE_HOURS: ${{ inputs.expires_hours }}
+      run: |
+        set -euo pipefail
+        test -f "$PACKAGE_SPEC"
+        mkdir -p out
+        python3 scripts/package_approved_report.py "$PACKAGE_SPEC" out "$PACKAGE_HOURS"
+        python3 - <<'PY'
+        import json
+        pins = json.load(open('out/dispatch-pins.json'))
+        print('DISPATCH PINS')
+        for key in ('outerSha256', 'jsonSha256', 'originalSha256', 'outgoingSha256', 'expiresAt'):
+            print(f'{key}: {pins[key]}')
+        PY
+    - name: Upload the encrypted package and its pin set
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: approved-report-package
+        path: |
+          out/approved-report-package.zip.enc
+          out/dispatch-pins.json
+        retention-days: 7
+        if-no-files-found: error
+    - name: Always remove private staging and the plaintext package
+      if: always()
+      run: |
+        rm -rf private out

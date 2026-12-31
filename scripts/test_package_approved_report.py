@@ -1,0 +1,108 @@
+"""Synthetic only: approved-report packaging lane round-trip, refusals and source guard."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import build_report_batch_package as builder
+import package_approved_report as lane
+
+PASSWORD = 'synthetic-package-password'
+
+
+def approved_spec(root):
+    (root / 'original.jpg').write_bytes(b'\xff\xd8original-bytes')
+    (root / 'outgoing.jpg').write_bytes(b'\xff\xd8outgoing-bytes')
+    return dict(cases=[dict(
+        report=dict(reportId='one', text='Synthetic wording one.', subjectCode='1280', streetCode='',
+                    streetName='', houseNumber='', locationDescription='Synthetic place one',
+                    coordinateX=220001, coordinateY=630000),
+        originals=['original.jpg'], outgoing=['outgoing.jpg'])])
+
+
+def run_guard(runs, sha='a' * 40):
+    payload = {'check_runs': runs}
+    return lane.verify_source(sha, 'token', 'reihlinstinct/parking-reporter-app',
+                              fetch=lambda path, token: payload)
+
+
+class PackageLaneTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.spec = approved_spec(self.root)
+        self.spec_path = self.root / 'spec.json'
+        self.spec_path.write_text(json.dumps(self.spec), encoding='utf-8')
+        self.out = self.root / 'out'
+        self.out.mkdir()
+        self.patch = [patch.object(builder, 'validate_reports'), patch.object(builder, 'check_bridge_limits')]
+        for entry in self.patch:
+            entry.start()
+
+    def tearDown(self):
+        for entry in self.patch:
+            entry.stop()
+        self.temp.cleanup()
+
+    def package(self, hours=lane.MAX_HOURS):
+        return lane.package(self.spec_path, self.out, hours, key=PASSWORD)
+
+    def test_pins_describe_the_files_that_were_produced(self):
+        result = self.package()
+        pins = json.loads((self.out / 'dispatch-pins.json').read_text(encoding='utf-8'))
+        self.assertEqual(pins, result['pins'])
+        self.assertEqual(pins['outerSha256'], lane.sha256_file(self.out / 'approved-report-package.zip.enc'))
+        self.assertEqual(pins['packageSha256'], lane.sha256_file(self.out / 'approved-report-package.zip'))
+        self.assertEqual(pins['cases'], 1)
+        for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256', 'outerSha256'):
+            self.assertRegex(pins[field], r'^[0-9a-f]{64}$')
+        self.assertIn('+', pins['expiresAt'][-6:])
+
+    def test_encrypted_package_decrypts_with_the_filing_lane_envelope(self):
+        self.package()
+        plain = self.out / 'decrypted.zip'
+        subprocess.run(('openssl', 'enc', '-d', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256',
+                        '-iter', '200000', '-in', str(self.out / 'approved-report-package.zip.enc'),
+                        '-out', str(plain), '-pass', 'env:TRIAL_DATA_KEY'),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env={'PATH': '/usr/bin:/bin', 'TRIAL_DATA_KEY': PASSWORD}, timeout=120)
+        self.assertEqual(plain.read_bytes(), (self.out / 'approved-report-package.zip').read_bytes())
+
+    def test_expiry_is_bounded_and_recorded(self):
+        pins = self.package(hours=2)['pins']
+        self.assertIn('T', pins['expiresAt'])
+        for hours in (0, 7):
+            with self.subTest(hours=hours), self.assertRaises(ValueError):
+                lane.package(self.spec_path, self.out, hours, key=PASSWORD)
+
+    def test_one_case_only(self):
+        spec = json.loads(self.spec_path.read_text(encoding='utf-8'))
+        spec['cases'].append(json.loads(json.dumps(spec['cases'][0])))
+        self.spec_path.write_text(json.dumps(spec), encoding='utf-8')
+        with self.assertRaises(ValueError):
+            self.package()
+
+    def test_refuses_without_a_key_and_into_a_used_directory(self):
+        with self.assertRaises(ValueError):
+            lane.package(self.spec_path, self.out, lane.MAX_HOURS, key=None)
+        (self.out / 'leftover').write_text('x', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            self.package()
+
+    def test_source_guard_accepts_only_green_completed_checks(self):
+        self.assertEqual(run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'},
+                                    {'name': 'scan', 'status': 'completed', 'conclusion': 'skipped'}]), 2)
+        for runs in ([{'name': 'build', 'status': 'completed', 'conclusion': 'failure'}],
+                     [{'name': 'build', 'status': 'in_progress', 'conclusion': None}],
+                     [{'name': 'build', 'status': 'completed', 'conclusion': 'cancelled'}],
+                     []):
+            with self.subTest(runs=runs), self.assertRaises(ValueError):
+                run_guard(runs)
+        with self.assertRaises(ValueError):
+            run_guard([{'name': 'build', 'status': 'completed', 'conclusion': 'success'}], sha='a' * 39)
+
+
+if __name__ == '__main__':
+    unittest.main()
