@@ -57,7 +57,7 @@ jobs:
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$PACKAGE_SOURCE_SHA"
         cd scripts
-        python3 -c "import os, package_approved_report as lane; print(lane.verify_source(os.environ['PACKAGE_SOURCE_SHA'], os.environ['GITHUB_TOKEN'], os.environ['GITHUB_REPOSITORY']), 'green checks')"
+        python3 -c "import os, package_approved_report as lane; print(lane.verify_source(os.environ['PACKAGE_SOURCE_SHA'], os.environ['GITHUB_TOKEN'], os.environ['GITHUB_REPOSITORY'], dispatch_sha=os.environ['GITHUB_SHA']), 'green checks')"
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         repository: reihlinstinct/parking-reports
