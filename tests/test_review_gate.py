@@ -118,7 +118,7 @@ class ReviewGateTest(unittest.TestCase):
         self.assertFalse(evaluate(HEAD, [tab, review(id=2, user={'login': 'reihl-poke'}, state='CHANGES_REQUESTED')])[0])
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/review-gate.yml').read_text()
         for login in ('reihl', 'reihl-poke', 'reihl-folk', 'reihl-tab', 'reihl-pally',
-                      'ayala-instinct', 'solbergay-dotcom'):
+                      'ayala-instinct', 'solbergay-dotcom', '0lorenzovonmatterhorn0-ctrl'):
             with self.subTest(login=login):
                 self.assertIn(login, gate.REVIEWERS)
                 self.assertIn(login, workflow)
@@ -130,6 +130,18 @@ class ReviewGateTest(unittest.TestCase):
         self.assertFalse(evaluate(HEAD, [base44], author='solbergay-dotcom')[0])
         self.assertFalse(evaluate(HEAD, [review(user={'login': 'solbergay-dotcom', 'type': 'Bot'})])[0])
         for login in ('solbergay', 'solbergay-dotcom[bot]', 'Solbergay-Dotcom'):
+            with self.subTest(login=login):
+                self.assertFalse(evaluate(HEAD, [review(user={'login': login, 'type': 'User'})])[0])
+
+    def test_muse_exact_head_pass_and_identity_boundaries(self):
+        muse = review(user={'login': '0lorenzovonmatterhorn0-ctrl', 'type': 'User'})
+        self.assertTrue(evaluate(HEAD, [muse])[0])
+        self.assertFalse(evaluate('b' * 40, [muse])[0])
+        self.assertFalse(evaluate(HEAD, [muse], author='0lorenzovonmatterhorn0-ctrl')[0])
+        self.assertFalse(evaluate(HEAD, [review(user={'login': '0lorenzovonmatterhorn0-ctrl',
+                                                      'type': 'Bot'})])[0])
+        for login in ('0lorenzovonmatterhorn0', '0lorenzovonmatterhorn0-ctrl[bot]',
+                      '0Lorenzovonmatterhorn0-Ctrl'):
             with self.subTest(login=login):
                 self.assertFalse(evaluate(HEAD, [review(user={'login': login, 'type': 'User'})])[0])
 
