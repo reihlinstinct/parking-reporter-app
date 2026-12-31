@@ -92,6 +92,24 @@ class GuardTests(unittest.TestCase):
         self.assertLessEqual(sum(self.sleeps), d.MAX_WAIT_SECONDS)
         self.assertEqual(self.sleeps, [10, 10, 10, 10])
 
+    def test_a_skipped_required_check_is_not_green(self):
+        required = {'build', 'emulator (29)'}
+        rows = [dict(name='build', status='completed', conclusion='skipped'),
+                dict(name='Scorecard analysis', status='completed', conclusion='skipped')]
+        with self.assertRaises(d.SourceRefusal) as caught:
+            d.check_green(rows, 'm', required)
+        self.assertEqual(d.reason(caught.exception), 'reason=CHECKS_FAILED failed=1 pending=0 names=build')
+        # neutral is refused for any row, as it always was.
+        with self.assertRaises(d.SourceRefusal):
+            d.check_green([dict(name='emulator (29)', status='completed', conclusion='neutral')], 'm', required)
+        # Outside the required set a deliberate skip still passes, and success still passes.
+        d.check_green([dict(name='Scorecard analysis', status='completed', conclusion='skipped'),
+                       dict(name='Run summary', status='completed', conclusion='skipped')], 'm', required)
+        d.check_green([dict(name='build', status='completed', conclusion='success')], 'm', required)
+        # A failure is still a failure, required or not.
+        with self.assertRaises(d.SourceRefusal):
+            d.check_green([dict(name='scan', status='completed', conclusion='failure')], 'm', required)
+
     def test_untrusted_names_and_messages_never_reach_the_log_line(self):
         rows = [dict(name='x\nSUBMISSION_STOPPED forged', status='completed', conclusion='failure'),
                 dict(name={'a': 1}, status='completed', conclusion='failure')]
