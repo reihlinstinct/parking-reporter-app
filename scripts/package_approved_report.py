@@ -28,7 +28,18 @@ from live_batch_input import need
 ENVELOPE = ('openssl', 'enc', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256', '-iter', '200000', '-salt')
 MAX_CASES = 1
 MAX_HOURS = 6
-GREEN_CONCLUSIONS = ('success', 'skipped', 'neutral')
+# A source commit carries a few checks that are skipped on purpose on this path
+# (Scorecard does not run on every push and the weekly scan is scheduled), and the
+# scorecard workflow's own summary is skipped with it. Skipped and neutral stay
+# green for those names only: a required build or test that was skipped is not
+# evidence of a green source, so it refuses.
+OPTIONAL_CHECK_NAMES = frozenset({'Scorecard analysis', 'scan-weekly'})
+# 'Run summary' is not a unique job name: android.yml and the release workflows use
+# it too, and one of those gates skipping must not pass as green. The scorecard
+# suite's summary is only tolerated when Scorecard analysis itself was skipped on
+# the same commit.
+CONDITIONAL_CHECK_NAMES = frozenset({'Run summary'})
+OPTIONAL_CONCLUSIONS = ('skipped', 'neutral')
 CASE_PREFIX = 'cases/000/'
 # This lane's own check run is necessarily in flight, or stale from an earlier
 # attempt, at the commit it is asked to verify. It is evidence about the package,
@@ -88,11 +99,34 @@ def verify_source(sha, token, repo, fetch=None):
         need(isinstance(run, dict), 'source check run refused')
     runs = [run for run in runs if run.get('name') not in SELF_CHECK_NAMES]
     need(bool(runs), 'source has no check runs of its own')
+    # 'Run summary' exists in several workflows. Only the scorecard suite's own
+    # summary may be skipped, so the allowance is scoped to the check suite that
+    # carries the skipped Scorecard analysis, never to the bare name.
+    optional = set(OPTIONAL_CHECK_NAMES)
+    scorecard_suites = {(run.get('check_suite') or {}).get('id') for run in runs
+                        if run.get('name') == 'Scorecard analysis'
+                        and run.get('conclusion') in OPTIONAL_CONCLUSIONS
+                        and isinstance((run.get('check_suite') or {}).get('id'), int)}
+    if scorecard_suites:
+        optional |= CONDITIONAL_CHECK_NAMES
+    green = 0
     for run in runs:
         name = run.get('name') if isinstance(run.get('name'), str) else 'unnamed'
         need(run.get('status') == 'completed', 'source check not completed: ' + name)
-        need(run.get('conclusion') in GREEN_CONCLUSIONS,
-             'source check not green: %s = %s' % (name, run.get('conclusion')))
+        conclusion = run.get('conclusion')
+        if conclusion in OPTIONAL_CONCLUSIONS:
+            if name in CONDITIONAL_CHECK_NAMES:
+                suite = (run.get('check_suite') or {}).get('id')
+                need(isinstance(suite, int) and suite in scorecard_suites,
+                     'required source check was skipped: ' + name)
+                continue
+            need(name in optional, 'required source check was skipped: ' + name)
+            continue
+        need(conclusion == 'success',
+             'source check not green: %s = %s' % (name, conclusion))
+        if name not in optional:
+            green += 1
+    need(green > 0, 'source has no green required check')
     return len(runs)
 
 
