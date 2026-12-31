@@ -42,14 +42,14 @@ internal class CameraReadinessPolicy(private val unavailableKey: String = CAMERA
  * recomposition. Every mutation is followed by this call, which writes the Compose state on the
  * same main-thread callback, so the redraw follows from the Compose state itself.
  */
+internal inline fun CameraReadinessPolicy.publish(onReady: (Boolean) -> Unit, onError: (String?) -> Unit) {
+    onReady(ready)
+    onError(errorKey)
+}
+
 /**
  * Whether the readiness timeout may still publish: only while nothing has settled the screen.
  * The guard asks this before arming and again before publishing, so a guard that was queued and
  * then overtaken by a bind, a bind failure or an earlier timeout writes nothing.
  */
 internal fun CameraReadinessPolicy.shouldPublishTimeout(): Boolean = !settled
-
-internal inline fun CameraReadinessPolicy.publish(onReady: (Boolean) -> Unit, onError: (String?) -> Unit) {
-    onReady(ready)
-    onError(errorKey)
-}
