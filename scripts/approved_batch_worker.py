@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -473,8 +474,79 @@ def release_held_claim(env):
                         env['TRIAL_DATA_KEY'].encode()).save(record)
 
 
+PREFLIGHT_ROOT = '/tmp/approved-batch-preflight'
+
+
+def package_route(env):
+    """Which package reader this dispatch uses. The run and its preflight must agree."""
+    recovering = env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM
+    issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE' or recovering
+    direct = env.get('BATCH_CONFIRM') == fenced_direct_case.CONFIRM
+    general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE' or direct
+    return recovering, issue, direct, general
+
+
+def validate_package(root, env):
+    """Read the decrypted package with the same reader the filing run itself uses."""
+    recovering, issue, direct, general = package_route(env)
+    if issue:
+        from issue_batch_package import validate as validate_issue_package
+        if recovering:
+            return validate_issue_package(root/'input.zip', recovery=True)
+        return validate_issue_package(root/'input.zip')
+    if general:
+        import approved_report_batch as general_batch
+        return general_batch.validate_batch_package(root/'input.zip')
+    return validate(root/'input.zip')
+
+
+def preflight_package(env):
+    """Fetch, decrypt and validate the approved package with no municipal network.
+
+    The packaging lane used to publish only the flat single-case layout, which this lane's
+    reader must reject, and the refusal landed in PACKAGE/validate after the VPN was up.
+    Running the same three stages ahead of the VPN step refuses a wrong artifact while no
+    municipal path exists. Nothing here reaches the bridge, a claim or the city.
+    """
+    phase = 'INPUTS'
+    root = Path(PREFLIGHT_ROOT)
+    try:
+        need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
+        phase = 'SOURCE'
+        guard = release_source_guard if env.get('BATCH_CONFIRM') == RELEASE_CONFIRM else source_guard
+        guard(env, wait=diagnostics.wait_from_env(env, 90))
+        if env.get('BATCH_CONFIRM') == RELEASE_CONFIRM:
+            # The release route files nothing and reads no package.
+            print('APPROVED_BATCH_PREFLIGHT_SKIPPED_RELEASE')
+            return 0
+        phase = 'STAGING'
+        need(not root.exists(), 'preflight staging already exists')
+        os.umask(0o077)
+        root.mkdir(mode=0o700)
+        from fetch_live_batch import stage
+        phase = 'FETCH'
+        stage(root/'input.zip.enc', env=env, encrypted_only=True)
+        phase = 'DECRYPT'
+        command = ['openssl','enc','-d','-aes-256-cbc','-pbkdf2','-md','sha256','-iter','200000',
+                   '-in',str(root/'input.zip.enc'),'-out',str(root/'input.zip'),'-pass','env:TRIAL_DATA_KEY']
+        subprocess.run(command, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        phase = 'PACKAGE'
+        validate_package(root, env)
+    except BaseException as error:
+        print(safe_batch_failure(phase, error))
+        print('APPROVED_BATCH_STAGE stage=preflight error=' + type(error).__name__)
+        print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY')
+        return 1
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    print('APPROVED_BATCH_PREFLIGHT_OK')
+    return 0
+
+
 def main():
     env = os.environ
+    if sys.argv[1:] == ['--preflight-package']:
+        return preflight_package(env)
     if sys.argv[1:] == ['--source-only']:
         phase = 'SOURCE'
         guard = release_source_guard if env.get('BATCH_CONFIRM') == RELEASE_CONFIRM else source_guard

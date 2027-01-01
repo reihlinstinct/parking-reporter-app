@@ -97,6 +97,23 @@ jobs:
         sudo apt-get install -y strongswan xl2tpd ppp > /dev/null 2>&1
 
         '
+    - name: Refuse a package this lane cannot read, before the municipal network
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
+        BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
+        BATCH_APPROVED_OUTER_SHA256: ${{ inputs.outer_sha256 }}
+        SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
+        TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
+        PRIVATE_LOOKUP_READ_TOKEN: ${{ secrets.BATCH_PRIVATE_CONTENTS_TOKEN }}
+        BATCH_PRIVATE_CONTENTS_TOKEN: ${{ secrets.BATCH_PRIVATE_CONTENTS_TOKEN }}
+        TRIAL_DATA_KEY: ${{ secrets.TRIAL_DATA_KEY }}
+        BATCH_CONFIRM: ${{ inputs.confirm }}
+        RELEASE_CLAIM_SHA256: ${{ inputs.release_identity }}
+        APPROVED_BATCH_ROUTE_ENABLED: ${{ vars.APPROVED_BATCH_ROUTE_ENABLED }}
+        DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}
+        APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
+      run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py --preflight-package
     - name: Mandatory VPN before any municipal request
       env:
         VPN_L2TP_SERVER: ${{ secrets.VPN_L2TP_SERVER }}

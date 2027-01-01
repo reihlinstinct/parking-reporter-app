@@ -198,7 +198,8 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
     # to the root and the result is validated by that lane's own reader before encryption:
     # a package the filer cannot read is refused here, not ten minutes into a dispatch.
     _single_case_package(batch_path, package_path, result['pins'][0])
-    batch_path.unlink()
+    # The batch layout is published beside the flat package, not deleted: the batch lane's
+    # reader requires it, and each artifact carries its own digest in the pins.
     encrypted = out_dir / 'approved-report-package.zip.enc'
     environment = dict(os.environ, TRIAL_DATA_KEY=key)
     try:
@@ -218,14 +219,15 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
                 originalSha256=pin['originalSha256'],
                 outgoingSha256=pin['outgoingSha256'],
                 packageSha256=sha256_file(package_path),
+                batchSha256=sha256_file(batch_path),
                 cases=result['cases'],
                 expiresAt=(now + timedelta(hours=expires_hours)).isoformat(timespec='seconds'))
     need(re.fullmatch('[0-9a-f]{64}', pins['outerSha256']) is not None, 'outer digest refused')
-    for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256'):
+    for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256', 'batchSha256'):
         need(re.fullmatch('[0-9a-f]{64}', pins[field]) is not None, field + ' refused')
     (out_dir / 'dispatch-pins.json').write_text(
         json.dumps(pins, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    return dict(encrypted=str(encrypted), package=str(package_path), pins=pins)
+    return dict(encrypted=str(encrypted), package=str(package_path), batch=str(batch_path), pins=pins)
 
 
 def main(argv):
@@ -236,7 +238,7 @@ def main(argv):
         need(re.fullmatch(r'[0-9]{1,3}', argv[2]) is not None, 'approval expiry refused')
         hours = int(argv[2])
     result = package(argv[0], argv[1], hours)
-    print(json.dumps(dict(encrypted=result['encrypted'], pins=result['pins']), sort_keys=True))
+    print(json.dumps(dict(encrypted=result['encrypted'], batch=result['batch'], pins=result['pins']), sort_keys=True))
     return 0
 
 
