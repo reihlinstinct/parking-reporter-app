@@ -51,11 +51,13 @@ SELF_CHECK_NAMES = frozenset({'package'})
 MAX_PAGES = 10
 
 
-def seal_envelope(plain, sealed, environment, missing_message):
+def seal_envelope(plain, sealed, environment, label):
     """Encrypt one plaintext package into its sealed envelope.
 
-    ``missing_message`` names the envelope that failed, so a refusal points at the
-    file the reader has to look at rather than at its sibling.
+    ``label`` names the layout ('package' or 'batch package') so a refusal points at
+    the envelope the reader has to look at, and the encryption failure names the
+    output file itself. One wording for both layouts sent a reader whose batch
+    envelope failed to the flat package, which was present.
     """
     try:
         subprocess.run(ENVELOPE + ('-in', str(plain), '-out', str(sealed),
@@ -63,8 +65,8 @@ def seal_envelope(plain, sealed, environment, missing_message):
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=120, env=environment)
     except (OSError, subprocess.SubprocessError):
-        need(False, 'package encryption failed: %s' % missing_message.replace('encrypted ', ''))
-    need(sealed.is_file() and sealed.stat().st_size > 0, missing_message)
+        need(False, 'package encryption failed: %s' % sealed.name)
+    need(sealed.is_file() and sealed.stat().st_size > 0, 'encrypted %s missing' % label)
 
 
 def sha256_file(path):
@@ -223,9 +225,9 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
     environment = dict(os.environ, TRIAL_DATA_KEY=key)
     # Each envelope names itself in its refusal: a single wording for both sent a
     # reader whose batch envelope failed to the flat package, which was present.
-    for plain, sealed, missing in ((package_path, encrypted, 'encrypted package missing'),
-                                   (batch_path, batch_encrypted, 'encrypted batch package missing')):
-        seal_envelope(plain, sealed, environment, missing)
+    for plain, sealed, label in ((package_path, encrypted, 'package'),
+                                 (batch_path, batch_encrypted, 'batch package')):
+        seal_envelope(plain, sealed, environment, label)
 
     pin = result['pins'][0]
     now = now or datetime.now().astimezone()
