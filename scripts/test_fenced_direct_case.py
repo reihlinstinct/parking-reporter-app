@@ -237,7 +237,9 @@ class GateTests(unittest.TestCase):
                 check(dict(run, **{key: 'wrong'}))
         workflow = (Path(__file__).resolve().parents[1] / WORKFLOW).read_text()
         self.assertIn('\nconcurrency:\n  group: live-emulator-e2e\n  cancel-in-progress: false\n', workflow)
-        self.assertEqual(workflow.count('DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}'), 2)
+        # Three steps carry the dispatch inputs: the source-only gate, the package preflight
+        # (same guard, run before the VPN) and the filing run itself.
+        self.assertEqual(workflow.count('DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}'), 3)
         self.assertNotIn('DIRECT_CASE_FALLBACK_ENABLED: FENCED_DIRECT_CASE_V1', workflow)
 
 
