@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import urllib.error
@@ -474,7 +475,7 @@ def release_held_claim(env):
                         env['TRIAL_DATA_KEY'].encode()).save(record)
 
 
-PREFLIGHT_ROOT = '/tmp/approved-batch-preflight'
+PREFLIGHT_PREFIX = 'approved-batch-preflight-'
 
 
 def package_route(env):
@@ -509,7 +510,7 @@ def preflight_package(env):
     municipal path exists. Nothing here reaches the bridge, a claim or the city.
     """
     phase = 'INPUTS'
-    root = Path(PREFLIGHT_ROOT)
+    root = None
     try:
         need(env.get('APPROVED_BATCH_ROUTE_ENABLED') == 'APPROVED_BATCH_V1', 'batch route not activated')
         phase = 'SOURCE'
@@ -520,9 +521,9 @@ def preflight_package(env):
             print('APPROVED_BATCH_PREFLIGHT_SKIPPED_RELEASE')
             return 0
         phase = 'STAGING'
-        need(not root.exists(), 'preflight staging already exists')
+        # A per-run directory: two dispatches must never share a staging path.
         os.umask(0o077)
-        root.mkdir(mode=0o700)
+        root = Path(tempfile.mkdtemp(prefix=PREFLIGHT_PREFIX))
         from fetch_live_batch import stage
         phase = 'FETCH'
         stage(root/'input.zip.enc', env=env, encrypted_only=True)
@@ -538,7 +539,8 @@ def preflight_package(env):
         print('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY')
         return 1
     finally:
-        shutil.rmtree(root, ignore_errors=True)
+        if root is not None:
+            shutil.rmtree(root, ignore_errors=True)
     print('APPROVED_BATCH_PREFLIGHT_OK')
     return 0
 

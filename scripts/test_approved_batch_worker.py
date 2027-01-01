@@ -222,7 +222,7 @@ class PreflightTest(unittest.TestCase):
     def test_preflight_refuses_an_unreadable_package_before_any_bridge_or_vpn(self):
         # The refusal this guards: a package the lane cannot read used to die in
         # PACKAGE/validate only after the bridge was up and the VPN was established.
-        import contextlib, io, subprocess, fetch_live_batch
+        import contextlib, io, subprocess, tempfile, fetch_live_batch
         env=dict(APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',
                  BATCH_CONFIRM='FILE_APPROVED_REPORT_BATCH_ONCE', TRIAL_DATA_KEY='synthetic-key')
         seen={}
@@ -246,10 +246,10 @@ class PreflightTest(unittest.TestCase):
         self.assertIn('APPROVED_BATCH_FAILURE phase=PACKAGE reason=VALIDATION',text)
         self.assertIn('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY',text)
         self.assertTrue(seen.get('validated'))
-        self.assertFalse(Path(w.PREFLIGHT_ROOT).exists())
+        self.assertEqual(list(Path(tempfile.gettempdir()).glob(w.PREFLIGHT_PREFIX + '*')), [])
 
     def test_preflight_passes_a_package_the_lane_can_read(self):
-        import contextlib, io, subprocess, fetch_live_batch
+        import contextlib, io, subprocess, tempfile, fetch_live_batch
         env=dict(APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',
                  BATCH_CONFIRM='FILE_APPROVED_REPORT_BATCH_ONCE', TRIAL_DATA_KEY='synthetic-key')
         def stage(path, env=None, encrypted_only=False): Path(path).write_bytes(b'enc')
@@ -263,7 +263,7 @@ class PreflightTest(unittest.TestCase):
                  patch.object(w,'subprocess',fake), patch.object(fetch_live_batch,'stage',stage):
                 self.assertEqual(w.preflight_package(env),0)
         self.assertIn('APPROVED_BATCH_PREFLIGHT_OK',out.getvalue())
-        self.assertFalse(Path(w.PREFLIGHT_ROOT).exists())
+        self.assertEqual(list(Path(tempfile.gettempdir()).glob(w.PREFLIGHT_PREFIX + '*')), [])
 
 
 class WorkerTest(unittest.TestCase):
