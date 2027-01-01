@@ -70,7 +70,14 @@ still close a route without any review failing, and one used to:
   cannot leave the row in the first place.
 
 Operating rule that still holds: dispatch packaging from a source that carries
-no skipped `publish` row (a recent merge commit rather than the tip of main).
+no skipped `publish` row. That source is a green **branch head**, never a merge
+commit on main: the README dashboard workflow runs on every push to main and
+skips its `publish` job there, so the skipped row lands on the merge commit
+itself and `verify_source` refuses it with
+`required source check was skipped: publish`. A branch head also has to be at or
+after the newest change to the packaging code - a green head that predates a
+pin or an input the run needs builds with the older tree and fails later, which
+looks like a lane defect and is not one.
 Filing is safe from any head whose technical checks are green, whatever
 packaging rows it carries.
 
