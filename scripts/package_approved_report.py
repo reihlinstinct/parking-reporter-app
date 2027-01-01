@@ -51,6 +51,22 @@ SELF_CHECK_NAMES = frozenset({'package'})
 MAX_PAGES = 10
 
 
+def seal_envelope(plain, sealed, environment, missing_message):
+    """Encrypt one plaintext package into its sealed envelope.
+
+    ``missing_message`` names the envelope that failed, so a refusal points at the
+    file the reader has to look at rather than at its sibling.
+    """
+    try:
+        subprocess.run(ENVELOPE + ('-in', str(plain), '-out', str(sealed),
+                                   '-pass', 'env:TRIAL_DATA_KEY'),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=120, env=environment)
+    except (OSError, subprocess.SubprocessError):
+        need(False, 'package encryption failed: %s' % missing_message.replace('encrypted ', ''))
+    need(sealed.is_file() and sealed.stat().st_size > 0, missing_message)
+
+
 def sha256_file(path):
     digest = hashlib.sha256()
     with Path(path).open('rb') as handle:
@@ -205,15 +221,11 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
     encrypted = out_dir / 'approved-report-package.zip.enc'
     batch_encrypted = out_dir / 'approved-report-batch.zip.enc'
     environment = dict(os.environ, TRIAL_DATA_KEY=key)
-    for plain, sealed in ((package_path, encrypted), (batch_path, batch_encrypted)):
-        try:
-            subprocess.run(ENVELOPE + ('-in', str(plain), '-out', str(sealed),
-                                       '-pass', 'env:TRIAL_DATA_KEY'),
-                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=120, env=environment)
-        except (OSError, subprocess.SubprocessError):
-            need(False, 'package encryption failed')
-        need(sealed.is_file() and sealed.stat().st_size > 0, 'encrypted package missing')
+    # Each envelope names itself in its refusal: a single wording for both sent a
+    # reader whose batch envelope failed to the flat package, which was present.
+    for plain, sealed, missing in ((package_path, encrypted, 'encrypted package missing'),
+                                   (batch_path, batch_encrypted, 'encrypted batch package missing')):
+        seal_envelope(plain, sealed, environment, missing)
 
     pin = result['pins'][0]
     now = now or datetime.now().astimezone()
