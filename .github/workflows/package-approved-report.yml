@@ -89,7 +89,8 @@ jobs:
         import json
         pins = json.load(open('out/dispatch-pins.json'))
         print('DISPATCH PINS')
-        for key in ('outerSha256', 'jsonSha256', 'originalSha256', 'outgoingSha256', 'expiresAt'):
+        for key in ('outerSha256', 'jsonSha256', 'originalSha256', 'outgoingSha256',
+                    'batchSha256', 'batchOuterSha256', 'expiresAt'):
             print(f'{key}: {pins[key]}')
         PY
     - name: Upload the encrypted package and its pin set
@@ -98,6 +99,7 @@ jobs:
         name: approved-report-package
         path: |
           out/approved-report-package.zip.enc
+          out/approved-report-batch.zip.enc
           out/dispatch-pins.json
         retention-days: 7
         if-no-files-found: error

@@ -60,8 +60,9 @@ class PackageLaneTests(unittest.TestCase):
         self.assertEqual(pins['outerSha256'], lane.sha256_file(self.out / 'approved-report-package.zip.enc'))
         self.assertEqual(pins['packageSha256'], lane.sha256_file(self.out / 'approved-report-package.zip'))
         self.assertEqual(pins['cases'], 1)
+        self.assertEqual(pins['batchOuterSha256'], lane.sha256_file(self.out / 'approved-report-batch.zip.enc'))
         for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256',
-                      'batchSha256', 'outerSha256'):
+                      'batchSha256', 'batchOuterSha256', 'outerSha256'):
             self.assertRegex(pins[field], r'^[0-9a-f]{64}$')
         self.assertRegex(pins['expiresAt'][-6:], r'^[+-]\d\d:\d\d$')
 
@@ -74,6 +75,22 @@ class PackageLaneTests(unittest.TestCase):
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        env={'PATH': '/usr/bin:/bin', 'TRIAL_DATA_KEY': PASSWORD}, timeout=120)
         self.assertEqual(plain.read_bytes(), (self.out / 'approved-report-package.zip').read_bytes())
+
+    def test_batch_envelope_decrypts_to_the_layout_its_pin_names(self):
+        pins = self.package()['pins']
+        plain = self.out / 'decrypted-batch.zip'
+        subprocess.run(('openssl', 'enc', '-d', '-aes-256-cbc', '-pbkdf2', '-md', 'sha256',
+                        '-iter', '200000', '-in', str(self.out / 'approved-report-batch.zip.enc'),
+                        '-out', str(plain), '-pass', 'env:TRIAL_DATA_KEY'),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env={'PATH': '/usr/bin:/bin', 'TRIAL_DATA_KEY': PASSWORD}, timeout=120)
+        # The batch lane decrypts this file to input.zip and checks it against
+        # BATCH_APPROVED_BATCH_SHA256 before its reader opens it. The two layouts are
+        # different files, which is why the flat envelope could never satisfy that pin.
+        self.assertEqual(lane.sha256_file(plain), pins['batchSha256'])
+        self.assertNotEqual(pins['batchSha256'], pins['packageSha256'])
+        self.assertEqual(lane.sha256_file(self.out / 'approved-report-batch.zip.enc'),
+                         pins['batchOuterSha256'])
 
     def test_expiry_is_bounded_and_recorded(self):
         pins = self.package(hours=2)['pins']
