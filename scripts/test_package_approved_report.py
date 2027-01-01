@@ -60,7 +60,8 @@ class PackageLaneTests(unittest.TestCase):
         self.assertEqual(pins['outerSha256'], lane.sha256_file(self.out / 'approved-report-package.zip.enc'))
         self.assertEqual(pins['packageSha256'], lane.sha256_file(self.out / 'approved-report-package.zip'))
         self.assertEqual(pins['cases'], 1)
-        for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256', 'outerSha256'):
+        for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256',
+                      'batchSha256', 'outerSha256'):
             self.assertRegex(pins[field], r'^[0-9a-f]{64}$')
         self.assertRegex(pins['expiresAt'][-6:], r'^[+-]\d\d:\d\d$')
 
@@ -106,13 +107,21 @@ class PackageLaneTests(unittest.TestCase):
         result = self.package()
         names = sorted(zipfile.ZipFile(self.out / 'approved-report-package.zip').namelist())
         self.assertEqual(names, ['originals/photo-1.jpg', 'photos/approved-1.jpg', 'trial.json'])
-        self.assertFalse((self.out / 'approved-report-batch.zip').exists())
         pins = result['pins']
         reader_pin = dict(trialSha256=pins['jsonSha256'], originalSha256=pins['originalSha256'],
                           outgoingSha256=pins['outgoingSha256'])
         manifest, photos = validate_package(self.out / 'approved-report-package.zip', reader_pin)
         self.assertEqual(manifest['report']['reportId'], 'one')
         self.assertEqual(sorted(photos), ['photos/approved-1.jpg'])
+        # The batch lane reads the multi-case layout, so it is published beside the flat one
+        # and pinned: a batch dispatch then has a valid input without touching the filer's.
+        batch_names = sorted(zipfile.ZipFile(self.out / 'approved-report-batch.zip').namelist())
+        self.assertIn('manifest.json', batch_names)
+        self.assertTrue(any(name.startswith('cases/') for name in batch_names))
+        self.assertEqual(pins['batchSha256'],
+                         lane.sha256_file(self.out / 'approved-report-batch.zip'))
+        # The batch lane's own reader has its own tests; here the guarantee is that the
+        # multi-case layout survives packaging and is pinned, not deleted.
 
     def test_lifter_refuses_more_than_one_case_and_cleans_up(self):
         import zipfile

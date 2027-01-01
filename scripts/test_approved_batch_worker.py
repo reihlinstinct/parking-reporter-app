@@ -218,6 +218,54 @@ class SourceTest(unittest.TestCase):
         self.assertIn("-bridge-modules-v1-${{ hashFiles('api-bridge/*.gradle.kts', 'api-bridge/gradle/verification-metadata.xml', 'gradle/wrapper/**') }}",text)
 
 
+class PreflightTest(unittest.TestCase):
+    def test_preflight_refuses_an_unreadable_package_before_any_bridge_or_vpn(self):
+        # The refusal this guards: a package the lane cannot read used to die in
+        # PACKAGE/validate only after the bridge was up and the VPN was established.
+        import contextlib, io, subprocess, tempfile, fetch_live_batch
+        env=dict(APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',
+                 BATCH_CONFIRM='FILE_APPROVED_REPORT_BATCH_ONCE', TRIAL_DATA_KEY='synthetic-key')
+        seen={}
+        def guard(e, wait=None): seen['guard']=True
+        def stage(path, env=None, encrypted_only=False): Path(path).write_bytes(b'enc')
+        def run(cmd, **kw):
+            Path(cmd[cmd.index('-out')+1]).write_bytes(b'zip')
+        def validate_package(root, e):
+            seen['validated']=True
+            raise w.InvalidBatch('batch ZIP inventory refused')
+        def bridge(e): raise AssertionError('preflight must not take a bridge identity')
+        fake=type('S',(),{'run':staticmethod(run),'DEVNULL':-3,
+                          'CalledProcessError':subprocess.CalledProcessError,
+                          'TimeoutExpired':subprocess.TimeoutExpired})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with patch.object(w,'source_guard',guard), patch.object(w,'validate_package',validate_package), \
+                 patch.object(w,'subprocess',fake), patch.object(fetch_live_batch,'stage',stage), \
+                 patch.object(w,'take_bridge_identity',bridge):
+                self.assertEqual(w.preflight_package(env),1)
+        text=out.getvalue()
+        self.assertIn('APPROVED_BATCH_FAILURE phase=PACKAGE reason=VALIDATION',text)
+        self.assertIn('APPROVED_BATCH_STOPPED_RECONCILE_NO_REPLAY',text)
+        self.assertTrue(seen.get('validated'))
+        self.assertEqual(list(Path(tempfile.gettempdir()).glob(w.PREFLIGHT_PREFIX + '*')), [])
+
+    def test_preflight_passes_a_package_the_lane_can_read(self):
+        import contextlib, io, subprocess, tempfile, fetch_live_batch
+        env=dict(APPROVED_BATCH_ROUTE_ENABLED='APPROVED_BATCH_V1',
+                 BATCH_CONFIRM='FILE_APPROVED_REPORT_BATCH_ONCE', TRIAL_DATA_KEY='synthetic-key')
+        def stage(path, env=None, encrypted_only=False): Path(path).write_bytes(b'enc')
+        def run(cmd, **kw): Path(cmd[cmd.index('-out')+1]).write_bytes(b'zip')
+        fake=type('S',(),{'run':staticmethod(run),'DEVNULL':-3,
+                          'CalledProcessError':subprocess.CalledProcessError,
+                          'TimeoutExpired':subprocess.TimeoutExpired})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            with patch.object(w,'source_guard',lambda e, wait=None: None), \
+                 patch.object(w,'validate_package',lambda root, e: None), \
+                 patch.object(w,'subprocess',fake), patch.object(fetch_live_batch,'stage',stage):
+                self.assertEqual(w.preflight_package(env),0)
+        self.assertIn('APPROVED_BATCH_PREFLIGHT_OK',out.getvalue())
+        self.assertEqual(list(Path(tempfile.gettempdir()).glob(w.PREFLIGHT_PREFIX + '*')), [])
+
+
 class WorkerTest(unittest.TestCase):
     def test_identity_is_handed_only_to_bridge_removed_before_other_subprocesses(self):
         import contextlib, io
