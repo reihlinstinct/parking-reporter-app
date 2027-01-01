@@ -34,6 +34,11 @@ name: Approved multi-case batch, one run on main or a dated Stable filing branch
         description: CONFIRMED
         required: true
         type: string
+      preflight_only:
+        description: 'true stops after the package preflight with no municipal network'
+        required: false
+        default: 'false'
+        type: string
 permissions:
   contents: read
   checks: read
@@ -120,7 +125,14 @@ jobs:
         DIRECT_CASE_FALLBACK_ENABLED: ${{ vars.DIRECT_CASE_FALLBACK_ENABLED }}
         APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py --preflight-package
+    - name: Report the preflight result and stop before the municipal network
+      if: inputs.preflight_only == 'true'
+      run: |
+        set -euo pipefail
+        echo "PREFLIGHT_ONLY_OK: the package was fetched, decrypted and read by this lane's own reader"
+        echo "PREFLIGHT_ONLY_NO_MUNICIPAL_CONTACT: no VPN, no bridge, no claim, no city"
     - name: Mandatory VPN before any municipal request
+      if: inputs.preflight_only != 'true'
       env:
         VPN_L2TP_SERVER: ${{ secrets.VPN_L2TP_SERVER }}
         VPN_L2TP_PSK: ${{ secrets.VPN_L2TP_PSK }}
@@ -129,6 +141,7 @@ jobs:
       run: sudo --preserve-env=VPN_L2TP_SERVER,VPN_L2TP_PSK,VPN_L2TP_USERNAME,VPN_L2TP_PASSWORD python3 trial/l2tp.py
         up-bounded
     - name: File the approved encrypted batch sequentially, with all originals reserved first
+      if: inputs.preflight_only != 'true'
       env:
         GITHUB_TOKEN: ${{ github.token }}
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
@@ -155,12 +168,12 @@ jobs:
         APPROVED_HELD_ISSUE_RECOVERY_PIN: ${{ vars.APPROVED_HELD_ISSUE_RECOVERY_PIN }}
       run: /tmp/api-trial-venv/bin/python scripts/approved_batch_worker.py
     - name: Encrypt all private diagnostics even on refusal or uncertainty
-      if: always()
+      if: always() && inputs.preflight_only != 'true'
       env:
         TRIAL_DATA_KEY: ${{ secrets.TRIAL_DATA_KEY }}
       run: bash scripts/archive_approved_batch_evidence.sh
     - name: Upload encrypted evidence only
-      if: always()
+      if: always() && inputs.preflight_only != 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: approved-batch-encrypted
