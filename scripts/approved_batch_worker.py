@@ -591,10 +591,9 @@ def main():
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         phase = 'PACKAGE'
         stage_name = 'validate'
-        recovering = env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM
-        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE' or recovering
-        direct = env.get('BATCH_CONFIRM') == fenced_direct_case.CONFIRM
-        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE' or direct
+        # The run and its preflight must read the package the same way; one function
+        # answers for both so an edit here cannot drift from package_route's contract.
+        recovering, issue, direct, general = package_route(env)
         if issue:
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
