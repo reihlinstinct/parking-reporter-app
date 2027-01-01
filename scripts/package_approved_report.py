@@ -4,8 +4,10 @@ Input is an approved spec JSON in the exact shape build_report_batch_package.py 
 together with the originals and outgoing JPEGs it names. The package is built by that
 builder, which reads it back through the worker validator and the compiled production
 preflight, then encrypted with the same openssl envelope the filing lane decrypts with
-TRIAL_DATA_KEY. Output is the encrypted package plus dispatch-pins.json - the exact pins a
-submission dispatch consumes.
+TRIAL_DATA_KEY. Both layouts are encrypted: the flat single-case package the filing lane
+reads, and the multi-case batch layout the batch lane reads, each with its own envelope
+digest in the pins. Output is the two encrypted packages plus dispatch-pins.json - the exact
+pins a submission dispatch consumes.
 
 This lane produces a package. It never contacts the municipality, never dispatches a
 workflow, never writes a case, and never holds municipal or reporter credentials.
@@ -201,15 +203,17 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
     # The batch layout is published beside the flat package, not deleted: the batch lane's
     # reader requires it, and each artifact carries its own digest in the pins.
     encrypted = out_dir / 'approved-report-package.zip.enc'
+    batch_encrypted = out_dir / 'approved-report-batch.zip.enc'
     environment = dict(os.environ, TRIAL_DATA_KEY=key)
-    try:
-        subprocess.run(ENVELOPE + ('-in', str(package_path), '-out', str(encrypted),
-                                   '-pass', 'env:TRIAL_DATA_KEY'),
-                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       timeout=120, env=environment)
-    except (OSError, subprocess.SubprocessError):
-        need(False, 'package encryption failed')
-    need(encrypted.is_file() and encrypted.stat().st_size > 0, 'encrypted package missing')
+    for plain, sealed in ((package_path, encrypted), (batch_path, batch_encrypted)):
+        try:
+            subprocess.run(ENVELOPE + ('-in', str(plain), '-out', str(sealed),
+                                       '-pass', 'env:TRIAL_DATA_KEY'),
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=120, env=environment)
+        except (OSError, subprocess.SubprocessError):
+            need(False, 'package encryption failed')
+        need(sealed.is_file() and sealed.stat().st_size > 0, 'encrypted package missing')
 
     pin = result['pins'][0]
     now = now or datetime.now().astimezone()
@@ -220,14 +224,17 @@ def package(spec_path, out_dir, expires_hours=MAX_HOURS, key=None, now=None):
                 outgoingSha256=pin['outgoingSha256'],
                 packageSha256=sha256_file(package_path),
                 batchSha256=sha256_file(batch_path),
+                batchOuterSha256=sha256_file(batch_encrypted),
                 cases=result['cases'],
                 expiresAt=(now + timedelta(hours=expires_hours)).isoformat(timespec='seconds'))
     need(re.fullmatch('[0-9a-f]{64}', pins['outerSha256']) is not None, 'outer digest refused')
-    for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256', 'batchSha256'):
+    for field in ('jsonSha256', 'originalSha256', 'outgoingSha256', 'packageSha256',
+                  'batchSha256', 'batchOuterSha256'):
         need(re.fullmatch('[0-9a-f]{64}', pins[field]) is not None, field + ' refused')
     (out_dir / 'dispatch-pins.json').write_text(
         json.dumps(pins, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    return dict(encrypted=str(encrypted), package=str(package_path), batch=str(batch_path), pins=pins)
+    return dict(encrypted=str(encrypted), package=str(package_path), batch=str(batch_path),
+                batch_encrypted=str(batch_encrypted), pins=pins)
 
 
 def main(argv):
@@ -238,7 +245,8 @@ def main(argv):
         need(re.fullmatch(r'[0-9]{1,3}', argv[2]) is not None, 'approval expiry refused')
         hours = int(argv[2])
     result = package(argv[0], argv[1], hours)
-    print(json.dumps(dict(encrypted=result['encrypted'], batch=result['batch'], pins=result['pins']), sort_keys=True))
+    print(json.dumps(dict(encrypted=result['encrypted'], batch=result['batch'],
+                          batch_encrypted=result['batch_encrypted'], pins=result['pins']), sort_keys=True))
     return 0
 
 
