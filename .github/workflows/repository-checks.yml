@@ -91,6 +91,7 @@ jobs:
           python3 scripts/run_unittest_file.py scripts/test_build_adhoc_batch_package.py
           python3 scripts/run_unittest_file.py scripts/test_checkout_annotations.py
           python3 scripts/run_unittest_file.py scripts/test_diagnose_batch_input.py
+          python3 scripts/run_unittest_file.py scripts/test_package_route.py
           python3 scripts/run_unittest_file.py scripts/test_native_intent_runner_import.py
           python3 scripts/run_unittest_file.py scripts/test_review_main_confinement.py
           python3 scripts/run_unittest_file.py scripts/test_stage_issue_ack_owner.py

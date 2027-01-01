@@ -18,6 +18,10 @@ name: Approved multi-case batch, one run on main or a dated Stable filing branch
         description: Exact encrypted batch SHA256 (batch routes only)
         required: false
         type: string
+      batch_sha256:
+        description: Exact batch-layout SHA256 from dispatch-pins.json (FILE_APPROVED_REPORT_BATCH_ONCE only)
+        required: false
+        type: string
       release_identity:
         description: Exact held claim SHA256 (RELEASE_HELD_CLAIM only)
         required: false
@@ -53,6 +57,7 @@ jobs:
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
         BATCH_APPROVED_OUTER_SHA256: ${{ inputs.outer_sha256 }}
+        BATCH_APPROVED_BATCH_SHA256: ${{ inputs.batch_sha256 }}
         SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
         TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
         BATCH_CONFIRM: ${{ inputs.confirm }}
@@ -103,6 +108,7 @@ jobs:
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
         BATCH_APPROVED_OUTER_SHA256: ${{ inputs.outer_sha256 }}
+        BATCH_APPROVED_BATCH_SHA256: ${{ inputs.batch_sha256 }}
         SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
         TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
         PRIVATE_LOOKUP_READ_TOKEN: ${{ secrets.BATCH_PRIVATE_CONTENTS_TOKEN }}
@@ -128,6 +134,7 @@ jobs:
         BATCH_PRIVATE_REF: ${{ inputs.private_ref }}
         BATCH_PRIVATE_PATH: ${{ inputs.private_path }}
         BATCH_APPROVED_OUTER_SHA256: ${{ inputs.outer_sha256 }}
+        BATCH_APPROVED_BATCH_SHA256: ${{ inputs.batch_sha256 }}
         SUBMISSION_EXPIRES_AT: ${{ inputs.expires_at }}
         TRIAL_OTHER_WRITERS_FENCED: ${{ inputs.other_writers_fenced }}
         PRIVATE_LOOKUP_READ_TOKEN: ${{ secrets.BATCH_PRIVATE_CONTENTS_TOKEN }}

@@ -3,6 +3,7 @@
 No report-content command execution, retry, resume, source branch or filing PR.
 """
 import base64
+import hashlib
 from datetime import datetime, timezone
 import json
 import os
@@ -487,9 +488,34 @@ def package_route(env):
     return recovering, issue, direct, general
 
 
+BATCH_LAYOUT_PIN = 'BATCH_APPROVED_BATCH_SHA256'
+
+
+def verify_batch_pin(path, env):
+    """Check the decrypted batch layout against the digest its dispatch declared.
+
+    The pins file carries batchSha256 for the multi-case layout, and nothing read it: a
+    dispatch could ship any package under a valid outer pin. The batch route must now name
+    that digest and the decrypted file must match it before any reader opens it. Other
+    routes carry their own pins, so a pin there is checked when present.
+    """
+    pin = env.get(BATCH_LAYOUT_PIN, '')
+    if not pin:
+        need(env.get('BATCH_CONFIRM') != 'FILE_APPROVED_REPORT_BATCH_ONCE', 'batch layout pin required')
+        return None
+    need(re.fullmatch('[0-9a-f]{64}', pin), 'batch layout pin refused')
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        while chunk := handle.read(65536):
+            digest.update(chunk)
+    need(digest.hexdigest() == pin, 'batch layout digest changed')
+    return pin
+
+
 def validate_package(root, env):
     """Read the decrypted package with the same reader the filing run itself uses."""
     recovering, issue, direct, general = package_route(env)
+    verify_batch_pin(root/'input.zip', env)
     if issue:
         from issue_batch_package import validate as validate_issue_package
         if recovering:
@@ -591,10 +617,10 @@ def main():
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
         phase = 'PACKAGE'
         stage_name = 'validate'
-        recovering = env.get('BATCH_CONFIRM') == RECOVERY_CONFIRM
-        issue = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_ISSUE_BATCH_ONCE' or recovering
-        direct = env.get('BATCH_CONFIRM') == fenced_direct_case.CONFIRM
-        general = env.get('BATCH_CONFIRM') == 'FILE_APPROVED_REPORT_BATCH_ONCE' or direct
+        # The run and its preflight must read the package the same way; one function
+        # answers for both so an edit here cannot drift from package_route's contract.
+        recovering, issue, direct, general = package_route(env)
+        verify_batch_pin(root/'input.zip', env)
         if issue:
             from issue_batch_package import validate as validate_issue_package, stage_photos as stage_issue_photos
             import approved_report_batch as general_batch
