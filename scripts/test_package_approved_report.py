@@ -323,5 +323,51 @@ class PackageLaneTests(unittest.TestCase):
             run_guard([], pages=eleven)
 
 
+class EnvelopeRefusalTest(unittest.TestCase):
+    """Each sealed envelope names itself when it is the one that failed (#1251).
+
+    Both layouts are sealed in one loop, and the refusal used to read
+    "encrypted package missing" for either: a failed batch envelope sent the
+    reader to the flat package, which was present.
+    """
+
+    def seal(self, name, label, sealed_exists):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            plain = base / 'approved-report.zip'
+            plain.write_bytes(b'synthetic-plain')
+            sealed = base / name
+            if sealed_exists:
+                sealed.write_bytes(b'synthetic-ciphertext')
+            with patch.object(lane.subprocess, 'run') as run:
+                lane.seal_envelope(plain, sealed, {}, label)
+            self.assertEqual(run.call_count, 1)
+
+    def test_batch_envelope_names_the_batch(self):
+        with self.assertRaises(Exception) as caught:
+            self.seal('approved-report-batch.zip.enc', 'batch package', False)
+        self.assertEqual(str(caught.exception), 'encrypted batch package missing')
+
+    def test_flat_envelope_keeps_its_original_wording(self):
+        with self.assertRaises(Exception) as caught:
+            self.seal('approved-report-package.zip.enc', 'package', False)
+        self.assertEqual(str(caught.exception), 'encrypted package missing')
+
+    def test_a_sealed_envelope_passes(self):
+        self.seal('approved-report-batch.zip.enc', 'batch package', True)
+
+    def test_encryption_failure_names_the_envelope_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            plain = base / 'approved-report.zip'
+            plain.write_bytes(b'synthetic-plain')
+            sealed = base / 'approved-report-batch.zip.enc'
+            with patch.object(lane.subprocess, 'run', side_effect=OSError('no openssl')):
+                with self.assertRaises(Exception) as caught:
+                    lane.seal_envelope(plain, sealed, {}, 'batch package')
+        self.assertEqual(str(caught.exception),
+                         'package encryption failed: approved-report-batch.zip.enc')
+
+
 if __name__ == '__main__':
     unittest.main()
