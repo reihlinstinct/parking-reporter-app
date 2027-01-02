@@ -3,7 +3,7 @@
   "repository": "reihlinstinct/parking-reporter-app",
   "platform": "android",
   "revision": "dd1b3a860b690bc28f3766791ee1e8edeb96a456",
-  "updated_at": "2027-01-01T12:54:32Z",
+  "updated_at": "2027-01-02T11:34:28Z",
   "source": {
     "application": 11049,
     "tests": 22394
@@ -348,6 +348,14 @@
     },
     {
       "date": "2027-01-01",
+      "revision": "dd1b3a860b690bc28f3766791ee1e8edeb96a456",
+      "application": 11049,
+      "tests": 22394,
+      "issues_open": 176,
+      "issues_closed": 363
+    },
+    {
+      "date": "2027-01-02",
       "revision": "dd1b3a860b690bc28f3766791ee1e8edeb96a456",
       "application": 11049,
       "tests": 22394,
